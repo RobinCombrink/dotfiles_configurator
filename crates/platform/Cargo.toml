@@ -1,0 +1,18 @@
+[package]
+name = "platform"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The platform a binary runs on, read once by its entry point and passed down as a value, so a function's behaviour on each platform is testable on any host."
+
+[lib]
+name = "platform"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"

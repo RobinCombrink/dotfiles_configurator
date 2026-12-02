@@ -11,6 +11,7 @@ members = [
     "crates/libtest-filter",
     "crates/machine-manifest-document",
     "crates/non-empty",
+    "crates/platform",
     "crates/workspace-lock",
     "crates/workspace-members",
 ]
@@ -20,6 +21,7 @@ default-members = [
     "crates/libtest-filter",
     "crates/machine-manifest-document",
     "crates/non-empty",
+    "crates/platform",
     "crates/workspace-lock",
     "crates/workspace-members",
 ]
