@@ -8,6 +8,7 @@ edition = "2024"
 [workspace]
 members = [
     "crates/github-owner",
+    "crates/libtest-filter",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
     "crates/workspace-members",
@@ -15,6 +16,7 @@ members = [
 default-members = [
     ".",
     "crates/github-owner",
+    "crates/libtest-filter",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
     "crates/workspace-members",
