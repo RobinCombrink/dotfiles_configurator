@@ -1,0 +1,23 @@
+[package]
+name = "git-names"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The names git gives things — a commit, a revision, a branch, a ref, a remote, a worktree's head — each validated where it is read, and the parsers that turn git's text into them."
+
+[lib]
+name = "git_names"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1.0"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
