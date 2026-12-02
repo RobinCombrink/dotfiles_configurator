@@ -1,0 +1,18 @@
+[package]
+name = "libtest-filter"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Whether a `harness = false` test binary was handed a libtest test filter, for every runner that cargo hands one alongside its libtest targets."
+
+[lib]
+name = "libtest_filter"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
