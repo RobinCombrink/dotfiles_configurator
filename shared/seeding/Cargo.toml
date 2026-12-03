@@ -1,0 +1,19 @@
+[package]
+name = "seeding"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The one random source a test's seeders draw through, seeded from TEST_SEED or a fresh draw, printing the line that reruns a failing test with the same draws."
+
+[lib]
+name = "seeding"
+path = "src/lib.rs"
+
+[dependencies]
+rand = "0.10"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"

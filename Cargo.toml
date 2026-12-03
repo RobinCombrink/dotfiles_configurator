@@ -17,6 +17,7 @@ members = [
     "shared/libtest-filter",
     "shared/non-empty",
     "shared/platform",
+    "shared/seeding",
 ]
 default-members = [
     ".",
@@ -30,6 +31,7 @@ default-members = [
     "shared/libtest-filter",
     "shared/non-empty",
     "shared/platform",
+    "shared/seeding",
 ]
 
 [dependencies]
