@@ -1,0 +1,57 @@
+---
+status: accepted
+---
+
+# A stamp is the newest commit its build closure touched
+
+A stamped binary's stamp is the newest commit that changed its build closure, `Cargo.lock` or the
+root `Cargo.toml`: `git log -1 --format=%H` over those paths. The closure is the crate's own
+directory and every directory its normal and build path dependencies reach transitively, as
+`workspace-lock`'s `BuildClosure` derives it from the manifests in the working tree being built.
+The build script asks cargo to re-run only when one of those paths changes, never on `HEAD` or a
+branch ref.
+
+This re-records the dotfiles repository's [ADR
+0111](https://github.com/RobinCombrink/dotfiles/blob/3014e0b0004e40baf25209c0d67133299f3d6b1c/docs/adr/0111-a-stamp-is-the-newest-commit-its-build-closure-touched.md),
+which moved here with `build-stamp`.
+
+The repository's commit moved every stamp on every commit, and a build script watching `HEAD`
+re-ran for all of them: in the dotfiles workspace an empty commit rebuilt all 26 crates with a
+`build.rs`, 37.9 s wall, in a Linux container on 2026-10-11. A stamp that moves only with the
+closure rebuilds nothing on a commit outside it, and still answers whether two builds are the same
+build, since two builds of one closure commit compile the same sources against the same lock.
+
+## Considered options
+
+- **The repository's commit.** Simplest, and the comparison it serves already tolerates
+  over-sensitivity. Rejected because the cost is not the comparison but the rebuild: every commit
+  re-runs every stamped crate's build script and recompiles it.
+- **Derive the closure in build-stamp itself, or from `cargo metadata`.** Rejected because
+  `workspace-lock` already owns path-closure derivation, and a second derivation would drift from
+  it.
+- **Fall back to `HEAD` where the closure cannot be derived.** Rejected because a fallback turns an
+  unreadable or refused manifest into a plausible stamp, which is the silent wrong answer
+  [ADR 0049](0049-every-binary-of-a-workspace-taking-build-stamp-reports-its-build.md)'s no-commit
+  cases already refuse. The build fails naming the manifest.
+
+## Consequences
+
+- **The path set covers this repository's `Fingerprint` by construction.** The lock and the root
+  manifest are in every stamp's paths, and a workspace takes `workspace-lock` through its lock, so a
+  move of that pin changes only `Cargo.lock` and restamps every crate. A member's currency keeps
+  comparing its `Fingerprint` at the stamped commit with the checkout's, as
+  [ADR 0040](0040-a-workspace-members-currency-is-read-from-the-build-its-binaries-report.md) reads
+  it.
+- **The stamp stays a full commit hash**, and the three no-commit cases carry over: no repository,
+  or no commit touching the paths, is stamped `unrecorded`; an answer that is not a commit fails the
+  build; git that cannot run fails the build.
+- **The workspace root is the repository's top level.** build-stamp places a crate with
+  `git rev-parse --show-toplevel --show-prefix` from its manifest directory and reads the root
+  manifest there.
+- **A `target/` build of uncommitted edits keeps the previous closure commit after they are
+  committed.** The edit re-runs the script while the closure's newest commit is still the old one,
+  and committing changes no watched file. The stamp then reads older than the build, which errs
+  toward a reinstall. `cargo install --git <rev>` always builds fresh.
+- **build-stamp keeps its three dependencies besides `workspace-lock`**, `child-answer`,
+  `git-names` and `persisted-file`, so that git is spawned only through `child-answer`. They moved
+  with it.
