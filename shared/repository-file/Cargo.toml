@@ -1,0 +1,20 @@
+[package]
+name = "repository-file"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The one way a test reaches a file of this repository outside its own crate, spelled so stop-gate can read which crates read which paths."
+
+[lib]
+name = "repository_file"
+path = "src/lib.rs"
+
+[dev-dependencies]
+child-answer = { path = "../child-answer" }
+tempfile = "3.27"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
