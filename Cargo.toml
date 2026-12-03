@@ -20,6 +20,7 @@ members = [
     "shared/non-empty",
     "shared/persisted-file",
     "shared/platform",
+    "shared/repository-file",
     "shared/seeding",
 ]
 default-members = [
@@ -37,6 +38,7 @@ default-members = [
     "shared/non-empty",
     "shared/persisted-file",
     "shared/platform",
+    "shared/repository-file",
     "shared/seeding",
 ]
 
