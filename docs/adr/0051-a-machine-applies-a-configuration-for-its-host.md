@@ -2,41 +2,69 @@
 status: proposed
 ---
 
-# A machine applies a configuration for its host
+# A configuration selects the machines it applies to by their labels
 
-A machine is described on two independent axes: its class, `personal` or `work`, says whose work
-it does; its host, `workstation` or `cloud`, says what it can do. A run applies the `everywhere`
-configuration, exactly one for the machine's class and exactly one for its host, and refuses a set
-missing any of the three. The machine manifest records the host beside the class, and an
-invocation names it with `--host` as it names the class with `--machine`.
+A machine carries labels, one per axis: its class, `personal` or `work`, says whose work it does;
+its host, `workstation` or `cloud`, says what it can do. A configuration's `applies_to` is a
+selector over those labels: each axis it names must equal the machine's, and an axis it leaves out
+matches any value, so `{}` selects every machine and `{"class": "personal", "host": "workstation"}`
+selects only a personal workstation. A run applies every configuration whose selector selects the
+machine, and refuses only a machine no configuration selects. The machine manifest records the
+labels. An invocation names the machine whole, `--machine` and `--host` together, or names
+neither and replays both labels from the manifest as it replays the class today; naming one
+without the other is refused, so no run pairs a host and a class nobody named together.
+
+This supersedes [ADR 0014](0014-a-configuration-declares-which-machines-it-is-for.md)'s single
+`Context` value. That value answered three questions with one closed set: which machines a file
+applies to, which tree its repositories clone into (`everywhere` cloned under `Personal`), and,
+through the first `everywhere` file found, who owns the resources the program adds for itself. A
+second axis given a slot of its own, a host file beside the class file, could not express a
+resource wanted only on a personal workstation without a file for every combination of values,
+which is the explosion yadm's per-combination alternates run into. The selector is Kubernetes'
+`nodeSelector`: an AND of equalities over the machine's labels, with no precedence between the
+configurations it selects.
 
 A workstation has a human at it, credentials and services that outlive a run. A cloud host is an
 ephemeral VM, such as a Claude Code cloud session: no human, no credential, a fresh disk every
 session, and GitHub reachable only through a proxy for the repositories attached to the session.
-What differs between them is not the platform but what a resource may assume, so a configuration
-for a host holds every resource that assumes it: winget packages, registry variables, `cmd`
-commands and credential routing belong to `workstation`, and `everywhere` keeps only what every
-host can apply.
+The platform is not a label: it is read from the operating system, and becomes one only once a
+single host spans two platforms.
 
-The platform is not declared. It is read from the operating system the run is on, so no setting
-can disagree with the machine it describes. A resource field for the platform waits until one
-host spans two platforms; until then it would be a setting no machine varies.
+The other two questions get homes of their own. A configuration's repositories clone into the tree
+named by the estate its account acts for, as
+[ADR 0034](0034-a-configuration-declares-its-estate-and-the-manifest-groups-owners-by-it.md)
+relates an estate to an account, its name written as the estate writes it; a configuration whose
+account no loaded estate acts for is refused when the set loads. Ownership decides the tree, never
+where the file applies. The resources the program adds for itself (its own currency, the
+search-path entry, the machine manifest) take their origin from the run, not from whichever
+configuration loaded first; the configurator's release is public, so its currency needs no account.
+The search-path entry is a registry variable, so a run on a platform without a registry carries
+none.
 
-The configurator publishes a Linux x86_64 release beside the Windows one, since a cloud host
-downloads it before anything else is installed.
+The configurator publishes a Linux x86_64 release, `dotfiles_configurator-linux-x86_64.tar.gz`,
+beside the Windows zip, and its self-update reads the format the asset's extension names, amending
+the zip-only reader of
+[ADR 0016](0016-an-application-is-a-category-and-a-released-binary-is-one-shape.md).
 
 ## Considered options
 
-- **A third class, `cloud`.** Rejected: it conflates whose work a machine does with what it can
-  do, and a work cloud host would need a fourth.
-- **A platform selector on each resource.** Rejected: one fact, that a resource needs a
+- **A slot per axis: `everywhere`, exactly one class file and exactly one host file.** Rejected:
+  an intersection needs a file per combination, and the slot refusals the docs describe were never
+  counted by the code.
+- **A third class, `cloud`.** Rejected: it conflates whose work a machine does with what it can do.
+- **A selector on each resource.** Rejected: one fact, that a group of resources needs a personal
   workstation, would be restated on every resource that has it.
-- **A configuration outside the class model, applied alone by a cloud host.** Rejected: it
-  restates every link and package `everywhere` already declares.
+- **A list of contexts for `applies_to`.** Rejected by ADR 0014 for making `everywhere` a list of
+  every value; the empty selector says it without one.
 
 ## Consequences
 
-- **The existing `everywhere` configurations are split**: their workstation-only resources move to
-  a `workstation` configuration before a cloud host applies anything.
-- **A cloud host's estate still names its account**; how the account is reached, through a login
-  or through the session's proxy, is decided by the host, not by the estate.
+- **Every configuration's `applies_to` is rewritten** as a selector, and `everywhere`'s
+  workstation-only resources move to a configuration selecting `{"host": "workstation"}`.
+- **An unknown axis or value is refused when the file is read**, so a misspelt label cannot select
+  nothing silently.
+- **One source may hold configurations for several trees**, since each file's tree follows its
+  estate; the refusal of a source spanning two trees goes.
+- **Every loaded set names an estate for each account it holds**, which ADR 0034 left optional.
+- **A tree's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
+  `Personal` and `Work` directories are the same paths, so no clone moves.
