@@ -1,0 +1,27 @@
+[package]
+name = "build-stamp"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Stamps the commit a binary was built from, so the build a process is running can be told from the build the machine holds."
+
+[lib]
+name = "build_stamp"
+path = "src/lib.rs"
+
+[dependencies]
+child-answer = { path = "../child-answer" }
+git-names = { path = "../git-names" }
+persisted-file = { path = "../persisted-file" }
+workspace-lock = { path = "../../crates/workspace-lock" }
+
+[dev-dependencies]
+git-seeding = { path = "../git-seeding" }
+seeding = { path = "../seeding" }
+tempfile = "3.27"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
