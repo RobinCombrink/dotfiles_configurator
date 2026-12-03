@@ -1,0 +1,30 @@
+[package]
+name = "clock"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The wall clock and the monotonic clock as one value a binary's entry point holds and hands down, so a long-running shell reads the moment and waits through it, and a test drives both on one seeded timeline."
+
+[lib]
+name = "clock"
+path = "src/lib.rs"
+
+[features]
+async = ["dep:thiserror", "dep:tokio"]
+fake = []
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", features = ["macros", "time"], optional = true }
+
+[dev-dependencies]
+clock = { path = ".", features = ["async", "fake"] }
+proptest = "1.11"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
