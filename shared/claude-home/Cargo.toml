@@ -1,0 +1,19 @@
+[package]
+name = "claude-home"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The directories Claude Code keeps state in: the machine-state root beneath the home directory with every named child it holds, derived by one formula behind one refusal, and the worktrees directory inside a repository."
+
+[lib]
+name = "claude_home"
+path = "src/lib.rs"
+
+[dependencies]
+dunce = "1"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
