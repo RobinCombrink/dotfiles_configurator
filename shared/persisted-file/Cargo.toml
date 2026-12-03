@@ -1,0 +1,34 @@
+[package]
+name = "persisted-file"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "How a tool reads, writes and locks a file it persists: a missing file is absent, every other read failure is an error, a write replaces the file whole, an update holds the lock beside it, a repository-wide section holds a lock in the common git directory and records its holder beside it, and a JSON document decodes strictly, naming the field that does not fit."
+
+[lib]
+name = "persisted_file"
+path = "src/lib.rs"
+
+[features]
+schema = ["dep:schemars"]
+
+[dependencies]
+child-answer = { path = "../child-answer" }
+clock = { path = "../clock" }
+schemars = { version = "1.0.4", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_path_to_error = "0.1"
+tempfile = "3.27"
+thiserror = "2"
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+clock = { path = "../clock", features = ["fake"] }
+seeding = { path = "../seeding" }
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
