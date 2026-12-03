@@ -7,25 +7,25 @@ edition = "2024"
 
 [workspace]
 members = [
-    "crates/git-names",
     "crates/github-owner",
-    "crates/libtest-filter",
     "crates/machine-manifest-document",
-    "crates/non-empty",
-    "crates/platform",
     "crates/workspace-lock",
     "crates/workspace-members",
+    "shared/git-names",
+    "shared/libtest-filter",
+    "shared/non-empty",
+    "shared/platform",
 ]
 default-members = [
     ".",
-    "crates/git-names",
     "crates/github-owner",
-    "crates/libtest-filter",
     "crates/machine-manifest-document",
-    "crates/non-empty",
-    "crates/platform",
     "crates/workspace-lock",
     "crates/workspace-members",
+    "shared/git-names",
+    "shared/libtest-filter",
+    "shared/non-empty",
+    "shared/platform",
 ]
 
 [dependencies]
