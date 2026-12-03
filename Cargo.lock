@@ -232,6 +232,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "build-stamp"
+version = "0.1.0"
+dependencies = [
+ "child-answer",
+ "git-names",
+ "git-seeding",
+ "persisted-file",
+ "seeding",
+ "tempfile",
+ "workspace-lock",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
