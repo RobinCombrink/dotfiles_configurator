@@ -979,6 +979,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "git-seeding"
+version = "0.1.0"
+dependencies = [
+ "child-answer",
+ "git-names",
+ "seeding",
+ "tempfile",
+]
+
+[[package]]
 name = "git2"
 version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
