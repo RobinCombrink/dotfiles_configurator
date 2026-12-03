@@ -1,0 +1,41 @@
+[package]
+name = "child-answer"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "What a child process gave back: the bytes it said and the status it exited with, or the statement that it could not be asked at all."
+
+[lib]
+name = "child_answer"
+path = "src/lib.rs"
+
+[[test]]
+name = "a_child_outliving_its_spawner_holds_no_pipe_the_spawner_was_given"
+harness = false
+
+[[test]]
+name = "concurrent_detached_spawns_leave_the_spawners_standard_handles_as_found"
+harness = false
+
+[dependencies]
+claude-home = { path = "../claude-home" }
+dunce = "1"
+git-names = { path = "../git-names" }
+non-empty = { path = "../non-empty" }
+platform = { path = "../platform" }
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+clock = { path = "../clock" }
+libtest-filter = { path = "../libtest-filter" }
+seeding = { path = "../seeding" }
+tempfile = "3.27"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
