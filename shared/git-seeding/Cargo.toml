@@ -1,0 +1,22 @@
+[package]
+name = "git-seeding"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Real git repositories built in temporary directories for tests: an initialised repository, a clone of a bare origin and the commits a test names, with everything it does not name drawn from its Seeding."
+
+[lib]
+name = "git_seeding"
+path = "src/lib.rs"
+
+[dependencies]
+child-answer = { path = "../child-answer" }
+git-names = { path = "../git-names" }
+seeding = { path = "../seeding" }
+tempfile = "3.27"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"
