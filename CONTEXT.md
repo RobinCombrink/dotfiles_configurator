@@ -258,26 +258,28 @@ machine, and it is something the tool does rather than something it cannot. Writ
 local source when applied, and announced where the source cannot be written.
 _Avoid_: upgrade, conversion, transform
 
-**Context**:
-Which machines a configuration is for — `everywhere`, a class (`personal` or `work`) or a host
-(`workstation` or `cloud`) — declared by the configuration itself, and applying when it declares
-`everywhere`, the class the invocation named, or the host it named. One value rather than a set,
-so naming none and naming two that describe different machines are unexpressable rather than
-rejected.
-_Avoid_: environment, mode, tier, scope
+**Label**:
+One fact about a machine on one axis: its **machine class** and its **host**. A machine carries
+exactly one label per axis, named by an invocation and recorded in the machine manifest. The
+platform is not a label; it is read from the operating system.
+_Avoid_: tag, attribute, fact, grain
+
+**Selector**:
+Which machines a configuration is for, declared by the configuration itself as `applies_to`: for
+each axis it names, the label a machine must carry, every axis it leaves out matching any label.
+`{}` selects every machine. A run applies every configuration whose selector selects the machine,
+with no precedence between them, and refuses only a machine none selects.
+_Avoid_: context, environment, mode, tier, scope, everywhere
 
 **Machine class**:
-Whose work this machine does — `personal` or `work` — named by an invocation. Not a context: no
-machine is `everywhere`, so what an invocation can name and what a configuration can declare are
-different sets. A run reads one configuration for every machine, exactly one for this class and
-exactly one for this **host**, and refuses a set missing any of them.
+Whose work this machine does — `personal` or `work` — a **label**. It says nothing about where a
+configuration's repositories clone: that follows the estate its account belongs to.
 _Avoid_: context, machine type, environment, profile
 
 **Host**:
-What this machine can do — `workstation` or `cloud` — named by an invocation beside the class. A
-workstation has a human at it, credentials and services that outlive a run; a cloud host is an
-ephemeral VM with none of them, reaching GitHub only through its session's proxy. Independent of
-the class, and of the platform, which is read from the operating system rather than declared.
+What this machine can do — `workstation` or `cloud` — a **label** beside the class. A workstation
+has a human at it, credentials and services that outlive a run; a cloud host is an ephemeral VM
+with none of them, reaching GitHub only through its session's proxy.
 _Avoid_: platform, environment, machine type, runner
 
 **Configuration source**:
@@ -312,9 +314,9 @@ _Avoid_: source directory, base path, repo root
 
 **Repositories directory**:
 The directory a configuration's clones land in — a per-platform constant joined with a leaf that
-follows the configuration's context. `work` clones under `Work`; `personal` and `everywhere` both
-clone under `Personal`, a configuration for every machine being written in a personally-owned
-repository wherever it is applied.
+follows the estate the configuration's account belongs to, never its **selector**: a
+configuration selecting every machine and written in a personally-owned repository clones under
+`Personal` wherever it is applied.
 _Avoid_: clone directory, workspace, projects directory
 
 **Machine manifest**:
