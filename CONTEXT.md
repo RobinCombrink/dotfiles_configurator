@@ -259,18 +259,26 @@ local source when applied, and announced where the source cannot be written.
 _Avoid_: upgrade, conversion, transform
 
 **Context**:
-Which machines a configuration is for — `everywhere`, `personal` or `work` — declared by the
-configuration itself, and applying when it declares `everywhere` or the class the invocation named.
-One value rather than a set, so naming none and naming two that describe different machines are
-unexpressable rather than rejected.
+Which machines a configuration is for — `everywhere`, a class (`personal` or `work`) or a host
+(`workstation` or `cloud`) — declared by the configuration itself, and applying when it declares
+`everywhere`, the class the invocation named, or the host it named. One value rather than a set,
+so naming none and naming two that describe different machines are unexpressable rather than
+rejected.
 _Avoid_: environment, mode, tier, scope
 
 **Machine class**:
-Which of the two kinds of machine this one is — `personal` or `work` — named by an invocation. Not
-a context: no machine is `everywhere`, so what an invocation can name and what a configuration can
-declare are different sets. A run reads one configuration for every machine and exactly one for
-this class, and refuses a set missing either.
+Whose work this machine does — `personal` or `work` — named by an invocation. Not a context: no
+machine is `everywhere`, so what an invocation can name and what a configuration can declare are
+different sets. A run reads one configuration for every machine, exactly one for this class and
+exactly one for this **host**, and refuses a set missing any of them.
 _Avoid_: context, machine type, environment, profile
+
+**Host**:
+What this machine can do — `workstation` or `cloud` — named by an invocation beside the class. A
+workstation has a human at it, credentials and services that outlive a run; a cloud host is an
+ephemeral VM with none of them, reaching GitHub only through its session's proxy. Independent of
+the class, and of the platform, which is read from the operating system rather than declared.
+_Avoid_: platform, environment, machine type, runner
 
 **Configuration source**:
 Where configurations are read from — a local directory, or a directory in a GitHub repository. Every
