@@ -27,7 +27,10 @@ fn account(spelled: &str) -> Account {
 fn an_owner_belongs_to_the_estate_that_lists_it() {
     let estates = decoded(TWO_ESTATES).expect("declared estates");
 
-    assert_eq!(estates.estate_of(&owner("sample-employer")), Some(&estate("work")));
+    assert_eq!(
+        estates.estate_of(&owner("sample-employer")),
+        Some(&estate("work"))
+    );
 }
 
 #[test]
@@ -89,8 +92,9 @@ fn an_estate_acts_as_an_account_that_is_none_of_its_owners() {
 
 #[test]
 fn an_account_is_kept_as_its_estate_spells_it() {
-    let estates = decoded(r#"{ "work": { "owners": ["sample-employer"], "account": "robin-COMBRINK" } }"#)
-        .expect("declared estates");
+    let estates =
+        decoded(r#"{ "work": { "owners": ["sample-employer"], "account": "robin-COMBRINK" } }"#)
+            .expect("declared estates");
 
     assert_eq!(
         estates
@@ -153,7 +157,10 @@ fn the_machines_owners_are_every_owner_of_every_estate_as_declared() {
     let estates = decoded(TWO_ESTATES).expect("declared estates");
     let spelled: Vec<&str> = estates.machines_owners().map(Owner::as_declared).collect();
 
-    assert_eq!(spelled, ["RobinCombrink", "Robin-Combrink", "sample-employer"]);
+    assert_eq!(
+        spelled,
+        ["RobinCombrink", "Robin-Combrink", "sample-employer"]
+    );
 }
 
 #[test]
@@ -232,16 +239,19 @@ fn a_decoded_owner_in_two_estates_is_refused_naming_the_owner() {
 
 #[test]
 fn an_estate_whose_name_cannot_be_a_directory_is_refused() {
-    let refusal = decoded(r#"{ "../work": { "owners": ["sample-employer"], "account": "sample-employer" } }"#)
-        .expect_err("an estate name with a separator");
+    let refusal = decoded(
+        r#"{ "../work": { "owners": ["sample-employer"], "account": "sample-employer" } }"#,
+    )
+    .expect_err("an estate name with a separator");
 
     assert!(refusal.to_string().contains("../work"), "{refusal}");
 }
 
 #[test]
 fn an_estate_listing_something_that_is_not_an_owner_is_refused() {
-    let refusal = decoded(r#"{ "work": { "owners": ["sample employer"], "account": "sample-employer" } }"#)
-        .expect_err("an owner with a space");
+    let refusal =
+        decoded(r#"{ "work": { "owners": ["sample employer"], "account": "sample-employer" } }"#)
+            .expect_err("an owner with a space");
 
     assert!(refusal.to_string().contains("sample employer"), "{refusal}");
 }

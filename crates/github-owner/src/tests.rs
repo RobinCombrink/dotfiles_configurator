@@ -31,7 +31,10 @@ fn owners_spelled_differently_are_different_owners() {
 
 #[test]
 fn owners_differing_only_in_case_order_as_one_owner() {
-    assert_eq!(owner("Sample-Employer").cmp(&owner("sample-employer")), Ordering::Equal);
+    assert_eq!(
+        owner("Sample-Employer").cmp(&owner("sample-employer")),
+        Ordering::Equal
+    );
 }
 
 #[test]
