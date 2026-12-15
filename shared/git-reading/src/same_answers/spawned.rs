@@ -8,6 +8,7 @@ use child_answer::{Answered, CouldNotAsk, NotText, Refused, ask_feeding};
 use git_names::{Commit, NotACommit, NotARefName, RefName, Revision};
 
 use super::Answers;
+use crate::ObjectId;
 
 const NAMES_NOTHING: i32 = 1;
 const NO_MERGE_BASE: i32 = 1;
@@ -196,20 +197,22 @@ pub(super) fn difference(
     Ok(changes)
 }
 
-pub(super) fn blobs_listed(listing: &Answers) -> BTreeMap<String, String> {
-    listing
-        .iter()
-        .filter_map(|(path, entry)| {
-            let entry = String::from_utf8_lossy(entry);
-            let (_, object) = entry.split_once(&format!(" {BLOB} "))?;
-            Some((path.clone(), object.to_owned()))
-        })
-        .collect()
+pub(super) fn blobs_listed(listing: &Answers) -> Result<BTreeMap<String, ObjectId>, GitUnanswered> {
+    let mut blobs = BTreeMap::new();
+    for (path, entry) in listing {
+        let spelled = std::str::from_utf8(entry).map_err(|_| unrecognised(entry))?;
+        let fields: Vec<&str> = spelled.split(' ').collect();
+        if let [_, BLOB, blob] = fields.as_slice() {
+            let blob = ObjectId::try_from(*blob).map_err(|_| unrecognised(entry))?;
+            blobs.insert(path.clone(), blob);
+        }
+    }
+    Ok(blobs)
 }
 
 pub(super) fn contents(
     repository: &Path,
-    blobs: &BTreeMap<String, String>,
+    blobs: &BTreeMap<String, ObjectId>,
 ) -> Result<Answers, GitUnanswered> {
     if blobs.is_empty() {
         return Ok(Answers::new());
@@ -226,17 +229,14 @@ pub(super) fn contents(
     let mut remaining = answered.stdout.as_slice();
     let mut contents = Answers::new();
     for (path, blob) in blobs {
-        let (content, after) = content_of(blob, remaining)?;
+        let (content, after) = content_of(*blob, remaining)?;
         contents.insert(path.clone(), content.to_vec());
         remaining = after;
     }
     Ok(contents)
 }
 
-fn content_of<'said>(
-    blob: &str,
-    said: &'said [u8],
-) -> Result<(&'said [u8], &'said [u8]), GitUnanswered> {
+fn content_of(blob: ObjectId, said: &[u8]) -> Result<(&[u8], &[u8]), GitUnanswered> {
     let ends = said
         .iter()
         .position(|byte| *byte == b'\n')

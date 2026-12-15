@@ -7,12 +7,55 @@ use gix::objs::tree::{EntryKind, EntryMode};
 
 use crate::tree_id::TreeId;
 
+/// ```
+/// use git_reading::ObjectId;
+///
+/// let ledger = "5626abf0f72e58d7a153368ba57db4c673c0e171";
+///
+/// assert_eq!(ObjectId::try_from(ledger).expect("a full object id").to_string(), ledger);
+/// assert!(ObjectId::try_from("5626abf0f7").is_err());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
 pub struct ObjectId(pub(crate) gix::ObjectId);
 
 impl fmt::Display for ObjectId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
+    }
+}
+
+impl TryFrom<&str> for ObjectId {
+    type Error = NotAnObjectId;
+
+    fn try_from(spelled: &str) -> Result<Self, Self::Error> {
+        object_named(spelled)
+            .map(Self)
+            .ok_or_else(|| NotAnObjectId(spelled.to_owned()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotAnObjectId(String);
+
+impl NotAnObjectId {
+    pub fn spelled(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for NotAnObjectId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{:?} is not an object id", self.0)
+    }
+}
+
+impl std::error::Error for NotAnObjectId {}
+
+pub(crate) fn object_named(spelled: &str) -> Option<gix::ObjectId> {
+    match gix::ObjectId::from_hex(spelled.as_bytes()) {
+        Ok(id) if id == spelled => Some(id),
+        _ => None,
     }
 }
 

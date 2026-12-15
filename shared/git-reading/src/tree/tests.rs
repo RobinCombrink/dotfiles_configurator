@@ -93,7 +93,7 @@ fn changes_between(repository: &Path, from: &Commit, to: &Commit) -> BTreeMap<St
 }
 
 fn object(spelled: &str) -> ObjectId {
-    ObjectId(gix::ObjectId::from_hex(spelled.as_bytes()).expect("a full object name"))
+    ObjectId::try_from(spelled).expect("a full object id")
 }
 
 fn a_repository_of_every_entry_kind() -> TempDir {

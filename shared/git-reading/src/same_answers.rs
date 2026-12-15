@@ -196,7 +196,7 @@ impl Sides<'_> {
             in_process::listing(repository, commit),
             &listing,
         );
-        let mut blobs = spawned::blobs_listed(&listing);
+        let mut blobs = spawned::blobs_listed(&listing)?;
         if let Some(parent) = lineage.parents.first() {
             let difference = spawned::difference(self.asked, parent, commit)?;
             comparison.compare_each(

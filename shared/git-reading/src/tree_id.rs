@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::entry::object_named;
+
 /// ```
 /// use git_reading::TreeId;
 ///
@@ -12,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[repr(transparent)]
 pub struct TreeId(pub(crate) gix::ObjectId);
 
 impl fmt::Display for TreeId {
@@ -24,10 +27,9 @@ impl TryFrom<&str> for TreeId {
     type Error = NotATreeId;
 
     fn try_from(spelled: &str) -> Result<Self, Self::Error> {
-        match gix::ObjectId::from_hex(spelled.as_bytes()) {
-            Ok(id) if id == spelled => Ok(Self(id)),
-            _ => Err(NotATreeId(spelled.to_owned())),
-        }
+        object_named(spelled)
+            .map(Self)
+            .ok_or_else(|| NotATreeId(spelled.to_owned()))
     }
 }
 
