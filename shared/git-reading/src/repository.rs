@@ -7,6 +7,7 @@ use gix::refs::FullNameRef;
 use gix::refs::file::find::NotFound;
 
 use crate::entry::{ObjectId, commit_named};
+use crate::merge_base::best_merge_base;
 use crate::tree::Tree;
 use crate::unreadable::{Fault, Reading, Unreadable};
 
@@ -41,7 +42,7 @@ impl Repository {
     }
 
     pub fn merge_base(&self, of: &Commit, and: &Commit) -> Result<Option<Commit>, Unreadable> {
-        let base = self.best_merge_base(of, and).map_err(
+        let base = self.merge_base_held(of, and).map_err(
             Reading::MergeBase {
                 of: of.clone(),
                 and: and.clone(),
@@ -63,11 +64,11 @@ impl Repository {
         Ok(Some(Tree(commit.tree()?)))
     }
 
-    fn best_merge_base(&self, of: &Commit, and: &Commit) -> Result<Option<gix::ObjectId>, Fault> {
+    fn merge_base_held(&self, of: &Commit, and: &Commit) -> Result<Option<gix::ObjectId>, Fault> {
         let (Some(of), Some(and)) = (self.commit_held(of)?, self.commit_held(and)?) else {
             return Ok(None);
         };
-        Ok(self.0.merge_base(of.id, and.id)?.map(gix::Id::detach))
+        Ok(best_merge_base(&self.0, of.id, and.id)?)
     }
 
     fn commit_at(&self, revision: &Revision) -> Result<Option<gix::Commit<'_>>, Fault> {

@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
+use child_answer::ask_feeding;
+use child_answer::git_environment::git_command;
 use git_names::BranchName;
 use git_seeding::{
     DEFAULT_BRANCH, a_commit, a_committed_repository, a_repository,
@@ -453,6 +455,126 @@ fn the_merge_base_of_two_branches_is_where_they_parted() {
     assert_eq!(
         opened.merge_base(&second, &first).expect("the store reads"),
         Some(first)
+    );
+}
+
+#[track_caller]
+fn a_history_of(repository: &Path, commits: &[(u32, &[usize])]) -> Vec<Commit> {
+    let name = |at: usize| format!("refs/heads/commit-{at}");
+    let mut stream = String::new();
+    for (at, (seconds, parents)) in commits.iter().enumerate() {
+        let title = name(at);
+        stream += &format!(
+            "commit {title}\ncommitter Ada <ada@example.com> {} +0000\ndata {}\n{title}\n",
+            1_000_000_000 + seconds,
+            title.len(),
+        );
+        for (order, parent) in parents.iter().enumerate() {
+            let joined = if order == 0 { "from" } else { "merge" };
+            stream += &format!("{joined} {}\n", name(*parent));
+        }
+    }
+    ask_feeding(
+        git_command()
+            .arg("-C")
+            .arg(repository)
+            .args(["fast-import", "--quiet"]),
+        stream.as_bytes(),
+    )
+    .expect("git is on PATH")
+    .required()
+    .expect("git imports the history");
+    (0..commits.len())
+        .map(|at| commit(&git(repository, &["rev-parse", &name(at)])))
+        .collect()
+}
+
+#[track_caller]
+fn merge_base_as_git_prints_it(repository: &Path, of: &Commit, and: &Commit) -> Commit {
+    let read = opened_at(repository)
+        .merge_base(of, and)
+        .expect("the store reads")
+        .expect("the two share history");
+    let printed = git(repository, &["merge-base", of.as_str(), and.as_str()]);
+    assert_eq!(read, commit(&printed));
+    read
+}
+
+const LONG_LINE: usize = 3;
+const SHORT_LINE: usize = 4;
+
+#[track_caller]
+fn a_criss_cross_merge(repository: &Path, long_line_at: u32, short_line_at: u32) -> Vec<Commit> {
+    a_history_of(
+        repository,
+        &[
+            (0, &[]),
+            (1, &[0]),
+            (2, &[1]),
+            (long_line_at, &[2]),
+            (short_line_at, &[0]),
+            (1_000, &[LONG_LINE, SHORT_LINE]),
+            (1_000, &[SHORT_LINE, LONG_LINE]),
+        ],
+    )
+}
+
+#[test]
+fn of_several_merge_bases_the_one_committed_last_is_answered() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let commits = a_criss_cross_merge(repository.path(), 3, 900);
+
+    assert_eq!(
+        merge_base_as_git_prints_it(repository.path(), &commits[5], &commits[6]),
+        commits[SHORT_LINE]
+    );
+}
+
+#[test]
+fn a_commit_graph_does_not_change_which_of_several_merge_bases_is_answered() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let commits = a_criss_cross_merge(repository.path(), 3, 900);
+    git(repository.path(), &["commit-graph", "write", "--reachable"]);
+
+    assert_eq!(
+        merge_base_as_git_prints_it(repository.path(), &commits[5], &commits[6]),
+        commits[SHORT_LINE]
+    );
+}
+
+#[test]
+fn merge_bases_committed_at_one_moment_are_told_apart_by_the_commit_asked_about_first() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let commits = a_criss_cross_merge(repository.path(), 900, 900);
+
+    for (of, and, base) in [(5, 6, LONG_LINE), (6, 5, SHORT_LINE)] {
+        assert_eq!(
+            merge_base_as_git_prints_it(repository.path(), &commits[of], &commits[and]),
+            commits[base]
+        );
+    }
+}
+
+#[test]
+fn an_ancestor_of_the_merge_base_is_not_answered_for_being_dated_later() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let commits = a_history_of(
+        repository.path(),
+        &[
+            (6, &[]),
+            (4, &[0]),
+            (6, &[0, 1]),
+            (2, &[0]),
+            (4, &[2]),
+            (1, &[3, 2]),
+            (2, &[5, 1]),
+            (2, &[2, 5]),
+        ],
+    );
+
+    assert_eq!(
+        merge_base_as_git_prints_it(repository.path(), &commits[6], &commits[7]),
+        commits[5]
     );
 }
 

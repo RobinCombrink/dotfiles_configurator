@@ -1,6 +1,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_macros))]
 
 mod entry;
+mod merge_base;
 mod repository;
 #[cfg(feature = "same-answers")]
 pub mod same_answers;
