@@ -1,4 +1,5 @@
 mod comparison;
+mod ended;
 mod in_process;
 mod spawned;
 
@@ -13,6 +14,7 @@ use git_names::{Commit, RefName, Revision};
 use crate::{Repository, Unreadable};
 
 pub use comparison::{Comparison, Difference, Disagreement, ReadKind, Verdict};
+pub use ended::Ended;
 pub use spawned::GitUnanswered;
 use spawned::Lineage;
 

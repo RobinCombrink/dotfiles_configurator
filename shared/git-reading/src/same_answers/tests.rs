@@ -249,7 +249,9 @@ fn a_blob_neither_side_holds_is_reported_and_never_fetched() {
 }
 
 #[track_caller]
-fn a_commit_of_paths(repository: &Path, blob: &str, paths: &[&[u8]]) -> Commit {
+pub(super) fn a_commit_of_paths(repository: &Path, paths: &[&[u8]]) -> Commit {
+    let held = git(repository, &["ls-tree", "-r", "--object-only", "HEAD"]);
+    let blob = held.lines().next().expect("HEAD holds a blob");
     let mut listing = Vec::new();
     for path in paths {
         listing.extend_from_slice(format!("100644 blob {blob}\t").as_bytes());
@@ -277,9 +279,8 @@ fn every_path_that_is_not_utf_8_is_a_difference_naming_its_own_bytes() {
     let mut seeding = seeding::seeding!();
     let repository = a_repository(&mut seeding);
     let at = repository.path();
-    a_commit(&mut seeding).touching("ledger.txt").made_in(at);
-    let blob = git(at, &["rev-parse", "HEAD:ledger.txt"]);
-    let commit = a_commit_of_paths(at, &blob, &[b"\xfe.txt", b"\xff.txt"]);
+    a_commit(&mut seeding).made_in(at);
+    let commit = a_commit_of_paths(at, &[b"\xfe.txt", b"\xff.txt"]);
 
     let comparison = compared(at).expect("both sides can be asked");
 
