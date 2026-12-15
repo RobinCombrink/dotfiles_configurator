@@ -10,6 +10,11 @@ use tempfile::TempDir;
 
 pub const DEFAULT_BRANCH: &str = "main";
 
+const NO_USER_CONFIGURATION: [(&str, &str); 2] = [
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+];
+
 #[track_caller]
 pub fn git(directory: &Path, arguments: &[&str]) -> String {
     git_in_environment(directory, arguments, &[])
@@ -25,6 +30,7 @@ fn git_in_environment(
         .arg("-C")
         .arg(directory)
         .args(arguments)
+        .envs(NO_USER_CONFIGURATION)
         .envs(environment.iter().copied()))
     .unwrap_or_else(|cause| panic!("git {arguments:?} could not be run: {cause}"));
     assert!(

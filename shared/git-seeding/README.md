@@ -16,8 +16,11 @@ let commit = git_seeding::a_commit(&mut seeding)
     .made_in(cloned.path());
 ```
 
-A repository starts on `DEFAULT_BRANCH`, `main`, rather than on whatever `init.defaultBranch` the
-machine running the test configures, and commits unsigned whatever `commit.gpgsign` says.
+A repository starts on `DEFAULT_BRANCH`, `main`. Every `git` the crate runs reads neither the
+system's nor the user's configuration, so a seeded repository is the same on every machine: its
+commits, merges and tags are made unsigned and a merge never insists on a fast-forward. A seeded
+repository also sets `commit.gpgsign` to false for itself, so a `git` the code under test runs
+commits there unsigned too.
 
 The crate is a member of the workspace rooted at the repository root, so the checks are the
 repository's own declared sweep, run from there:
