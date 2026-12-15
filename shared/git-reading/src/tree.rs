@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use gix::bstr::BString;
 use gix::diff::tree::{Recorder, State};
 use gix::objs::TreeRefIter;
+use gix::traverse;
 
 use crate::entry::{Change, Entry, ObjectId};
 use crate::tree_id::TreeId;
@@ -96,10 +97,15 @@ impl Tree<'_> {
     }
 
     fn listed(&self) -> Result<BTreeMap<String, Entry>, Fault> {
-        self.0
-            .traverse()
-            .breadthfirst
-            .files()?
+        let mut recorder = traverse::tree::Recorder::default();
+        traverse::tree::breadthfirst(
+            TreeRefIter::from_bytes(&self.0.data, self.0.id.kind()),
+            traverse::tree::breadthfirst::State::default(),
+            self.0.repo,
+            &mut recorder,
+        )?;
+        recorder
+            .records
             .into_iter()
             .map(|entry| Ok((path_of(entry.filepath)?, Entry::of(entry.mode, entry.oid))))
             .collect()
@@ -111,7 +117,7 @@ impl Tree<'_> {
             TreeRefIter::from_bytes(&self.0.data, self.0.id.kind()),
             TreeRefIter::from_bytes(&to.0.data, to.0.id.kind()),
             State::default(),
-            &self.0.repo.objects,
+            self.0.repo,
             &mut recorder,
         )?;
         recorder

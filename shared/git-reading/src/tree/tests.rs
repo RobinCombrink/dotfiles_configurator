@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::Repository;
 
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const LEDGER: &str = "ledger.txt";
 const SUBMODULE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
 
@@ -343,6 +344,55 @@ fn two_spellings_of_a_plain_files_mode_are_no_change() {
     });
 
     assert_eq!(changes_between(at, &from, &to), BTreeMap::new());
+}
+
+#[track_caller]
+fn commit_of_an_empty_directory_never_stored(repository: &Path, name: &str) -> Commit {
+    let mut tree = format!("40000 {name}\0").into_bytes();
+    tree.extend_from_slice(object(EMPTY_TREE).0.as_bytes());
+    let stored = stored(
+        repository,
+        &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
+        &tree,
+    );
+    commit_of_tree(repository, &stored)
+}
+
+#[test]
+fn an_empty_directory_never_stored_is_listed_as_the_empty_tree() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let commit = commit_of_an_empty_directory_never_stored(at, "void");
+
+    let opened = Repository::open(at).expect("gix opens the repository");
+
+    assert_eq!(
+        tree_of(&opened, &commit)
+            .entries()
+            .expect("the store reads"),
+        BTreeMap::from([(
+            "void".to_owned(),
+            Entry::Tree(TreeId::try_from(EMPTY_TREE).expect("a tree id"))
+        )])
+    );
+}
+
+#[test]
+fn a_directory_emptied_into_a_tree_never_stored_is_its_files_removed() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let ledger = blob_of(at, "one\n");
+    staged(at, "100644", &ledger, "void/ledger.txt");
+    let from = committed(at);
+    let to = commit_of_an_empty_directory_never_stored(at, "void");
+
+    assert_eq!(
+        changes_between(at, &from, &to),
+        BTreeMap::from([(
+            "void/ledger.txt".to_owned(),
+            Change::Removed(Entry::Blob(object(&ledger)))
+        )])
+    );
 }
 
 #[test]
