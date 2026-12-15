@@ -15,8 +15,9 @@ use crate::unreadable::{Fault, Reading, Unreadable};
 /// use git_names::Revision;
 /// use git_reading::Repository;
 ///
-/// let seeded = git_seeding::a_repository(&mut seeding::seeding!());
-/// git_seeding::a_commit(&mut seeding::seeding!())
+/// let mut seeding = seeding::seeding!();
+/// let seeded = git_seeding::a_repository(&mut seeding);
+/// git_seeding::a_commit(&mut seeding)
 ///     .holding("ledger/entries.txt", "one\n")
 ///     .made_in(seeded.path());
 ///

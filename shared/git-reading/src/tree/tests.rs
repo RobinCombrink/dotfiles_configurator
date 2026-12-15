@@ -2,8 +2,10 @@ use std::path::Path;
 
 use child_answer::ask_feeding;
 use child_answer::git_environment::git_command;
-use git_names::{Commit, Revision};
+use git_names::Commit;
 use git_seeding::{a_commit, a_repository, file_url_of, git, head_of};
+use seeding::Seeding;
+use seeding::rand::{Rng, RngExt};
 use tempfile::TempDir;
 
 use super::*;
@@ -97,8 +99,8 @@ fn object(spelled: &str) -> ObjectId {
     ObjectId::try_from(spelled).expect("a full object id")
 }
 
-fn a_repository_of_every_entry_kind() -> TempDir {
-    let repository = a_repository(&mut seeding::seeding!());
+fn a_repository_of_every_entry_kind(seeding: &mut Seeding) -> TempDir {
+    let repository = a_repository(seeding);
     let at = repository.path();
     staged(at, "100644", &blob_of(at, "plain\n"), "notes/plain.txt");
     staged(at, "100755", &blob_of(at, "run\n"), "notes/run.sh");
@@ -110,7 +112,7 @@ fn a_repository_of_every_entry_kind() -> TempDir {
 
 #[test]
 fn every_kind_of_entry_is_listed_beneath_its_own_path() {
-    let repository = a_repository_of_every_entry_kind();
+    let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
     let at = repository.path();
 
     let opened = Repository::open(at).expect("gix opens the repository");
@@ -148,10 +150,9 @@ fn every_kind_of_entry_is_listed_beneath_its_own_path() {
 
 #[test]
 fn a_commit_of_nothing_lists_no_entries() {
-    let repository = a_repository(&mut seeding::seeding!());
-    let empty = a_commit(&mut seeding::seeding!())
-        .empty()
-        .made_in(repository.path());
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let empty = a_commit(&mut seeding).empty().made_in(repository.path());
 
     let opened = Repository::open(repository.path()).expect("gix opens the repository");
 
@@ -161,40 +162,44 @@ fn a_commit_of_nothing_lists_no_entries() {
     );
 }
 
+#[track_caller]
+fn assert_read_unchanged_under_every_mode_of_file(repository: &Path, content: &[u8]) {
+    let modes = ["100644", "100755", "120000"];
+    let blob = stored(repository, &["hash-object", "-w", "--stdin"], content);
+    for mode in modes {
+        staged(repository, mode, &blob, mode);
+    }
+    committed(repository);
+
+    for mode in modes {
+        assert_eq!(
+            blob_at(repository, mode).as_deref(),
+            Some(content),
+            "{mode}"
+        );
+    }
+}
+
 #[test]
 fn a_blob_is_read_byte_for_byte_whatever_kind_of_file_holds_it() {
-    let repository = a_repository_of_every_entry_kind();
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let mut content = vec![0; seeding.random_range(0..4_096)];
+    seeding.fill_bytes(&mut content);
 
-    let read = ["notes/plain.txt", "notes/run.sh", "notes/link"]
-        .map(|path| blob_at(repository.path(), path));
-
-    assert_eq!(
-        read,
-        [
-            Some(b"plain\n".to_vec()),
-            Some(b"run\n".to_vec()),
-            Some(b"plain.txt".to_vec())
-        ]
-    );
+    assert_read_unchanged_under_every_mode_of_file(repository.path(), &content);
 }
 
 #[test]
 fn a_blob_of_bytes_that_are_not_text_is_read_unchanged() {
     let repository = a_repository(&mut seeding::seeding!());
-    let bytes = [0, 0xff, b'\r', b'\n', 0xc3];
-    let blob = stored(repository.path(), &["hash-object", "-w", "--stdin"], &bytes);
-    staged(repository.path(), "100644", &blob, "image.bin");
-    committed(repository.path());
 
-    assert_eq!(
-        blob_at(repository.path(), "image.bin"),
-        Some(bytes.to_vec())
-    );
+    assert_read_unchanged_under_every_mode_of_file(repository.path(), b"\0\xff\r\n\xc3");
 }
 
 #[test]
 fn a_path_holding_no_blob_answers_none() {
-    let repository = a_repository_of_every_entry_kind();
+    let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
 
     for absent in [
         "",
@@ -318,7 +323,7 @@ fn a_file_giving_way_to_a_directory_is_removed_and_what_lies_beneath_is_added() 
 
 #[test]
 fn equal_trees_differ_in_nothing() {
-    let repository = a_repository_of_every_entry_kind();
+    let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
     let head = head_of(repository.path());
 
     assert_eq!(
@@ -555,29 +560,4 @@ fn a_remote_promising_objects_by_any_of_its_settings_marks_a_partial_clone() {
         };
         git(at, &["config", "--unset", key]);
     }
-}
-
-#[test]
-fn the_head_of_a_repository_holds_what_was_committed_last() {
-    let mut seeding = seeding::seeding!();
-    let repository = a_repository(&mut seeding);
-    let first = a_commit(&mut seeding)
-        .holding(LEDGER, "one\n")
-        .made_in(repository.path());
-    a_commit(&mut seeding)
-        .holding(LEDGER, "two\n")
-        .made_in(repository.path());
-
-    let opened = Repository::open(repository.path()).expect("gix opens the repository");
-    let head = opened
-        .resolve(&Revision::Head)
-        .expect("the store reads")
-        .expect("a commit");
-
-    assert_eq!(
-        [first, head].map(|commit| tree_of(&opened, &commit)
-            .blob(LEDGER)
-            .expect("the store reads")),
-        [Some(b"one\n".to_vec()), Some(b"two\n".to_vec())]
-    );
 }
