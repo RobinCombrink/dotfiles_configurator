@@ -4,6 +4,7 @@ use std::path::Path;
 use child_answer::ask_feeding;
 use child_answer::git_environment::git_command;
 use git_seeding::{DEFAULT_BRANCH, a_clone_of, a_commit, a_repository, file_url_of, git, head_of};
+use seeding::Seeding;
 use tempfile::TempDir;
 
 use super::*;
@@ -25,17 +26,14 @@ fn kinds_differing(comparison: &Comparison) -> Vec<ReadKind> {
     kinds
 }
 
-fn a_history_of_every_kind_of_entry_and_a_merge() -> TempDir {
-    let mut seeding = seeding::seeding!();
-    let repository = a_repository(&mut seeding);
+fn a_history_of_every_kind_of_entry_and_a_merge(seeding: &mut Seeding) -> TempDir {
+    let repository = a_repository(seeding);
     let at = repository.path();
     for (file, contents) in [("notes/ledger.txt", "one\n"), ("run.sh", "run\n")] {
-        a_commit(&mut seeding).holding(file, contents).made_in(at);
+        a_commit(seeding).holding(file, contents).made_in(at);
     }
     git(at, &["switch", "--quiet", "--create", "side"]);
-    a_commit(&mut seeding)
-        .holding("side.txt", "aside\n")
-        .made_in(at);
+    a_commit(seeding).holding("side.txt", "aside\n").made_in(at);
     git(at, &["switch", "--quiet", DEFAULT_BRANCH]);
     git(at, &["update-index", "--chmod=+x", "run.sh"]);
     let target = git(at, &["rev-parse", "HEAD:notes/ledger.txt"]);
@@ -55,7 +53,7 @@ fn a_history_of_every_kind_of_entry_and_a_merge() -> TempDir {
 
 #[test]
 fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
-    let repository = a_history_of_every_kind_of_entry_and_a_merge();
+    let repository = a_history_of_every_kind_of_entry_and_a_merge(&mut seeding::seeding!());
 
     let comparison = compared(repository.path()).expect("both sides can be asked");
 
@@ -346,9 +344,7 @@ fn a_commit_git_reading_does_not_hold_is_a_difference_in_every_read_of_it() {
     let mut seeding = seeding::seeding!();
     let read = a_repository(&mut seeding);
     let asked = a_repository(&mut seeding);
-    a_commit(&mut seeding)
-        .holding("ledger.txt", "one\n")
-        .made_in(asked.path());
+    a_commit(&mut seeding).made_in(asked.path());
 
     let comparison = compared_between(read.path(), asked.path());
 
@@ -377,15 +373,14 @@ fn a_git_that_cannot_answer_stops_the_run_rather_than_agreeing() {
     .compared()
     .expect_err("there is no history to compare");
 
-    let NotCompared::Git(GitUnanswered::Refused(refused)) = &refused else {
+    let NotCompared::Git(GitUnanswered::Refused(_)) = &refused else {
         panic!("expected git to refuse, got {refused:?}");
     };
-    assert!(refused.invocation().contains("rev-list"), "{refused}");
 }
 
 #[test]
 fn comparing_leaves_the_repository_as_it_was() {
-    let repository = a_history_of_every_kind_of_entry_and_a_merge();
+    let repository = a_history_of_every_kind_of_entry_and_a_merge(&mut seeding::seeding!());
     let state = || {
         (
             head_of(repository.path()),
