@@ -3,6 +3,7 @@
 Reads a git repository inside the asking process through
 [gix](https://github.com/GitoxideLabs/gitoxide), without spawning git. It has no method that
 writes, and it is the one crate of the workspace that opens a repository through gix.
+[GitHub issue #2210](https://github.com/RobinCombrink/dotfiles/issues/2210) records the decision.
 
 ```rust
 use git_names::Revision;
@@ -20,11 +21,15 @@ if let Some(head) = repository.resolve(&Revision::Head)?
   included. It reads only the repository's own configuration: no `GIT_` variable, and no
   system or user configuration, redirects it. A repository another user owns is refused, as
   git refuses it, and `safe.directory` is not read, so one that git was told to trust is
-  refused too.
+  refused too. `.git/info/grafts` is not honoured.
 - `resolve` turns a `git_names::Revision` into the `Commit` it names, peeling tags.
 - `reference` answers the object a ref points at, following symbolic refs and leaving a tag
-  unpeeled.
-- `merge_base` answers the best common ancestor of two commits.
+  unpeeled. On Windows a ref named for a device, such as `aux`, is read from `packed-refs` alone,
+  since opening its loose file would open the device.
+- `merge_base` answers the best common ancestor of two commits. Of several it answers the one
+  `git merge-base` prints where no commit-graph is written: the one committed last, and the one
+  git's walk meets first where they tie. A commit-graph changes no answer here, though it can
+  change git's own where commits share a second or are dated before their parents.
 - `tree` answers a commit's `Tree`, which borrows its repository.
 - `Tree::blob` reads the content at a path separated by `/`; a symbolic link's content is the
   path it points at.
@@ -37,8 +42,9 @@ if let Some(head) = repository.resolve(&Revision::Head)?
 
 A revision, ref, path or merge base that is not there answers `Ok(None)`, and so does a commit
 the repository does not hold. `Unreadable` is kept for a store that could not be read: it names
-what was being read and holds the `Fault`, whose `source` is the error gix raised. A repository
-keeping its references anywhere but in files, or its objects as SHA-256, is refused.
+what was being read and holds the `Fault`, whose `source` is the underlying error where one was
+raised. A repository keeping its references anywhere but in files, or its objects as SHA-256, is
+refused.
 
 Nothing is fetched. In a partial clone, one whose configuration names a promisor remote, an
 object the store lacks is `Fault::NotFetched`; in any other repository it is `Fault::Store`.
