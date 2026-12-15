@@ -16,7 +16,7 @@ pub use comparison::{Comparison, Difference, Disagreement, ReadKind, Verdict};
 pub use spawned::GitUnanswered;
 use spawned::Lineage;
 
-type Answers = BTreeMap<String, Vec<u8>>;
+type Answers = BTreeMap<Vec<u8>, Vec<u8>>;
 
 #[derive(Debug)]
 pub enum NotCompared {
@@ -210,7 +210,7 @@ impl Sides<'_> {
         for (path, content) in spawned::contents(self.asked, &blobs)? {
             comparison.compare(
                 ReadKind::Blob,
-                format!("{commit}:{path}"),
+                format!("{commit}:{}", path_named(&path)),
                 in_process::blob(repository, commit, &path),
                 Some(content),
             );
@@ -229,6 +229,13 @@ fn reference_read(
 
 fn commit_read(read: Result<Option<Commit>, Unreadable>) -> Result<Option<Vec<u8>>, Disagreement> {
     Ok(read?.map(name_of))
+}
+
+fn path_named(path: &[u8]) -> String {
+    match std::str::from_utf8(path) {
+        Ok(path) => path.to_owned(),
+        Err(_) => path.escape_ascii().to_string(),
+    }
 }
 
 fn name_of(commit: Commit) -> Vec<u8> {

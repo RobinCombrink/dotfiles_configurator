@@ -2,10 +2,11 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroUsize;
+use std::str::Utf8Error;
 
 use git_names::Commit;
 
-use super::Answers;
+use super::{Answers, path_named};
 use crate::Unreadable;
 
 const SHOWN_BYTES: usize = 200;
@@ -53,6 +54,7 @@ pub enum Disagreement {
     TreeAbsent {
         of: Commit,
     },
+    PathNotUtf8(Utf8Error),
     Unreadable(Unreadable),
 }
 
@@ -73,6 +75,9 @@ impl fmt::Display for Disagreement {
             ),
             Disagreement::TreeAbsent { of } => {
                 write!(formatter, "git-reading found no tree for {of}")
+            }
+            Disagreement::PathNotUtf8(error) => {
+                write!(formatter, "git-reading is asked only in UTF-8: {error}")
             }
             Disagreement::Unreadable(error) => write!(formatter, "git-reading refused: {error}"),
         }
@@ -272,12 +277,12 @@ impl Comparison {
 }
 
 fn differences_between(asked: &str, git_reading: &Answers, git: &Answers) -> Vec<Difference> {
-    let paths: BTreeSet<&String> = git_reading.keys().chain(git.keys()).collect();
+    let paths: BTreeSet<&Vec<u8>> = git_reading.keys().chain(git.keys()).collect();
     paths
         .into_iter()
         .filter(|path| git_reading.get(*path) != git.get(*path))
         .map(|path| Difference {
-            asked: format!("{asked}, {path}"),
+            asked: format!("{asked}, {}", path_named(path)),
             disagreement: Disagreement::Answered {
                 git_reading: git_reading.get(path).cloned(),
                 git: git.get(path).cloned(),

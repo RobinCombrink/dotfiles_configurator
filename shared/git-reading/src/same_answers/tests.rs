@@ -1,6 +1,8 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+use child_answer::ask_feeding;
+use child_answer::git_environment::git_command;
 use git_seeding::{DEFAULT_BRANCH, a_clone_of, a_commit, a_repository, file_url_of, git, head_of};
 use tempfile::TempDir;
 
@@ -199,6 +201,63 @@ fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
         panic!("expected the missing blob to be a fault, got {unreadable:?}");
     };
     assert_eq!(about, &format!("{}:ledger.txt", commit.as_str()));
+}
+
+#[track_caller]
+fn a_commit_of_paths(repository: &Path, blob: &str, paths: &[&[u8]]) -> Commit {
+    let mut listing = Vec::new();
+    for path in paths {
+        listing.extend_from_slice(format!("100644 blob {blob}\t").as_bytes());
+        listing.extend_from_slice(path);
+        listing.push(0);
+    }
+    let made = ask_feeding(
+        git_command()
+            .arg("-C")
+            .arg(repository)
+            .args(["mktree", "-z"]),
+        &listing,
+    )
+    .expect("git is on PATH")
+    .required()
+    .expect("git stores the tree");
+    let tree = made.said().expect("git speaks text").trim();
+    let commit = git(repository, &["commit-tree", "-m", "chore: paths", tree]);
+    git(repository, &["update-ref", "HEAD", &commit]);
+    Commit::try_from(commit).expect("git names a full commit")
+}
+
+#[test]
+fn every_path_that_is_not_utf_8_is_a_difference_naming_its_own_bytes() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let at = repository.path();
+    a_commit(&mut seeding).touching("ledger.txt").made_in(at);
+    let blob = git(at, &["rev-parse", "HEAD:ledger.txt"]);
+    let commit = a_commit_of_paths(at, &blob, &[b"\xfe.txt", b"\xff.txt"]);
+
+    let comparison = compared(at).expect("both sides can be asked");
+
+    let blobs: Vec<&Difference> = comparison
+        .differences()
+        .filter(|(kind, _)| *kind == ReadKind::Blob)
+        .map(|(_, difference)| difference)
+        .collect();
+    let [
+        Difference {
+            asked: one,
+            disagreement: Disagreement::PathNotUtf8(_),
+        },
+        Difference {
+            asked: other,
+            disagreement: Disagreement::PathNotUtf8(_),
+        },
+    ] = blobs.as_slice()
+    else {
+        panic!("expected each path to be refused, got {blobs:?}");
+    };
+    assert_eq!(one, &format!("{commit}:\\xfe.txt"));
+    assert_eq!(other, &format!("{commit}:\\xff.txt"));
 }
 
 #[test]

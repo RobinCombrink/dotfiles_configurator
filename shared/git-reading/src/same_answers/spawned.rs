@@ -173,7 +173,7 @@ pub(super) fn listing(repository: &Path, commit: &Commit) -> Result<Answers, Git
                 .iter()
                 .position(|byte| *byte == b'\t')
                 .ok_or_else(|| unrecognised(record))?;
-            Ok((path_in(&record[at + 1..]), record[..at].to_vec()))
+            Ok((record[at + 1..].to_vec(), record[..at].to_vec()))
         })
         .collect()
 }
@@ -196,12 +196,14 @@ pub(super) fn difference(
         let [b':', change @ ..] = &record[..status_at] else {
             return Err(unrecognised(record));
         };
-        changes.insert(path_in(path), change.to_vec());
+        changes.insert(path.to_vec(), change.to_vec());
     }
     Ok(changes)
 }
 
-pub(super) fn blobs_listed(listing: &Answers) -> Result<BTreeMap<String, ObjectId>, GitUnanswered> {
+pub(super) fn blobs_listed(
+    listing: &Answers,
+) -> Result<BTreeMap<Vec<u8>, ObjectId>, GitUnanswered> {
     let mut blobs = BTreeMap::new();
     for (path, entry) in listing {
         let spelled = std::str::from_utf8(entry).map_err(|_| unrecognised(entry))?;
@@ -216,7 +218,7 @@ pub(super) fn blobs_listed(listing: &Answers) -> Result<BTreeMap<String, ObjectI
 
 pub(super) fn contents(
     repository: &Path,
-    blobs: &BTreeMap<String, ObjectId>,
+    blobs: &BTreeMap<Vec<u8>, ObjectId>,
 ) -> Result<Answers, GitUnanswered> {
     if blobs.is_empty() {
         return Ok(Answers::new());
@@ -264,10 +266,6 @@ fn records_in(answered: &Answered) -> impl Iterator<Item = &[u8]> {
         .stdout
         .split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
-}
-
-fn path_in(record: &[u8]) -> String {
-    String::from_utf8_lossy(record).into_owned()
 }
 
 fn unrecognised(record: &[u8]) -> GitUnanswered {

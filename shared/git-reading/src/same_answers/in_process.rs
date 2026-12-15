@@ -12,7 +12,8 @@ pub(super) fn listing(repository: &Repository, commit: &Commit) -> Result<Answer
         .into_iter()
         .map(|(path, entry)| {
             let Spelled { mode, kind, object } = Spelled::from(&entry);
-            (path, format!("{mode} {kind} {object}").into_bytes())
+            let listed = format!("{mode} {kind} {object}");
+            (path.into_bytes(), listed.into_bytes())
         })
         .collect())
 }
@@ -25,15 +26,16 @@ pub(super) fn difference(
     Ok(tree_of(repository, from)?
         .diff(&tree_of(repository, to)?)?
         .into_iter()
-        .map(|(path, change)| (path, change_spelled(&change).into_bytes()))
+        .map(|(path, change)| (path.into_bytes(), change_spelled(&change).into_bytes()))
         .collect())
 }
 
 pub(super) fn blob(
     repository: &Repository,
     commit: &Commit,
-    path: &str,
+    path: &[u8],
 ) -> Result<Option<Vec<u8>>, Disagreement> {
+    let path = std::str::from_utf8(path).map_err(Disagreement::PathNotUtf8)?;
     Ok(tree_of(repository, commit)?.blob(path)?)
 }
 
