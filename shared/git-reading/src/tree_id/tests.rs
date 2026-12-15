@@ -11,8 +11,8 @@ fn assert_refused_however_it_is_read(spelled: &str) {
     let refused = TreeId::try_from(spelled).expect_err("the spelling is refused");
     assert_eq!(refused.spelled(), spelled);
 
-    let stored = serde_json::to_string(spelled).expect("text serializes");
-    let refused = serde_json::from_str::<TreeId>(&stored).expect_err("the stored one is refused");
+    let refused = serde_json::from_value::<TreeId>(spelled.into())
+        .expect_err("the stored spelling is refused");
     assert!(
         refused.to_string().contains(&format!("{spelled:?}")),
         "{refused}"
