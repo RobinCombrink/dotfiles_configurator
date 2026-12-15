@@ -1118,6 +1118,7 @@ dependencies = [
  "git-reading",
  "git-seeding",
  "gix",
+ "proptest",
  "seeding",
  "serde",
  "serde_json",

@@ -27,6 +27,7 @@ serde = { version = "1.0", features = ["derive"] }
 child-answer = { path = "../child-answer" }
 git-reading = { path = ".", features = ["same-answers"] }
 git-seeding = { path = "../git-seeding" }
+proptest = "1.12"
 seeding = { path = "../seeding" }
 serde_json = "1.0"
 tempfile = "3.27"

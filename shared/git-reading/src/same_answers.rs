@@ -12,7 +12,7 @@ use git_names::{Commit, RefName, Revision};
 
 use crate::{Repository, Unreadable};
 
-pub use comparison::{Comparison, Difference, Disagreement, ReadKind};
+pub use comparison::{Comparison, Difference, Disagreement, ReadKind, Verdict};
 pub use spawned::GitUnanswered;
 use spawned::Lineage;
 
@@ -123,7 +123,7 @@ impl Sides<'_> {
         let mut comparison = Comparison::default();
         while let Some(lineage) = history.get(next.fetch_add(1, Ordering::Relaxed)) {
             self.compare_at(&repository, lineage, &mut comparison)?;
-            comparison.commits += 1;
+            comparison.count_commit();
         }
         Ok(comparison)
     }

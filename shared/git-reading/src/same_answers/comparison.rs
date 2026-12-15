@@ -1,5 +1,7 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::num::NonZeroUsize;
 
 use git_names::Commit;
 
@@ -66,8 +68,8 @@ impl fmt::Display for Disagreement {
             Disagreement::Answered { git_reading, git } => write!(
                 formatter,
                 "git-reading answered {}, git answered {}",
-                shown(git_reading.as_deref()),
-                shown(git.as_deref())
+                Shown::from(git_reading.as_deref()),
+                Shown::from(git.as_deref())
             ),
             Disagreement::TreeAbsent { of } => {
                 write!(formatter, "git-reading found no tree for {of}")
@@ -77,45 +79,135 @@ impl fmt::Display for Disagreement {
     }
 }
 
-fn shown(answer: Option<&[u8]>) -> String {
-    match answer {
-        None => "nothing".to_owned(),
-        Some(answer) if answer.len() <= SHOWN_BYTES => format!("\"{}\"", answer.escape_ascii()),
-        Some(answer) => format!(
-            "{} bytes starting \"{}\"",
-            answer.len(),
-            answer[..SHOWN_BYTES].escape_ascii()
-        ),
+#[derive(Debug, PartialEq, Eq)]
+enum Shown<'answer> {
+    Nothing,
+    Whole(&'answer [u8]),
+    Cut { length: usize, start: &'answer [u8] },
+}
+
+impl<'answer> From<Option<&'answer [u8]>> for Shown<'answer> {
+    fn from(answer: Option<&'answer [u8]>) -> Self {
+        match answer {
+            None => Shown::Nothing,
+            Some(answer) if answer.len() <= SHOWN_BYTES => Shown::Whole(answer),
+            Some(answer) => Shown::Cut {
+                length: answer.len(),
+                start: &answer[..SHOWN_BYTES],
+            },
+        }
+    }
+}
+
+impl fmt::Display for Shown<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Shown::Nothing => formatter.write_str("nothing"),
+            Shown::Whole(answer) => write!(formatter, "\"{}\"", answer.escape_ascii()),
+            Shown::Cut { length, start } => {
+                write!(
+                    formatter,
+                    "{length} bytes starting \"{}\"",
+                    start.escape_ascii()
+                )
+            }
+        }
     }
 }
 
 #[derive(Debug)]
 pub struct Difference {
-    pub kind: ReadKind,
     pub asked: String,
     pub disagreement: Disagreement,
 }
 
-impl fmt::Display for Difference {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    NotRead,
+    Agreed {
+        reads: NonZeroUsize,
+    },
+    Differed {
+        reads: NonZeroUsize,
+        differences: NonZeroUsize,
+    },
+}
+
+impl fmt::Display for Verdict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} of {}: {}",
-            self.kind, self.asked, self.disagreement
-        )
+        match self {
+            Verdict::NotRead => formatter.write_str("not read"),
+            Verdict::Agreed { reads } => write!(formatter, "agreed, {reads} reads"),
+            Verdict::Differed { reads, differences } => {
+                write!(formatter, "{differences} differences, {reads} reads")
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Reads {
+    made: NonZeroUsize,
+    differences: Vec<Difference>,
+}
+
+impl Reads {
+    fn one(differences: Vec<Difference>) -> Reads {
+        Reads {
+            made: NonZeroUsize::MIN,
+            differences,
+        }
+    }
+
+    fn absorb(&mut self, other: Reads) {
+        self.made = self.made.saturating_add(other.made.get());
+        self.differences.extend(other.differences);
+    }
+
+    fn verdict(&self) -> Verdict {
+        match NonZeroUsize::new(self.differences.len()) {
+            None => Verdict::Agreed { reads: self.made },
+            Some(differences) => Verdict::Differed {
+                reads: self.made,
+                differences,
+            },
+        }
     }
 }
 
 #[derive(Debug, Default)]
 pub struct Comparison {
-    pub commits: usize,
-    pub reads: BTreeMap<ReadKind, usize>,
-    pub differences: Vec<Difference>,
+    commits: usize,
+    reads: BTreeMap<ReadKind, Reads>,
 }
 
 impl Comparison {
+    pub fn commits(&self) -> usize {
+        self.commits
+    }
+
+    pub fn verdicts(&self) -> [(ReadKind, Verdict); 6] {
+        ReadKind::ALL.map(|kind| {
+            let verdict = self
+                .reads
+                .get(&kind)
+                .map_or(Verdict::NotRead, Reads::verdict);
+            (kind, verdict)
+        })
+    }
+
+    pub fn differences(&self) -> impl Iterator<Item = (ReadKind, &Difference)> {
+        self.reads
+            .iter()
+            .flat_map(|(kind, reads)| reads.differences.iter().map(|found| (*kind, found)))
+    }
+
     pub fn agreed(&self) -> bool {
-        self.differences.is_empty()
+        self.differences().next().is_none()
+    }
+
+    pub(super) fn count_commit(&mut self) {
+        self.commits += 1;
     }
 
     pub(super) fn compare(
@@ -125,14 +217,19 @@ impl Comparison {
         git_reading: Result<Option<Vec<u8>>, Disagreement>,
         git: Option<Vec<u8>>,
     ) {
-        self.counted(kind);
-        match git_reading {
-            Ok(git_reading) if git_reading == git => {}
-            Ok(git_reading) => {
-                self.differs(kind, asked, Disagreement::Answered { git_reading, git });
-            }
-            Err(disagreement) => self.differs(kind, asked, disagreement),
-        }
+        let disagreement = match git_reading {
+            Ok(git_reading) if git_reading == git => None,
+            Ok(git_reading) => Some(Disagreement::Answered { git_reading, git }),
+            Err(disagreement) => Some(disagreement),
+        };
+        let differences = disagreement
+            .into_iter()
+            .map(|disagreement| Difference {
+                asked: asked.clone(),
+                disagreement,
+            })
+            .collect();
+        self.record(kind, Reads::one(differences));
     }
 
     pub(super) fn compare_each(
@@ -142,64 +239,72 @@ impl Comparison {
         git_reading: Result<Answers, Disagreement>,
         git: &Answers,
     ) {
-        self.counted(kind);
-        let git_reading = match git_reading {
-            Ok(git_reading) => git_reading,
-            Err(disagreement) => return self.differs(kind, asked.to_owned(), disagreement),
+        let differences = match git_reading {
+            Ok(git_reading) => differences_between(asked, &git_reading, git),
+            Err(disagreement) => vec![Difference {
+                asked: asked.to_owned(),
+                disagreement,
+            }],
         };
-        let paths: BTreeSet<&String> = git_reading.keys().chain(git.keys()).collect();
-        for path in paths {
-            let (git_reading, git) = (git_reading.get(path).cloned(), git.get(path).cloned());
-            if git_reading != git {
-                let disagreement = Disagreement::Answered { git_reading, git };
-                self.differs(kind, format!("{asked}, {path}"), disagreement);
-            }
-        }
+        self.record(kind, Reads::one(differences));
     }
 
     pub(super) fn absorb(&mut self, other: Comparison) {
         self.commits += other.commits;
         for (kind, reads) in other.reads {
-            *self.reads.entry(kind).or_default() += reads;
+            self.record(kind, reads);
         }
-        self.differences.extend(other.differences);
-        self.differences
-            .sort_by(|one, two| (one.kind, &one.asked).cmp(&(two.kind, &two.asked)));
+        for reads in self.reads.values_mut() {
+            reads
+                .differences
+                .sort_by(|one, two| one.asked.cmp(&two.asked));
+        }
     }
 
-    fn counted(&mut self, kind: ReadKind) {
-        *self.reads.entry(kind).or_default() += 1;
+    fn record(&mut self, kind: ReadKind, reads: Reads) {
+        match self.reads.entry(kind) {
+            Entry::Vacant(unread) => {
+                unread.insert(reads);
+            }
+            Entry::Occupied(read) => read.into_mut().absorb(reads),
+        }
     }
+}
 
-    fn differs(&mut self, kind: ReadKind, asked: String, disagreement: Disagreement) {
-        self.differences.push(Difference {
-            kind,
-            asked,
-            disagreement,
-        });
-    }
+fn differences_between(asked: &str, git_reading: &Answers, git: &Answers) -> Vec<Difference> {
+    let paths: BTreeSet<&String> = git_reading.keys().chain(git.keys()).collect();
+    paths
+        .into_iter()
+        .filter(|path| git_reading.get(*path) != git.get(*path))
+        .map(|path| Difference {
+            asked: format!("{asked}, {path}"),
+            disagreement: Disagreement::Answered {
+                git_reading: git_reading.get(path).cloned(),
+                git: git.get(path).cloned(),
+            },
+        })
+        .collect()
 }
 
 impl fmt::Display for Comparison {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "commits read: {}", self.commits)?;
-        for kind in ReadKind::ALL {
-            let reads = self.reads.get(&kind).copied().unwrap_or_default();
-            let differences = self
-                .differences
-                .iter()
-                .filter(|difference| difference.kind == kind)
-                .count();
-            let verdict = match (reads, differences) {
-                (0, _) => "not read".to_owned(),
-                (_, 0) => "agreed".to_owned(),
-                (_, differences) => format!("{differences} differences"),
-            };
-            writeln!(formatter, "{kind}: {verdict}, {reads} reads")?;
+        for (kind, verdict) in self.verdicts() {
+            writeln!(formatter, "{kind}: {verdict}")?;
         }
-        for difference in &self.differences {
-            writeln!(formatter, "{difference}")?;
+        for (
+            kind,
+            Difference {
+                asked,
+                disagreement,
+            },
+        ) in self.differences()
+        {
+            writeln!(formatter, "{kind} of {asked}: {disagreement}")?;
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use git_seeding::{DEFAULT_BRANCH, a_clone_of, a_commit, a_repository, file_url_of, git, head_of};
@@ -16,11 +17,7 @@ fn compared_between(read: &Path, asked: &Path) -> Comparison {
 }
 
 fn kinds_differing(comparison: &Comparison) -> Vec<ReadKind> {
-    let mut kinds: Vec<ReadKind> = comparison
-        .differences
-        .iter()
-        .map(|difference| difference.kind)
-        .collect();
+    let mut kinds: Vec<ReadKind> = comparison.differences().map(|(kind, _)| kind).collect();
     kinds.dedup();
     kinds
 }
@@ -59,16 +56,23 @@ fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
 
     let comparison = compared(repository.path()).expect("both sides can be asked");
 
+    assert_eq!(comparison.commits(), 5);
     assert_eq!(
-        comparison.to_string(),
-        "commits read: 5\n\
-         revision resolution: agreed, 10 reads\n\
-         blob: agreed, 6 reads\n\
-         recursive tree listing: agreed, 5 reads\n\
-         ref: agreed, 3 reads\n\
-         merge-base: agreed, 5 reads\n\
-         tree diff: agreed, 4 reads\n"
+        comparison.verdicts(),
+        [
+            (ReadKind::RevisionResolution, 10),
+            (ReadKind::Blob, 6),
+            (ReadKind::TreeListing, 5),
+            (ReadKind::Reference, 3),
+            (ReadKind::MergeBase, 5),
+            (ReadKind::TreeDiff, 4),
+        ]
+        .map(|(kind, reads)| {
+            let reads = NonZeroUsize::new(reads).expect("at least one read");
+            (kind, Verdict::Agreed { reads })
+        })
     );
+    assert!(comparison.agreed());
 }
 
 #[test]
@@ -131,19 +135,26 @@ fn a_difference_names_what_was_asked_and_both_answers() {
 
     let comparison = compared_between(read.path(), &asked);
 
-    let reported: Vec<String> = comparison
-        .differences
-        .iter()
-        .map(Difference::to_string)
-        .collect();
-    assert_eq!(
-        reported,
-        [format!(
-            "ref of refs/heads/main: git-reading answered \"{}\", git answered \"{}\"",
-            moved.as_str(),
-            first.as_str()
-        )]
-    );
+    let reported: Vec<(ReadKind, &Difference)> = comparison.differences().collect();
+    let [
+        (
+            ReadKind::Reference,
+            Difference {
+                asked: about,
+                disagreement:
+                    Disagreement::Answered {
+                        git_reading: Some(read_answer),
+                        git: Some(git_answer),
+                    },
+            },
+        ),
+    ] = reported.as_slice()
+    else {
+        panic!("expected one moved ref, got {reported:?}");
+    };
+    assert_eq!(about, "refs/heads/main");
+    assert_eq!(read_answer, moved.as_str().as_bytes());
+    assert_eq!(git_answer, first.as_str().as_bytes());
 }
 
 #[test]
@@ -170,9 +181,9 @@ fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
     let comparison = compared_between(read.path(), asked.path());
 
     let unreadable: Vec<&Difference> = comparison
-        .differences
-        .iter()
-        .filter(|difference| difference.kind == ReadKind::Blob)
+        .differences()
+        .filter(|(kind, _)| *kind == ReadKind::Blob)
+        .map(|(_, difference)| difference)
         .collect();
     let [
         Difference {
@@ -182,7 +193,6 @@ fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
                     fault: Fault::Store(_),
                     ..
                 }),
-            ..
         },
     ] = unreadable.as_slice()
     else {
