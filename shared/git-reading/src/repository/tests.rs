@@ -675,6 +675,59 @@ fn an_ancestor_of_the_merge_base_is_not_answered_for_being_dated_later() {
 }
 
 #[test]
+fn a_commit_missing_on_the_way_to_the_merge_base_is_unreadable_rather_than_none() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_committed_repository(&mut seeding);
+    let at = repository.path();
+    let root = head_of(at);
+    let missing = a_commit(&mut seeding).made_in(at);
+    let beyond = a_commit(&mut seeding).made_in(at);
+    git(
+        at,
+        &["switch", "--quiet", "--create", "side", root.as_str()],
+    );
+    let aside = a_commit(&mut seeding).made_in(at);
+    forgotten(at, &missing);
+
+    let refused = opened_at(at)
+        .merge_base(&beyond, &aside)
+        .expect_err("the history is broken");
+
+    let Fault::Store(_) = &refused.fault else {
+        panic!("expected the store to refuse, got {refused:?}");
+    };
+}
+
+#[test]
+fn histories_cut_before_they_meet_have_no_merge_base() {
+    let mut seeding = seeding::seeding!();
+    let origin = a_committed_repository(&mut seeding);
+    git(origin.path(), &["switch", "--quiet", "--create", "side"]);
+    let aside = a_commit(&mut seeding).made_in(origin.path());
+    git(origin.path(), &["switch", "--quiet", DEFAULT_BRANCH]);
+    let main = a_commit(&mut seeding).made_in(origin.path());
+    let shallow = TempDir::new().expect("a directory for the clone");
+    git(
+        shallow.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--depth=1",
+            "--no-single-branch",
+            &file_url_of(origin.path()),
+            ".",
+        ],
+    );
+
+    assert_eq!(
+        opened_at(shallow.path())
+            .merge_base(&main, &aside)
+            .expect("the store reads"),
+        None
+    );
+}
+
+#[test]
 fn unrelated_histories_have_no_merge_base() {
     let mut seeding = seeding::seeding!();
     let repository = a_committed_repository(&mut seeding);
