@@ -1,17 +1,17 @@
 use git_names::Commit;
+use gix::hash::Kind;
 
 use super::{Answers, Disagreement};
 use crate::{Change, Entry, Repository, Tree};
 
 const NO_MODE: &str = "000000";
-const NO_OBJECT: &str = "0000000000000000000000000000000000000000";
 
 pub(super) fn listing(repository: &Repository, commit: &Commit) -> Result<Answers, Disagreement> {
     Ok(tree_of(repository, commit)?
         .entries()?
         .into_iter()
         .map(|(path, entry)| {
-            let Spelled { mode, kind, object } = spelled(&entry);
+            let Spelled { mode, kind, object } = Spelled::from(&entry);
             (path, format!("{mode} {kind} {object}").into_bytes())
         })
         .collect())
@@ -52,15 +52,17 @@ struct Spelled {
     object: String,
 }
 
-fn spelled(entry: &Entry) -> Spelled {
-    let (mode, kind, object) = match entry {
-        Entry::Tree(tree) => ("040000", "tree", tree.to_string()),
-        Entry::Blob(blob) => ("100644", "blob", blob.to_string()),
-        Entry::ExecutableBlob(blob) => ("100755", "blob", blob.to_string()),
-        Entry::Symlink(blob) => ("120000", "blob", blob.to_string()),
-        Entry::Commit(commit) => ("160000", "commit", commit.as_str().to_owned()),
-    };
-    Spelled { mode, kind, object }
+impl From<&Entry> for Spelled {
+    fn from(entry: &Entry) -> Self {
+        let (mode, kind, object) = match entry {
+            Entry::Tree(tree) => ("040000", "tree", tree.to_string()),
+            Entry::Blob(blob) => ("100644", "blob", blob.to_string()),
+            Entry::ExecutableBlob(blob) => ("100755", "blob", blob.to_string()),
+            Entry::Symlink(blob) => ("120000", "blob", blob.to_string()),
+            Entry::Commit(commit) => ("160000", "commit", commit.as_str().to_owned()),
+        };
+        Spelled { mode, kind, object }
+    }
 }
 
 fn change_spelled(change: &Change) -> String {
@@ -69,12 +71,9 @@ fn change_spelled(change: &Change) -> String {
         Change::Removed(from) => (Some(from), None),
         Change::Modified { from, to } => (Some(from), Some(to)),
     };
-    let side = |entry: Option<&Entry>| {
-        entry
-            .map(spelled)
-            .map_or((NO_MODE, NO_OBJECT.to_owned()), |entry| {
-                (entry.mode, entry.object)
-            })
+    let side = |entry: Option<&Entry>| match entry.map(Spelled::from) {
+        Some(Spelled { mode, object, .. }) => (mode, object),
+        None => (NO_MODE, gix::ObjectId::null(Kind::Sha1).to_string()),
     };
     let ((from_mode, from_object), (to_mode, to_object)) = (side(from), side(to));
     format!("{from_mode} {to_mode} {from_object} {to_object}")

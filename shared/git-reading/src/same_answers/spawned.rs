@@ -101,19 +101,23 @@ impl Lineage {
     }
 }
 
+impl TryFrom<&str> for Lineage {
+    type Error = GitUnanswered;
+
+    fn try_from(line: &str) -> Result<Self, Self::Error> {
+        let mut named = line.split(' ').map(Commit::try_from);
+        let commit = named
+            .next()
+            .ok_or_else(|| unrecognised(line.as_bytes()))??;
+        let parents = named.collect::<Result<Vec<Commit>, NotACommit>>()?;
+        Ok(Lineage { commit, parents })
+    }
+}
+
 pub(super) fn first_parent_history(repository: &Path) -> Result<Vec<Lineage>, GitUnanswered> {
     let arguments = ["rev-list", "--first-parent", "--parents", "HEAD"];
     let answered = git_in(repository, &arguments)?.required()?;
-    answered.said()?.lines().map(lineage_in).collect()
-}
-
-fn lineage_in(line: &str) -> Result<Lineage, GitUnanswered> {
-    let mut named = line.split(' ').map(Commit::try_from);
-    let commit = named
-        .next()
-        .ok_or_else(|| unrecognised(line.as_bytes()))??;
-    let parents = named.collect::<Result<Vec<Commit>, NotACommit>>()?;
-    Ok(Lineage { commit, parents })
+    answered.said()?.lines().map(Lineage::try_from).collect()
 }
 
 pub(super) fn references(repository: &Path) -> Result<BTreeMap<RefName, Vec<u8>>, GitUnanswered> {
