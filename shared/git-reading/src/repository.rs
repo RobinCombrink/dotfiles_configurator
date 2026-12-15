@@ -2,9 +2,11 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use git_names::{Commit, RefName, Revision};
+use gix::bstr::ByteSlice;
 use gix::objs::Kind;
 use gix::refs::FullNameRef;
 use gix::refs::file::find::NotFound;
+use gix::validate::path::component_is_windows_device;
 
 use crate::entry::{ObjectId, commit_named};
 use crate::merge_base::best_merge_base;
@@ -117,14 +119,26 @@ impl Repository {
         let Ok(named) = <&FullNameRef>::try_from(reference) else {
             return Ok(None);
         };
+        if opens_a_windows_device(named) {
+            return self.packed_target_of(named);
+        }
         let Some(mut found) = self.0.try_find_reference(named)? else {
             return Ok(None);
         };
-        match found.follow_to_object() {
-            Ok(target) => Ok(Some(target.detach())),
-            Err(error) if error.downcast_any_ref::<NotFound>().is_some() => Ok(None),
-            Err(error) => Err(error.into()),
+        let followed = found.follow_to_object().map(gix::Id::detach);
+        match (followed, found.target().try_name()) {
+            (Ok(target), _) => Ok(Some(target)),
+            (Err(_), Some(next)) if opens_a_windows_device(next) => self.packed_target_of(next),
+            (Err(error), _) if error.downcast_any_ref::<NotFound>().is_some() => Ok(None),
+            (Err(error), _) => Err(error.into()),
         }
+    }
+
+    fn packed_target_of(&self, reference: &FullNameRef) -> Result<Option<gix::ObjectId>, Fault> {
+        let Some(packed) = self.0.refs.cached_packed_buffer()? else {
+            return Ok(None);
+        };
+        Ok(packed.try_find(reference)?.map(|found| found.target()))
     }
 
     fn ancestor_of(
@@ -145,12 +159,20 @@ impl Repository {
     }
 }
 
+fn opens_a_windows_device(reference: &FullNameRef) -> bool {
+    cfg!(windows)
+        && reference
+            .as_bstr()
+            .split_str("/")
+            .any(|component| component_is_windows_device(component.as_bstr()))
+}
+
 fn opened(directory: &Path) -> Result<gix::Repository, Fault> {
     #[expect(
         clippy::disallowed_methods,
         reason = "Repository::open is the one place gix opens a repository"
     )]
-    let opened = gix::ThreadSafeRepository::discover_opts(
+    let mut opened = gix::ThreadSafeRepository::discover_opts(
         directory,
         gix::discover::upwards::Options::default(),
         gix::sec::trust::Mapping {
@@ -159,6 +181,7 @@ fn opened(directory: &Path) -> Result<gix::Repository, Fault> {
         },
     )?
     .to_thread_local();
+    opened.refs.prohibit_windows_device_names = cfg!(windows);
     let storage = opened.config_snapshot().string(REFERENCE_STORAGE);
     match storage {
         Some(named) if named != FILES => Err(Fault::ReferenceStorage {

@@ -424,6 +424,101 @@ fn a_packed_ref_and_a_symbolic_ref_are_read_as_git_reads_them() {
     );
 }
 
+const NAMED_FOR_WINDOWS_DEVICES: [&str; 3] =
+    ["refs/heads/aux", "refs/heads/con.x", "refs/heads/feat/nul"];
+
+fn packed(repository: &Path, names: &[&str], object: &Commit) {
+    let packed: String = names
+        .iter()
+        .map(|name| format!("{object} {name}\n"))
+        .collect();
+    std::fs::write(
+        repository.join(".git/packed-refs"),
+        format!("# pack-refs with: peeled fully-peeled sorted \n{packed}"),
+    )
+    .expect("the packed refs are written");
+}
+
+#[test]
+fn a_packed_ref_named_for_a_windows_device_is_read() {
+    let repository = a_committed_repository(&mut seeding::seeding!());
+    let head = head_of(repository.path());
+    packed(repository.path(), &NAMED_FOR_WINDOWS_DEVICES, &head);
+    let opened = opened_at(repository.path());
+
+    for name in NAMED_FOR_WINDOWS_DEVICES {
+        let read = opened.reference(&reference(name)).expect("the store reads");
+        assert_eq!(
+            read.map(|object| object.to_string()),
+            Some(head.to_string()),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        opened.resolve(&branch("aux")).expect("the store reads"),
+        Some(head)
+    );
+}
+
+#[test]
+fn a_symbolic_ref_to_a_packed_ref_named_for_a_windows_device_is_followed() {
+    let repository = a_committed_repository(&mut seeding::seeding!());
+    let head = head_of(repository.path());
+    packed(repository.path(), &NAMED_FOR_WINDOWS_DEVICES, &head);
+    git(
+        repository.path(),
+        &["symbolic-ref", "refs/keep/device", "refs/heads/aux"],
+    );
+
+    assert_eq!(
+        resolved(
+            repository.path(),
+            &Revision::Ref(reference("refs/keep/device"))
+        ),
+        Some(head)
+    );
+}
+
+#[test]
+fn an_absent_ref_named_for_a_windows_device_answers_none() {
+    let repository = a_committed_repository(&mut seeding::seeding!());
+    git(
+        repository.path(),
+        &["symbolic-ref", "refs/keep/device", "refs/heads/aux"],
+    );
+    let opened = opened_at(repository.path());
+
+    for name in NAMED_FOR_WINDOWS_DEVICES
+        .into_iter()
+        .chain(["refs/keep/device"])
+    {
+        let read = opened.reference(&reference(name)).expect("the store reads");
+        assert_eq!(read, None, "{name}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_loose_file_named_for_a_windows_device_is_never_opened() {
+    let repository = a_committed_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    git(at, &["config", "gitoxide.core.protectWindows", "false"]);
+    git(
+        at,
+        &["symbolic-ref", "refs/keep/device", "refs/heads/con.x"],
+    );
+    let head = head_of(at);
+    let beneath = at.canonicalize().expect("the repository's full path");
+    std::fs::write(beneath.join(".git/refs/heads/con.x"), format!("{head}\n"))
+        .expect("a verbatim path takes a device's name");
+    let opened = opened_at(at);
+
+    for name in ["refs/heads/con.x", "refs/keep/device"] {
+        let read = opened.reference(&reference(name)).expect("the store reads");
+        assert_eq!(read, None, "{name}");
+    }
+}
+
 #[test]
 fn an_absent_ref_answers_none() {
     let repository = a_committed_repository(&mut seeding::seeding!());
