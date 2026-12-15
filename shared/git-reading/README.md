@@ -38,6 +38,11 @@ the repository does not hold. `Unreadable` is kept for a store that could not be
 what was being read and holds the `Fault`, whose `source` is the error gix raised. A repository
 keeping its references anywhere but in files, or its objects as SHA-256, is refused.
 
+Nothing is fetched. In a partial clone, one whose configuration names a promisor remote, an
+object the store lacks is `Fault::NotFetched`; in any other repository it is `Fault::Store`.
+The store does not say why an object is missing, so one lost from a partial clone reads as
+not fetched too.
+
 ## A repository is opened for one question
 
 Open a `Repository` for each question answered, and never hold one across a `git` process that

@@ -32,14 +32,14 @@ impl Repository {
     pub fn resolve(&self, revision: &Revision) -> Result<Option<Commit>, Unreadable> {
         let found = self
             .commit_at(revision)
-            .map_err(Reading::Revision(revision.clone()).failed())?;
+            .map_err(Reading::Revision(revision.clone()).failed_in(&self.0))?;
         Ok(found.map(|commit| commit_named(commit.id)))
     }
 
     pub fn reference(&self, reference: &RefName) -> Result<Option<ObjectId>, Unreadable> {
         let target = self
             .target_of(reference.as_str())
-            .map_err(Reading::Reference(reference.clone()).failed())?;
+            .map_err(Reading::Reference(reference.clone()).failed_in(&self.0))?;
         Ok(target.map(ObjectId))
     }
 
@@ -49,14 +49,14 @@ impl Repository {
                 of: of.clone(),
                 and: and.clone(),
             }
-            .failed(),
+            .failed_in(&self.0),
         )?;
         Ok(base.map(commit_named))
     }
 
     pub fn tree(&self, commit: &Commit) -> Result<Option<Tree<'_>>, Unreadable> {
         self.tree_of(commit)
-            .map_err(Reading::Tree { of: commit.clone() }.failed())
+            .map_err(Reading::Tree { of: commit.clone() }.failed_in(&self.0))
     }
 
     fn tree_of(&self, commit: &Commit) -> Result<Option<Tree<'_>>, Fault> {

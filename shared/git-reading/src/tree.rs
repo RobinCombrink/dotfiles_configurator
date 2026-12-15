@@ -48,13 +48,13 @@ impl Tree<'_> {
                 at: path.to_owned(),
                 beneath: self.id(),
             }
-            .failed(),
+            .failed_in(self.0.repo),
         )
     }
 
     pub fn entries(&self) -> Result<BTreeMap<String, Entry>, Unreadable> {
         self.listed()
-            .map_err(Reading::Entries { of: self.id() }.failed())
+            .map_err(Reading::Entries { of: self.id() }.failed_in(self.0.repo))
     }
 
     pub fn diff(&self, to: &Tree<'_>) -> Result<BTreeMap<String, Change>, Unreadable> {
@@ -63,7 +63,7 @@ impl Tree<'_> {
                 from: self.id(),
                 to: to.id(),
             }
-            .failed(),
+            .failed_in(self.0.repo),
         )
     }
 

@@ -161,7 +161,7 @@ fn a_difference_names_what_was_asked_and_both_answers() {
 }
 
 #[test]
-fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
+fn a_blob_not_fetched_is_a_difference_carrying_the_fault() {
     let mut seeding = seeding::seeding!();
     let asked = a_repository(&mut seeding);
     let commit = a_commit(&mut seeding)
@@ -193,13 +193,13 @@ fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
             asked: about,
             disagreement:
                 Disagreement::Unreadable(Unreadable {
-                    fault: Fault::Store(_),
+                    fault: Fault::NotFetched(_),
                     ..
                 }),
         },
     ] = unreadable.as_slice()
     else {
-        panic!("expected the missing blob to be a fault, got {unreadable:?}");
+        panic!("expected a blob not fetched, got {unreadable:?}");
     };
     assert_eq!(about, &format!("{}:ledger.txt", commit.as_str()));
 }

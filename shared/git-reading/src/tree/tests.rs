@@ -3,7 +3,7 @@ use std::path::Path;
 use child_answer::ask_feeding;
 use child_answer::git_environment::git_command;
 use git_names::{Commit, Revision};
-use git_seeding::{a_commit, a_repository, git, head_of};
+use git_seeding::{a_commit, a_repository, file_url_of, git, head_of};
 use tempfile::TempDir;
 
 use super::*;
@@ -447,6 +447,113 @@ fn a_tree_whose_bytes_are_cut_short_is_unreadable_rather_than_holding_nothing() 
         let Fault::Store(_) = fault else {
             panic!("expected the store to refuse, got {fault:?}");
         };
+    }
+}
+
+#[track_caller]
+fn a_partial_clone_of(origin: &Path, filter: &str) -> TempDir {
+    git(origin, &["config", "uploadpack.allowFilter", "true"]);
+    let clone = TempDir::new().expect("a directory for the clone");
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--no-checkout",
+            &format!("--filter={filter}"),
+            &file_url_of(origin),
+            ".",
+        ],
+    );
+    clone
+}
+
+#[test]
+fn what_a_partial_clone_has_not_fetched_is_told_apart_in_every_read() {
+    let mut seeding = seeding::seeding!();
+    let origin = a_repository(&mut seeding);
+    let [from, to] = ["one\n", "two\n"].map(|content| {
+        a_commit(&mut seeding)
+            .holding("notes/ledger.txt", content)
+            .made_in(origin.path())
+    });
+
+    let rootless = a_partial_clone_of(origin.path(), "tree:0");
+    let shallow = a_partial_clone_of(origin.path(), "tree:1");
+    let blobless = a_partial_clone_of(origin.path(), "blob:none");
+    let [rootless, shallow, blobless] = [&rootless, &shallow, &blobless]
+        .map(|clone| Repository::open(clone.path()).expect("gix opens the clone"));
+    let root = tree_of(&shallow, &from);
+    let faults = [
+        rootless.tree(&from).expect_err("no tree is fetched"),
+        root.blob("notes/ledger.txt")
+            .expect_err("no subtree is fetched"),
+        root.entries().expect_err("no subtree is fetched"),
+        root.diff(&tree_of(&shallow, &to))
+            .expect_err("no subtree is fetched"),
+        tree_of(&blobless, &from)
+            .blob("notes/ledger.txt")
+            .expect_err("no blob is fetched"),
+    ];
+
+    for refused in faults {
+        let Fault::NotFetched(_) = refused.fault else {
+            panic!("expected an object not fetched, got {refused:?}");
+        };
+    }
+}
+
+#[track_caller]
+fn commit_of_a_file_never_stored(repository: &Path) -> Commit {
+    let tree = stored(
+        repository,
+        &["mktree", "--missing"],
+        format!("100644 blob {SUBMODULE}\t{LEDGER}\n").as_bytes(),
+    );
+    commit_of_tree(repository, &tree)
+}
+
+#[track_caller]
+fn fault_reading_the_ledger(repository: &Path, commit: &Commit) -> Fault {
+    let opened = Repository::open(repository).expect("gix opens the repository");
+    tree_of(&opened, commit)
+        .blob(LEDGER)
+        .expect_err("the blob is missing")
+        .fault
+}
+
+#[test]
+fn an_object_missing_from_a_whole_repository_is_a_fault_of_its_store() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let commit = commit_of_a_file_never_stored(at);
+
+    for promisor in [None, Some("false")] {
+        if let Some(promisor) = promisor {
+            git(at, &["config", "remote.origin.promisor", promisor]);
+        }
+        let Fault::Store(_) = fault_reading_the_ledger(at, &commit) else {
+            panic!("expected the store to refuse with a promisor of {promisor:?}");
+        };
+    }
+}
+
+#[test]
+fn a_remote_promising_objects_by_any_of_its_settings_marks_a_partial_clone() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let commit = commit_of_a_file_never_stored(at);
+
+    for [key, value] in [
+        ["remote.origin.promisor", "true"],
+        ["remote.origin.partialCloneFilter", "blob:none"],
+        ["extensions.partialClone", "origin"],
+    ] {
+        git(at, &["config", key, value]);
+        let Fault::NotFetched(_) = fault_reading_the_ledger(at, &commit) else {
+            panic!("expected {key} to mark a partial clone");
+        };
+        git(at, &["config", "--unset", key]);
     }
 }
 
