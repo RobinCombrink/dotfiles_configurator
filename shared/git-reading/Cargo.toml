@@ -1,0 +1,28 @@
+[package]
+name = "git-reading"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Reads a git repository inside the asking process through gix: a revision, a ref, a merge base, and a commit's tree with its blobs, entries and differences. It has no way to write."
+
+[lib]
+name = "git_reading"
+path = "src/lib.rs"
+
+[dependencies]
+git-names = { path = "../git-names" }
+gix = { version = "0.90", default-features = false, features = ["auto-chain-error", "parallel", "revision", "sha1"] }
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+child-answer = { path = "../child-answer" }
+git-seeding = { path = "../git-seeding" }
+seeding = { path = "../seeding" }
+serde_json = "1.0"
+tempfile = "3.27"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"

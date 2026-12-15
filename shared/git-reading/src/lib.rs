@@ -1,0 +1,13 @@
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
+
+mod entry;
+mod repository;
+mod tree;
+mod tree_id;
+mod unreadable;
+
+pub use entry::{Change, Entry, ObjectId};
+pub use repository::Repository;
+pub use tree::Tree;
+pub use tree_id::{NotATreeId, TreeId};
+pub use unreadable::{Fault, Reading, Unreadable};

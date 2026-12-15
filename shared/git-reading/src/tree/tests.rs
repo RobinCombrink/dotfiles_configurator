@@ -1,0 +1,426 @@
+use std::path::Path;
+
+use child_answer::ask_feeding;
+use child_answer::git_environment::git_command;
+use git_names::{Commit, Revision};
+use git_seeding::{a_commit, a_repository, git, head_of};
+use tempfile::TempDir;
+
+use super::*;
+use crate::Repository;
+
+const LEDGER: &str = "ledger.txt";
+const SUBMODULE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
+
+#[track_caller]
+fn stored(repository: &Path, arguments: &[&str], content: &[u8]) -> String {
+    let answered = ask_feeding(
+        git_command().arg("-C").arg(repository).args(arguments),
+        content,
+    )
+    .expect("git is on PATH")
+    .required()
+    .expect("git stores the object");
+    answered.said().expect("git speaks text").trim().to_owned()
+}
+
+#[track_caller]
+fn blob_of(repository: &Path, content: &str) -> String {
+    stored(
+        repository,
+        &["hash-object", "-w", "--stdin"],
+        content.as_bytes(),
+    )
+}
+
+#[track_caller]
+fn staged(repository: &Path, mode: &str, object: &str, path: &str) {
+    git(
+        repository,
+        &[
+            "update-index",
+            "--add",
+            "--replace",
+            "--cacheinfo",
+            &format!("{mode},{object},{path}"),
+        ],
+    );
+}
+
+#[track_caller]
+fn committed(repository: &Path) -> Commit {
+    git(
+        repository,
+        &[
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "--message",
+            "chore: index",
+        ],
+    );
+    head_of(repository)
+}
+
+#[track_caller]
+fn commit_of_tree(repository: &Path, tree: &str) -> Commit {
+    Commit::try_from(git(repository, &["commit-tree", "-m", "chore: tree", tree]))
+        .expect("git names a full commit")
+}
+
+#[track_caller]
+fn tree_of<'repository>(repository: &'repository Repository, commit: &Commit) -> Tree<'repository> {
+    repository
+        .tree(commit)
+        .expect("the store reads")
+        .expect("the commit's tree")
+}
+
+#[track_caller]
+fn blob_at(repository: &Path, path: &str) -> Option<Vec<u8>> {
+    let opened = Repository::open(repository).expect("gix opens the repository");
+    tree_of(&opened, &head_of(repository))
+        .blob(path)
+        .expect("the store reads")
+}
+
+#[track_caller]
+fn changes_between(repository: &Path, from: &Commit, to: &Commit) -> BTreeMap<String, Change> {
+    let opened = Repository::open(repository).expect("gix opens the repository");
+    tree_of(&opened, from)
+        .diff(&tree_of(&opened, to))
+        .expect("the store reads")
+}
+
+fn object(spelled: &str) -> ObjectId {
+    ObjectId(gix::ObjectId::from_hex(spelled.as_bytes()).expect("a full object name"))
+}
+
+fn a_repository_of_every_entry_kind() -> TempDir {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    staged(at, "100644", &blob_of(at, "plain\n"), "notes/plain.txt");
+    staged(at, "100755", &blob_of(at, "run\n"), "notes/run.sh");
+    staged(at, "120000", &blob_of(at, "plain.txt"), "notes/link");
+    staged(at, "160000", SUBMODULE, "vendored");
+    committed(at);
+    repository
+}
+
+#[test]
+fn every_kind_of_entry_is_listed_beneath_its_own_path() {
+    let repository = a_repository_of_every_entry_kind();
+    let at = repository.path();
+
+    let opened = Repository::open(at).expect("gix opens the repository");
+    let entries = tree_of(&opened, &head_of(at))
+        .entries()
+        .expect("the store reads");
+
+    let notes = git(at, &["rev-parse", "HEAD:notes"]);
+    assert_eq!(
+        entries,
+        BTreeMap::from([
+            (
+                "notes".to_owned(),
+                Entry::Tree(TreeId::try_from(notes).expect("a tree id"))
+            ),
+            (
+                "notes/link".to_owned(),
+                Entry::Symlink(object(&blob_of(at, "plain.txt")))
+            ),
+            (
+                "notes/plain.txt".to_owned(),
+                Entry::Blob(object(&blob_of(at, "plain\n")))
+            ),
+            (
+                "notes/run.sh".to_owned(),
+                Entry::ExecutableBlob(object(&blob_of(at, "run\n")))
+            ),
+            (
+                "vendored".to_owned(),
+                Entry::Commit(Commit::try_from(SUBMODULE).expect("a commit"))
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_commit_of_nothing_lists_no_entries() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let empty = a_commit(&mut seeding::seeding!())
+        .empty()
+        .made_in(repository.path());
+
+    let opened = Repository::open(repository.path()).expect("gix opens the repository");
+
+    assert_eq!(
+        tree_of(&opened, &empty).entries().expect("the store reads"),
+        BTreeMap::new()
+    );
+}
+
+#[test]
+fn a_blob_is_read_byte_for_byte_whatever_kind_of_file_holds_it() {
+    let repository = a_repository_of_every_entry_kind();
+
+    let read = ["notes/plain.txt", "notes/run.sh", "notes/link"]
+        .map(|path| blob_at(repository.path(), path));
+
+    assert_eq!(
+        read,
+        [
+            Some(b"plain\n".to_vec()),
+            Some(b"run\n".to_vec()),
+            Some(b"plain.txt".to_vec())
+        ]
+    );
+}
+
+#[test]
+fn a_blob_of_bytes_that_are_not_text_is_read_unchanged() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let bytes = [0, 0xff, b'\r', b'\n', 0xc3];
+    let blob = stored(repository.path(), &["hash-object", "-w", "--stdin"], &bytes);
+    staged(repository.path(), "100644", &blob, "image.bin");
+    committed(repository.path());
+
+    assert_eq!(
+        blob_at(repository.path(), "image.bin"),
+        Some(bytes.to_vec())
+    );
+}
+
+#[test]
+fn a_path_holding_no_blob_answers_none() {
+    let repository = a_repository_of_every_entry_kind();
+
+    for absent in [
+        "",
+        "absent.txt",
+        "notes",
+        "notes/",
+        "notes/absent.txt",
+        "notes/plain.txt/beneath",
+        "Notes/plain.txt",
+        "plain.txt",
+        "vendored",
+        "vendored/beneath",
+    ] {
+        assert_eq!(blob_at(repository.path(), absent), None, "{absent:?}");
+    }
+}
+
+#[test]
+fn a_difference_names_what_was_added_removed_and_modified() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let (before, after, kept) = (
+        blob_of(at, "before\n"),
+        blob_of(at, "after\n"),
+        blob_of(at, "kept\n"),
+    );
+    staged(at, "100644", &kept, "notes/kept.txt");
+    staged(at, "100644", &before, "notes/modified.txt");
+    staged(at, "100644", &before, "notes/old/removed.txt");
+    staged(at, "100644", &kept, "run.sh");
+    let from = committed(at);
+    staged(at, "100644", &after, "notes/modified.txt");
+    staged(at, "100755", &kept, "run.sh");
+    staged(at, "100644", &after, "notes/new/added.txt");
+    git(
+        at,
+        &["update-index", "--force-remove", "notes/old/removed.txt"],
+    );
+    let to = committed(at);
+
+    assert_eq!(
+        changes_between(at, &from, &to),
+        BTreeMap::from([
+            (
+                "notes/modified.txt".to_owned(),
+                Change::Modified {
+                    from: Entry::Blob(object(&before)),
+                    to: Entry::Blob(object(&after)),
+                }
+            ),
+            (
+                "notes/new/added.txt".to_owned(),
+                Change::Added(Entry::Blob(object(&after)))
+            ),
+            (
+                "notes/old/removed.txt".to_owned(),
+                Change::Removed(Entry::Blob(object(&before)))
+            ),
+            (
+                "run.sh".to_owned(),
+                Change::Modified {
+                    from: Entry::Blob(object(&kept)),
+                    to: Entry::ExecutableBlob(object(&kept)),
+                }
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_renamed_file_is_one_removed_and_one_added() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let ledger = blob_of(at, "the same content\n");
+    staged(at, "100644", &ledger, LEDGER);
+    let from = committed(at);
+    git(at, &["update-index", "--force-remove", LEDGER]);
+    staged(at, "100644", &ledger, "renamed.txt");
+    let to = committed(at);
+
+    assert_eq!(
+        changes_between(at, &from, &to),
+        BTreeMap::from([
+            (
+                LEDGER.to_owned(),
+                Change::Removed(Entry::Blob(object(&ledger)))
+            ),
+            (
+                "renamed.txt".to_owned(),
+                Change::Added(Entry::Blob(object(&ledger)))
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_file_giving_way_to_a_directory_is_removed_and_what_lies_beneath_is_added() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let ledger = blob_of(at, "one\n");
+    staged(at, "100644", &ledger, "ledger");
+    staged(at, "100644", &ledger, "ledger-old");
+    let from = committed(at);
+    staged(at, "100644", &ledger, "ledger/entries.txt");
+    let to = committed(at);
+
+    assert_eq!(
+        changes_between(at, &from, &to),
+        BTreeMap::from([
+            (
+                "ledger".to_owned(),
+                Change::Removed(Entry::Blob(object(&ledger)))
+            ),
+            (
+                "ledger/entries.txt".to_owned(),
+                Change::Added(Entry::Blob(object(&ledger)))
+            ),
+        ])
+    );
+}
+
+#[test]
+fn equal_trees_differ_in_nothing() {
+    let repository = a_repository_of_every_entry_kind();
+    let head = head_of(repository.path());
+
+    assert_eq!(
+        changes_between(repository.path(), &head, &head),
+        BTreeMap::new()
+    );
+}
+
+#[test]
+fn two_spellings_of_a_plain_files_mode_are_no_change() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let blob = object(&blob_of(at, "one\n"));
+    let [from, to] = ["100664", "100644"].map(|mode| {
+        let mut tree = format!("{mode} {LEDGER}\0").into_bytes();
+        tree.extend_from_slice(blob.0.as_bytes());
+        let stored = stored(
+            at,
+            &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
+            &tree,
+        );
+        commit_of_tree(at, &stored)
+    });
+
+    assert_eq!(changes_between(at, &from, &to), BTreeMap::new());
+}
+
+#[test]
+fn a_path_that_is_not_utf_8_is_unreadable_naming_its_bytes() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let blob = object(&blob_of(at, "one\n"));
+    let mut tree = b"100644 \xff.txt\0".to_vec();
+    tree.extend_from_slice(blob.0.as_bytes());
+    let stored = stored(
+        at,
+        &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
+        &tree,
+    );
+    let commit = commit_of_tree(at, &stored);
+
+    let opened = Repository::open(at).expect("gix opens the repository");
+    let refused = tree_of(&opened, &commit)
+        .entries()
+        .expect_err("the path is not UTF-8");
+
+    let Unreadable {
+        reading: Reading::Entries { of },
+        fault: Fault::PathNotUtf8(error),
+    } = &refused
+    else {
+        panic!("expected the path to be refused, got {refused:?}");
+    };
+    assert_eq!(of.to_string(), stored);
+    assert_eq!(error.as_bytes(), b"\xff.txt");
+}
+
+#[test]
+fn a_tree_whose_bytes_are_cut_short_is_unreadable_rather_than_holding_nothing() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let stored = stored(
+        at,
+        &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
+        b"100644 ledger.txt\0short",
+    );
+    let commit = commit_of_tree(at, &stored);
+
+    let opened = Repository::open(at).expect("gix opens the repository");
+    let tree = tree_of(&opened, &commit);
+    let faults = [
+        tree.blob(LEDGER).expect_err("the tree is cut short").fault,
+        tree.entries().expect_err("the tree is cut short").fault,
+    ];
+
+    for fault in faults {
+        let Fault::Store(_) = fault else {
+            panic!("expected the store to refuse, got {fault:?}");
+        };
+    }
+}
+
+#[test]
+fn the_head_of_a_repository_holds_what_was_committed_last() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let first = a_commit(&mut seeding)
+        .holding(LEDGER, "one\n")
+        .made_in(repository.path());
+    a_commit(&mut seeding)
+        .holding(LEDGER, "two\n")
+        .made_in(repository.path());
+
+    let opened = Repository::open(repository.path()).expect("gix opens the repository");
+    let head = opened
+        .resolve(&Revision::Head)
+        .expect("the store reads")
+        .expect("a commit");
+
+    assert_eq!(
+        [first, head].map(|commit| tree_of(&opened, &commit)
+            .blob(LEDGER)
+            .expect("the store reads")),
+        [Some(b"one\n".to_vec()), Some(b"two\n".to_vec())]
+    );
+}

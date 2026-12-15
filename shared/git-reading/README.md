@@ -1,0 +1,54 @@
+# git-reading
+
+Reads a git repository inside the asking process through
+[gix](https://github.com/GitoxideLabs/gitoxide), without spawning git. It has no method that
+writes, and it is the one crate of the workspace that opens a repository through gix.
+
+```rust
+use git_names::Revision;
+use git_reading::Repository;
+
+let repository = Repository::open(directory)?;
+if let Some(head) = repository.resolve(&Revision::Head)?
+    && let Some(tree) = repository.tree(&head)?
+{
+    let manifest = tree.blob("Cargo.toml")?;
+}
+```
+
+- `Repository::open` discovers upward from the directory it is handed, a linked worktree
+  included. It reads only the repository's own configuration: no `GIT_` variable, and no
+  system or user configuration, redirects it.
+- `resolve` turns a `git_names::Revision` into the `Commit` it names, peeling tags.
+- `reference` answers the object a ref points at, following symbolic refs and leaving a tag
+  unpeeled.
+- `merge_base` answers the best common ancestor of two commits.
+- `tree` answers a commit's `Tree`, which borrows its repository.
+- `Tree::blob` reads the content at a path separated by `/`; a symbolic link's content is the
+  path it points at.
+- `Tree::entries` lists every path beneath the tree, directories included, as
+  `git ls-tree -r -t` does.
+- `Tree::diff` names every path that changed between two trees, as `git diff-tree -r` does:
+  directories are left out and a rename is one path removed and one added.
+
+## Absent and unreadable are two answers
+
+A revision, ref, path or merge base that is not there answers `Ok(None)`, and so does a commit
+the repository does not hold. `Unreadable` is kept for a store that could not be read: it names
+what was being read and holds the `Fault`, whose `source` is the error gix raised. A repository
+keeping its references anywhere but in files, or its objects as SHA-256, is refused.
+
+## A repository is opened for one question
+
+Open a `Repository` for each question answered, and never hold one across a `git` process that
+writes, since what it has read of the store may no longer be what is there. It moves between
+threads but is not shared by them.
+
+## Development
+
+The crate is a member of the workspace rooted at the repository root, so the checks are the
+repository's own declared sweep, run from there:
+
+```sh
+stop-gate run behaviour
+```

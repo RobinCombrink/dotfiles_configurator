@@ -8,7 +8,8 @@ the code that runs git stays in `child-answer`.
   person reads it. A stored commit decodes only as a full one.
 - `Revision` — the commit-ish a git command resolves: a commit, a branch, a ref, `HEAD`, or an
   ancestor of one. A function handing git something to resolve takes a `Revision`; one needing
-  a fixed commit takes a `Commit`, and the only way from the first to the second is
+  a fixed commit takes a `Commit`, and the only ways from the first to the second are
+  `git_reading::Repository::resolve`, which reads the repository in process, and
   `child_answer::revision::resolved`, which asks `git rev-parse`.
 - `BranchName`, `RefName`, `RemoteName` — refuse what `git check-ref-format` refuses without
   needing git to ask, and serialize as their bare text. A `RemoteName` is refused wherever
