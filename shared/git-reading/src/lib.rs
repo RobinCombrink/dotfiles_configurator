@@ -2,6 +2,8 @@
 
 mod entry;
 mod repository;
+#[cfg(feature = "same-answers")]
+pub mod same_answers;
 mod tree;
 mod tree_id;
 mod unreadable;

@@ -44,6 +44,23 @@ Open a `Repository` for each question answered, and never hold one across a `git
 writes, since what it has read of the store may no longer be what is there. It moves between
 threads but is not shared by them.
 
+## Same answers as git
+
+The `same-answers` feature holds a harness that asks a repository the same questions through
+this crate and through `git` processes, and reports every difference. At each first-parent
+commit of `HEAD` it compares the commit and its first parent as resolved, the recursive tree
+listing, the difference from the first parent, the content of every blob that difference names,
+and the merge base with the previous commit and between a merge's parents. It reads every ref
+once. It writes nothing to the repository, and it is run by hand:
+
+```sh
+cargo run --release -p git-reading --features same-answers --example same-answers -- <repository>
+```
+
+It prints the commits read, then each kind of read with whether it agreed and how many reads
+that was, then each difference. It exits 0 where both sides agreed, 1 where they differed, and
+2 where nothing was compared because one side could not be asked.
+
 ## Development
 
 The crate is a member of the workspace rooted at the repository root, so the checks are the

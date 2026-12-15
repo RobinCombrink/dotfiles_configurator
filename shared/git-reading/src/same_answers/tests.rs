@@ -1,0 +1,252 @@
+use std::path::Path;
+
+use git_seeding::{DEFAULT_BRANCH, a_clone_of, a_commit, a_repository, file_url_of, git, head_of};
+use tempfile::TempDir;
+
+use super::*;
+use crate::Fault;
+
+const SUBMODULE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
+
+#[track_caller]
+fn compared_between(read: &Path, asked: &Path) -> Comparison {
+    Sides { read, asked }
+        .compared()
+        .expect("both sides can be asked")
+}
+
+fn kinds_differing(comparison: &Comparison) -> Vec<ReadKind> {
+    let mut kinds: Vec<ReadKind> = comparison
+        .differences
+        .iter()
+        .map(|difference| difference.kind)
+        .collect();
+    kinds.dedup();
+    kinds
+}
+
+fn a_history_of_every_kind_of_entry_and_a_merge() -> TempDir {
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let at = repository.path();
+    for (file, contents) in [("notes/ledger.txt", "one\n"), ("run.sh", "run\n")] {
+        a_commit(&mut seeding).holding(file, contents).made_in(at);
+    }
+    git(at, &["switch", "--quiet", "--create", "side"]);
+    a_commit(&mut seeding)
+        .holding("side.txt", "aside\n")
+        .made_in(at);
+    git(at, &["switch", "--quiet", DEFAULT_BRANCH]);
+    git(at, &["update-index", "--chmod=+x", "run.sh"]);
+    let target = git(at, &["rev-parse", "HEAD:notes/ledger.txt"]);
+    for entry in [
+        format!("120000,{target},link"),
+        format!("160000,{SUBMODULE},vendored"),
+    ] {
+        git(at, &["update-index", "--add", "--cacheinfo", &entry]);
+    }
+    git(at, &["commit", "--quiet", "--message", "chore: entries"]);
+    git(at, &["mv", "notes/ledger.txt", "renamed.txt"]);
+    git(at, &["commit", "--quiet", "--message", "chore: rename"]);
+    git(at, &["merge", "--quiet", "--no-edit", "side"]);
+    git(at, &["tag", "-a", "-m", "release", "v1"]);
+    repository
+}
+
+#[test]
+fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
+    let repository = a_history_of_every_kind_of_entry_and_a_merge();
+
+    let comparison = compared(repository.path()).expect("both sides can be asked");
+
+    assert_eq!(
+        comparison.to_string(),
+        "commits read: 5\n\
+         revision resolution: agreed, 10 reads\n\
+         blob: agreed, 6 reads\n\
+         recursive tree listing: agreed, 5 reads\n\
+         ref: agreed, 3 reads\n\
+         merge-base: agreed, 5 reads\n\
+         tree diff: agreed, 4 reads\n"
+    );
+}
+
+#[test]
+fn a_difference_planted_in_each_kind_of_read_is_reported_under_that_kind() {
+    let mut seeding = seeding::seeding!();
+    let read = a_repository(&mut seeding);
+    let first = a_commit(&mut seeding)
+        .holding("ledger.txt", "one\n")
+        .made_in(read.path());
+    git(read.path(), &["switch", "--quiet", "--create", "side"]);
+    let aside = a_commit(&mut seeding)
+        .holding("ledger.txt", "two\n")
+        .made_in(read.path());
+    git(read.path(), &["switch", "--quiet", DEFAULT_BRANCH]);
+    let head = a_commit(&mut seeding)
+        .holding("ledger.txt", "three\n")
+        .made_in(read.path());
+    let beside = TempDir::new().expect("a directory for the clone");
+    let asked = beside.path().join("asked");
+    a_clone_of(&mut seeding, read.path(), &asked);
+    let replacement = git(
+        &asked,
+        &[
+            "commit-tree",
+            "-p",
+            aside.as_str(),
+            "-m",
+            "chore: planted",
+            &format!("{}^{{tree}}", first.as_str()),
+        ],
+    );
+    git(&asked, &["replace", head.as_str(), &replacement]);
+    let [one, two] = [&first, &aside].map(|commit| {
+        git(
+            &asked,
+            &["rev-parse", &format!("{}:ledger.txt", commit.as_str())],
+        )
+    });
+    git(&asked, &["replace", &one, &two]);
+
+    let comparison = compared_between(read.path(), &asked);
+
+    assert_eq!(kinds_differing(&comparison), ReadKind::ALL, "{comparison}");
+}
+
+#[test]
+fn a_difference_names_what_was_asked_and_both_answers() {
+    let mut seeding = seeding::seeding!();
+    let read = a_repository(&mut seeding);
+    let first = a_commit(&mut seeding).made_in(read.path());
+    let beside = TempDir::new().expect("a directory for the clone");
+    let asked = beside.path().join("asked");
+    a_clone_of(&mut seeding, read.path(), &asked);
+    for reference in git(&asked, &["for-each-ref", "--format=%(refname)"]).lines() {
+        if reference != "refs/heads/main" {
+            git(&asked, &["update-ref", "--no-deref", "-d", reference]);
+        }
+    }
+    let moved = a_commit(&mut seeding).made_in(read.path());
+
+    let comparison = compared_between(read.path(), &asked);
+
+    let reported: Vec<String> = comparison
+        .differences
+        .iter()
+        .map(Difference::to_string)
+        .collect();
+    assert_eq!(
+        reported,
+        [format!(
+            "ref of refs/heads/main: git-reading answered \"{}\", git answered \"{}\"",
+            moved.as_str(),
+            first.as_str()
+        )]
+    );
+}
+
+#[test]
+fn a_store_git_reading_cannot_read_is_a_difference_carrying_the_fault() {
+    let mut seeding = seeding::seeding!();
+    let asked = a_repository(&mut seeding);
+    let commit = a_commit(&mut seeding)
+        .holding("ledger.txt", "one\n")
+        .made_in(asked.path());
+    git(asked.path(), &["config", "uploadpack.allowFilter", "true"]);
+    let read = TempDir::new().expect("a directory for the clone");
+    git(
+        read.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--no-checkout",
+            "--filter=blob:none",
+            &file_url_of(asked.path()),
+            ".",
+        ],
+    );
+
+    let comparison = compared_between(read.path(), asked.path());
+
+    let unreadable: Vec<&Difference> = comparison
+        .differences
+        .iter()
+        .filter(|difference| difference.kind == ReadKind::Blob)
+        .collect();
+    let [
+        Difference {
+            asked: about,
+            disagreement:
+                Disagreement::Unreadable(Unreadable {
+                    fault: Fault::Store(_),
+                    ..
+                }),
+            ..
+        },
+    ] = unreadable.as_slice()
+    else {
+        panic!("expected the missing blob to be a fault, got {unreadable:?}");
+    };
+    assert_eq!(about, &format!("{}:ledger.txt", commit.as_str()));
+}
+
+#[test]
+fn a_commit_git_reading_does_not_hold_is_a_difference_in_every_read_of_it() {
+    let mut seeding = seeding::seeding!();
+    let read = a_repository(&mut seeding);
+    let asked = a_repository(&mut seeding);
+    a_commit(&mut seeding)
+        .holding("ledger.txt", "one\n")
+        .made_in(asked.path());
+
+    let comparison = compared_between(read.path(), asked.path());
+
+    assert_eq!(
+        kinds_differing(&comparison),
+        [
+            ReadKind::RevisionResolution,
+            ReadKind::Blob,
+            ReadKind::TreeListing,
+            ReadKind::Reference,
+        ]
+    );
+}
+
+#[test]
+fn a_git_that_cannot_answer_stops_the_run_rather_than_agreeing() {
+    let mut seeding = seeding::seeding!();
+    let read = a_repository(&mut seeding);
+    a_commit(&mut seeding).made_in(read.path());
+    let without_commits = a_repository(&mut seeding);
+
+    let refused = Sides {
+        read: read.path(),
+        asked: without_commits.path(),
+    }
+    .compared()
+    .expect_err("there is no history to compare");
+
+    let NotCompared::Git(GitUnanswered::Refused(refused)) = &refused else {
+        panic!("expected git to refuse, got {refused:?}");
+    };
+    assert!(refused.invocation().contains("rev-list"), "{refused}");
+}
+
+#[test]
+fn comparing_leaves_the_repository_as_it_was() {
+    let repository = a_history_of_every_kind_of_entry_and_a_merge();
+    let state = || {
+        (
+            head_of(repository.path()),
+            git(repository.path(), &["for-each-ref"]),
+            git(repository.path(), &["count-objects", "-v"]),
+            git(repository.path(), &["ls-files", "--stage", "--debug"]),
+        )
+    };
+    let before = state();
+
+    compared(repository.path()).expect("both sides can be asked");
+
+    assert_eq!(state(), before);
+}

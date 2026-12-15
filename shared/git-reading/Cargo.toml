@@ -10,13 +10,22 @@ description = "Reads a git repository inside the asking process through gix: a r
 name = "git_reading"
 path = "src/lib.rs"
 
+[[example]]
+name = "same-answers"
+required-features = ["same-answers"]
+
+[features]
+same-answers = ["dep:child-answer"]
+
 [dependencies]
+child-answer = { path = "../child-answer", optional = true }
 git-names = { path = "../git-names" }
 gix = { version = "0.90", default-features = false, features = ["auto-chain-error", "parallel", "revision", "sha1"] }
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
 child-answer = { path = "../child-answer" }
+git-reading = { path = ".", features = ["same-answers"] }
 git-seeding = { path = "../git-seeding" }
 seeding = { path = "../seeding" }
 serde_json = "1.0"
