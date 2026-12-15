@@ -8,6 +8,7 @@ use git_seeding::{
     DEFAULT_BRANCH, a_commit, a_committed_repository, a_repository,
     a_repository_cloned_from_a_bare_origin, file_url_of, git, head_of, initialised,
 };
+use seeding::rand::RngExt;
 use seeding::{Seeding, a_file_name};
 use tempfile::TempDir;
 
@@ -76,19 +77,16 @@ fn git_writable(_stored: &Path) {}
 
 fn two_commits(seeding: &mut Seeding) -> (TempDir, Commit, Commit) {
     let repository = a_repository(seeding);
-    let first = a_commit(seeding)
-        .holding("ledger.txt", "one\n")
-        .made_in(repository.path());
-    let second = a_commit(seeding)
-        .holding("ledger.txt", "two\n")
-        .made_in(repository.path());
+    let first = a_commit(seeding).made_in(repository.path());
+    let second = a_commit(seeding).made_in(repository.path());
     (repository, first, second)
 }
 
 #[test]
 fn a_repository_is_opened_from_a_directory_beneath_it() {
-    let repository = a_repository(&mut seeding::seeding!());
-    let head = a_commit(&mut seeding::seeding!())
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let head = a_commit(&mut seeding)
         .touching("notes/deep/ledger.txt")
         .made_in(repository.path());
 
@@ -98,35 +96,45 @@ fn a_repository_is_opened_from_a_directory_beneath_it() {
     );
 }
 
-#[test]
-fn a_linked_worktree_reads_its_own_head_and_the_branches_it_shares() {
-    let mut seeding = seeding::seeding!();
-    let repository = a_committed_repository(&mut seeding);
-    let beside = TempDir::new().expect("a directory for the worktree");
-    let invoices = beside.path().join("invoices");
+fn a_worktree_linked_to(repository: &Path) -> TempDir {
+    let linked = TempDir::new().expect("a directory for the worktree");
     git(
-        repository.path(),
+        repository,
         &[
             "worktree",
             "add",
             "--quiet",
             "-b",
             "invoices",
-            &invoices.to_string_lossy(),
+            &linked.path().to_string_lossy(),
         ],
     );
+    linked
+}
+
+#[test]
+fn a_linked_worktree_reads_its_own_head() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_committed_repository(&mut seeding);
+    let linked = a_worktree_linked_to(repository.path());
     let there = a_commit(&mut seeding)
         .touching("notes/ledger.txt")
-        .made_in(&invoices);
+        .made_in(linked.path());
 
     assert_eq!(
-        resolved(&invoices.join("notes"), &Revision::Head),
+        resolved(&linked.path().join("notes"), &Revision::Head),
         Some(there)
     );
-    assert_eq!(
-        resolved(&invoices, &branch(DEFAULT_BRANCH)),
-        Some(head_of(repository.path()))
-    );
+}
+
+#[test]
+fn a_linked_worktree_reads_the_branches_of_the_repository_it_shares() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_committed_repository(&mut seeding);
+    let linked = a_worktree_linked_to(repository.path());
+    let here = a_commit(&mut seeding).made_in(repository.path());
+
+    assert_eq!(resolved(linked.path(), &branch(DEFAULT_BRANCH)), Some(here));
 }
 
 #[test]
@@ -235,6 +243,32 @@ fn each_kind_of_revision_resolves_to_the_commit_it_names() {
 }
 
 #[test]
+fn an_ancestor_is_the_commit_that_many_back_until_the_history_ends() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let length = seeding.random_range(1..=20_usize);
+    let parents: Vec<Vec<usize>> = (0..length)
+        .map(|at| at.checked_sub(1).into_iter().collect())
+        .collect();
+    let line: Vec<(u32, &[usize])> = (0..).zip(parents.iter().map(Vec::as_slice)).collect();
+    let mut commits = a_history_of(repository.path(), &line);
+    commits.reverse();
+    let opened = opened_at(repository.path());
+
+    for (back, generations) in (1..=length + 2).zip(1..) {
+        let ancestor = Revision::Ancestor {
+            of: Box::new(Revision::Commit(commits[0].clone())),
+            generations: NonZeroU32::new(generations).expect("at least one generation"),
+        };
+        assert_eq!(
+            opened.resolve(&ancestor).expect("the store reads"),
+            commits.get(back).cloned(),
+            "{back} back over {length} commits"
+        );
+    }
+}
+
+#[test]
 fn an_ancestor_of_a_merge_is_found_along_its_first_parent() {
     let mut seeding = seeding::seeding!();
     let (repository, first, second) = two_commits(&mut seeding);
@@ -242,9 +276,7 @@ fn an_ancestor_of_a_merge_is_found_along_its_first_parent() {
         repository.path(),
         &["switch", "--quiet", "--create", "side", first.as_str()],
     );
-    a_commit(&mut seeding)
-        .holding("side.txt", "aside\n")
-        .made_in(repository.path());
+    a_commit(&mut seeding).made_in(repository.path());
     git(repository.path(), &["switch", "--quiet", DEFAULT_BRANCH]);
     git(
         repository.path(),
@@ -302,7 +334,6 @@ fn a_revision_naming_nothing_resolves_to_none() {
         Revision::Ref(reference("refs/heads/.hidden")),
         Revision::Ref(reference("refs/keep/dangling")),
         generations_before_head(2),
-        generations_before_head(3),
         Revision::Ancestor {
             of: Box::new(branch("gone")),
             generations: NonZeroU32::MIN,
@@ -354,9 +385,7 @@ fn an_ancestor_past_where_a_shallow_clone_stops_resolves_to_none() {
 fn a_missing_parent_is_unreadable_rather_than_the_end_of_the_history() {
     let mut seeding = seeding::seeding!();
     let (repository, _, second) = two_commits(&mut seeding);
-    a_commit(&mut seeding)
-        .holding("ledger.txt", "three\n")
-        .made_in(repository.path());
+    a_commit(&mut seeding).made_in(repository.path());
     forgotten(repository.path(), &second);
 
     let refused = opened_at(repository.path())
@@ -541,16 +570,25 @@ fn the_merge_base_of_two_branches_is_where_they_parted() {
     );
     let aside = a_commit(&mut seeding).made_in(repository.path());
 
-    let opened = opened_at(repository.path());
-
     assert_eq!(
-        opened.merge_base(&second, &aside).expect("the store reads"),
-        Some(first.clone())
-    );
-    assert_eq!(
-        opened.merge_base(&second, &first).expect("the store reads"),
+        opened_at(repository.path())
+            .merge_base(&second, &aside)
+            .expect("the store reads"),
         Some(first)
     );
+}
+
+#[test]
+fn the_merge_base_of_a_commit_and_its_ancestor_is_the_ancestor() {
+    let (repository, first, second) = two_commits(&mut seeding::seeding!());
+    let opened = opened_at(repository.path());
+
+    for [of, and] in [[&second, &first], [&first, &second]] {
+        assert_eq!(
+            opened.merge_base(of, and).expect("the store reads"),
+            Some(first.clone())
+        );
+    }
 }
 
 #[track_caller]
@@ -579,9 +617,10 @@ fn a_history_of(repository: &Path, commits: &[(u32, &[usize])]) -> Vec<Commit> {
     .expect("git is on PATH")
     .required()
     .expect("git imports the history");
-    (0..commits.len())
-        .map(|at| commit(&git(repository, &["rev-parse", &name(at)])))
-        .collect()
+    let names: Vec<String> = (0..commits.len()).map(name).collect();
+    let mut asked = vec!["rev-parse"];
+    asked.extend(names.iter().map(String::as_str));
+    git(repository, &asked).lines().map(commit).collect()
 }
 
 #[track_caller]
@@ -736,9 +775,7 @@ fn unrelated_histories_have_no_merge_base() {
         repository.path(),
         &["switch", "--quiet", "--orphan", "unrelated"],
     );
-    let unrelated = a_commit(&mut seeding)
-        .touching("unrelated.txt")
-        .made_in(repository.path());
+    let unrelated = a_commit(&mut seeding).made_in(repository.path());
 
     assert_eq!(
         opened_at(repository.path())
@@ -749,16 +786,23 @@ fn unrelated_histories_have_no_merge_base() {
 }
 
 #[test]
-fn a_commit_the_repository_does_not_hold_has_no_tree_and_no_merge_base() {
+fn a_commit_the_repository_does_not_hold_has_no_tree() {
     let repository = a_committed_repository(&mut seeding::seeding!());
-    let opened = opened_at(repository.path());
 
+    let opened = opened_at(repository.path());
     let tree = opened.tree(&commit(NOWHERE)).expect("the store reads");
-    let base = opened
+
+    assert!(tree.is_none(), "{tree:?}");
+}
+
+#[test]
+fn a_commit_the_repository_does_not_hold_has_no_merge_base() {
+    let repository = a_committed_repository(&mut seeding::seeding!());
+
+    let base = opened_at(repository.path())
         .merge_base(&head_of(repository.path()), &commit(NOWHERE))
         .expect("the store reads");
 
-    assert!(tree.is_none(), "{tree:?}");
     assert_eq!(base, None);
 }
 
@@ -781,9 +825,7 @@ fn a_repository_nested_in_another_answers_for_itself() {
     let outer = a_committed_repository(&mut seeding);
     let nested = outer.path().join(a_file_name(&mut seeding));
     initialised(&mut seeding, &nested);
-    let inner = a_commit(&mut seeding)
-        .holding("inner.txt", "inner\n")
-        .made_in(&nested);
+    let inner = a_commit(&mut seeding).made_in(&nested);
 
     assert_eq!(resolved(&nested, &Revision::Head), Some(inner));
 }
