@@ -1,5 +1,5 @@
-//! Own test binary: sets the process-wide git environment a hook runs under, which
-//! in-process git reads, so no other test may share its process.
+//! Own test binary: it sets the git environment a hook runs under with `std::env::set_var`,
+//! which is process-wide and unsound beside other threads, so no other test may share its process.
 use child_answer::git_environment::REDIRECTING_VARIABLES;
 use git_names::Revision;
 use git_reading::Repository;
