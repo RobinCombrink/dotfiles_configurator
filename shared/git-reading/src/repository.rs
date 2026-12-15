@@ -12,7 +12,6 @@ use crate::unreadable::{Fault, Reading, Unreadable};
 
 const REFERENCE_STORAGE: &str = "extensions.refStorage";
 const FILES: &str = "files";
-const HEAD: &str = "HEAD";
 
 #[derive(Debug)]
 pub struct Repository(gix::Repository);
@@ -74,9 +73,9 @@ impl Repository {
     fn commit_at(&self, revision: &Revision) -> Result<Option<gix::Commit<'_>>, Fault> {
         match revision {
             Revision::Commit(commit) => self.commit_held(commit),
-            Revision::Branch(branch) => self.commit_named_by(branch.local_reference().as_str()),
-            Revision::Ref(reference) => self.commit_named_by(reference.as_str()),
-            Revision::Head => self.commit_named_by(HEAD),
+            Revision::Branch(_) | Revision::Ref(_) | Revision::Head => {
+                self.commit_named_by(&revision.to_string())
+            }
             Revision::Ancestor { of, generations } => match self.commit_at(of)? {
                 Some(descendant) => self.ancestor_of(&descendant, *generations),
                 None => Ok(None),
