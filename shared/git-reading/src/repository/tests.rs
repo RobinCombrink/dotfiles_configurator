@@ -641,6 +641,7 @@ fn a_commit_graph_does_not_change_which_of_several_merge_bases_is_answered() {
 fn merge_bases_committed_at_one_moment_are_told_apart_by_the_commit_asked_about_first() {
     let repository = a_repository(&mut seeding::seeding!());
     let commits = a_criss_cross_merge(repository.path(), 900, 900);
+    git(repository.path(), &["commit-graph", "write", "--reachable"]);
 
     for (of, and, base) in [(5, 6, LONG_LINE), (6, 5, SHORT_LINE)] {
         assert_eq!(
