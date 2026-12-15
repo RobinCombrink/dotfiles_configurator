@@ -10,6 +10,7 @@ use super::*;
 use crate::Fault;
 
 const SUBMODULE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
+const SUBMODULE_MOVED: &str = "91c0f5d36b1e4a72c8d90e3f5ab764120fd8c3b5";
 
 #[track_caller]
 fn compared_between(read: &Path, asked: &Path) -> Comparison {
@@ -258,6 +259,40 @@ fn every_path_that_is_not_utf_8_is_a_difference_naming_its_own_bytes() {
     };
     assert_eq!(one, &format!("{commit}:\\xfe.txt"));
     assert_eq!(other, &format!("{commit}:\\xff.txt"));
+}
+
+#[test]
+fn a_submodule_the_repository_asks_git_to_ignore_is_compared_all_the_same() {
+    let mut seeding = seeding::seeding!();
+    let repository = a_repository(&mut seeding);
+    let at = repository.path();
+    a_commit(&mut seeding)
+        .holding(
+            ".gitmodules",
+            "[submodule \"vendored\"]\n\tpath = vendored\n\turl = ../vendored\n\tignore = all\n",
+        )
+        .made_in(at);
+    for submodule in [SUBMODULE, SUBMODULE_MOVED] {
+        git(
+            at,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{submodule},vendored"),
+            ],
+        );
+        let tree = git(at, &["write-tree"]);
+        let commit = git(
+            at,
+            &["commit-tree", "-p", "HEAD", "-m", "chore: vendor", &tree],
+        );
+        git(at, &["update-ref", "HEAD", &commit]);
+    }
+
+    let comparison = compared(at).expect("both sides can be asked");
+
+    assert!(comparison.agreed(), "{comparison}");
 }
 
 #[test]

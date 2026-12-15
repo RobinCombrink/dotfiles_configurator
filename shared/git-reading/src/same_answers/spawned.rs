@@ -183,7 +183,15 @@ pub(super) fn difference(
     from: &Commit,
     to: &Commit,
 ) -> Result<Answers, GitUnanswered> {
-    let arguments = ["diff-tree", "-r", "-z", "--raw", from.as_str(), to.as_str()];
+    let arguments = [
+        "diff-tree",
+        "-r",
+        "-z",
+        "--raw",
+        "--ignore-submodules=none",
+        from.as_str(),
+        to.as_str(),
+    ];
     let answered = git_in(repository, &arguments)?.required()?;
     let mut records = records_in(&answered);
     let mut changes = Answers::new();
