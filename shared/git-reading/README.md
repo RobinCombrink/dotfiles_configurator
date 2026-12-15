@@ -58,7 +58,8 @@ this crate and through `git` processes, and reports every difference. At each fi
 commit of `HEAD` it compares the commit and its first parent as resolved, the recursive tree
 listing, the difference from the first parent, the content of every blob that difference names,
 and the merge base with the previous commit and between a merge's parents. It reads every ref
-once. It writes nothing to the repository, and it is run by hand:
+once. It writes nothing to the repository: the git it asks never fetches, so a partial clone is
+reported to differ at each object it has not fetched. It is run by hand:
 
 ```sh
 cargo run --release -p git-reading --features same-answers --example same-answers -- <repository>

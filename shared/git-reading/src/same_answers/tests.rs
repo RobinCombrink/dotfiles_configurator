@@ -204,6 +204,52 @@ fn a_blob_not_fetched_is_a_difference_carrying_the_fault() {
     assert_eq!(about, &format!("{}:ledger.txt", commit.as_str()));
 }
 
+#[test]
+fn a_blob_neither_side_holds_is_reported_and_never_fetched() {
+    let mut seeding = seeding::seeding!();
+    let origin = a_repository(&mut seeding);
+    let commit = a_commit(&mut seeding)
+        .touching("ledger.txt")
+        .made_in(origin.path());
+    git(origin.path(), &["config", "uploadpack.allowFilter", "true"]);
+    let clone = TempDir::new().expect("a directory for the clone");
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--no-checkout",
+            "--filter=blob:none",
+            &file_url_of(origin.path()),
+            ".",
+        ],
+    );
+    let stored = || git(clone.path(), &["count-objects", "-v"]);
+    let before = stored();
+
+    let comparison = compared(clone.path()).expect("both sides can be asked");
+
+    assert_eq!(stored(), before);
+    let differences: Vec<(ReadKind, &Difference)> = comparison.differences().collect();
+    let [
+        (
+            ReadKind::Blob,
+            Difference {
+                asked,
+                disagreement:
+                    Disagreement::Unreadable(Unreadable {
+                        fault: Fault::NotFetched(_),
+                        ..
+                    }),
+            },
+        ),
+    ] = differences.as_slice()
+    else {
+        panic!("expected the one blob to be reported, got {differences:?}");
+    };
+    assert_eq!(asked, &format!("{commit}:ledger.txt"));
+}
+
 #[track_caller]
 fn a_commit_of_paths(repository: &Path, blob: &str, paths: &[&[u8]]) -> Commit {
     let mut listing = Vec::new();

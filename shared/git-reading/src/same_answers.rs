@@ -212,7 +212,7 @@ impl Sides<'_> {
                 ReadKind::Blob,
                 format!("{commit}:{}", path_named(&path)),
                 in_process::blob(repository, commit, &path),
-                Some(content),
+                content,
             );
         }
         Ok(())

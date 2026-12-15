@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
+use std::process::Command;
 
-use child_answer::git_environment::{git_command, git_in};
-use child_answer::revision::{Unresolved, resolved};
-use child_answer::{Answered, CouldNotAsk, NotText, Refused, ask_feeding};
+use child_answer::git_environment::git_command;
+use child_answer::{Answered, CouldNotAsk, NotText, Refused, ask, ask_feeding};
 use git_names::{Commit, NotACommit, NotARefName, RefName, Revision};
 
 use super::Answers;
@@ -114,15 +114,24 @@ impl TryFrom<&str> for Lineage {
     }
 }
 
+fn never_fetching(repository: &Path, arguments: &[&str]) -> Command {
+    let mut command = git_command();
+    command
+        .args(["--no-lazy-fetch", "-C"])
+        .arg(repository)
+        .args(arguments);
+    command
+}
+
 pub(super) fn first_parent_history(repository: &Path) -> Result<Vec<Lineage>, GitUnanswered> {
     let arguments = ["rev-list", "--first-parent", "--parents", "HEAD"];
-    let answered = git_in(repository, &arguments)?.required()?;
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
     answered.said()?.lines().map(Lineage::try_from).collect()
 }
 
 pub(super) fn references(repository: &Path) -> Result<BTreeMap<RefName, Vec<u8>>, GitUnanswered> {
     let arguments = ["for-each-ref", "--format=%(refname) %(objectname)"];
-    let answered = git_in(repository, &arguments)?.required()?;
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
     answered
         .said()?
         .lines()
@@ -139,16 +148,12 @@ pub(super) fn resolution(
     repository: &Path,
     revision: &Revision,
 ) -> Result<Option<Commit>, GitUnanswered> {
-    match resolved(repository, revision) {
-        Ok(commit) => Ok(Some(commit)),
-        Err(Unresolved::Refused(refused)) if refused.status().code() == Some(NAMES_NOTHING) => {
-            Ok(None)
-        }
-        Err(Unresolved::Refused(refused)) => Err(refused.into()),
-        Err(Unresolved::CouldNotAsk(could_not_ask)) => Err(could_not_ask.into()),
-        Err(Unresolved::NotText(not_text)) => Err(not_text.into()),
-        Err(Unresolved::NotACommit(not_a_commit)) => Err(not_a_commit.into()),
-    }
+    let peeled = format!("{revision}^{{commit}}");
+    let arguments = ["rev-parse", "--verify", "--quiet", &peeled];
+    commit_named(
+        ask(&mut never_fetching(repository, &arguments))?,
+        NAMES_NOTHING,
+    )
 }
 
 pub(super) fn merge_base(
@@ -156,8 +161,15 @@ pub(super) fn merge_base(
     of: &Commit,
     and: &Commit,
 ) -> Result<Option<Commit>, GitUnanswered> {
-    let answered = git_in(repository, &["merge-base", of.as_str(), and.as_str()])?;
-    if answered.status.code() == Some(NO_MERGE_BASE) {
+    let answered = ask(&mut never_fetching(
+        repository,
+        &["merge-base", of.as_str(), and.as_str()],
+    ))?;
+    commit_named(answered, NO_MERGE_BASE)
+}
+
+fn commit_named(answered: Answered, for_none: i32) -> Result<Option<Commit>, GitUnanswered> {
+    if answered.status.code() == Some(for_none) {
         return Ok(None);
     }
     let answered = answered.required()?;
@@ -166,7 +178,7 @@ pub(super) fn merge_base(
 
 pub(super) fn listing(repository: &Path, commit: &Commit) -> Result<Answers, GitUnanswered> {
     let arguments = ["ls-tree", "-r", "-t", "-z", "--full-tree", commit.as_str()];
-    let answered = git_in(repository, &arguments)?.required()?;
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
     records_in(&answered)
         .map(|record| {
             let at = record
@@ -192,7 +204,7 @@ pub(super) fn difference(
         from.as_str(),
         to.as_str(),
     ];
-    let answered = git_in(repository, &arguments)?.required()?;
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
     let mut records = records_in(&answered);
     let mut changes = Answers::new();
     while let Some(record) = records.next() {
@@ -227,44 +239,44 @@ pub(super) fn blobs_listed(
 pub(super) fn contents(
     repository: &Path,
     blobs: &BTreeMap<Vec<u8>, ObjectId>,
-) -> Result<Answers, GitUnanswered> {
+) -> Result<BTreeMap<Vec<u8>, Option<Vec<u8>>>, GitUnanswered> {
     if blobs.is_empty() {
-        return Ok(Answers::new());
+        return Ok(BTreeMap::new());
     }
     let asked: String = blobs.values().map(|blob| format!("{blob}\n")).collect();
     let answered = ask_feeding(
-        git_command()
-            .arg("-C")
-            .arg(repository)
-            .args(["cat-file", "--batch"]),
+        &mut never_fetching(repository, &["cat-file", "--batch"]),
         asked.as_bytes(),
     )?
     .required()?;
     let mut remaining = answered.stdout.as_slice();
-    let mut contents = Answers::new();
+    let mut contents = BTreeMap::new();
     for (path, blob) in blobs {
         let (content, after) = content_of(*blob, remaining)?;
-        contents.insert(path.clone(), content.to_vec());
+        contents.insert(path.clone(), content.map(<[u8]>::to_vec));
         remaining = after;
     }
     Ok(contents)
 }
 
-fn content_of(blob: ObjectId, said: &[u8]) -> Result<(&[u8], &[u8]), GitUnanswered> {
+fn content_of(blob: ObjectId, said: &[u8]) -> Result<(Option<&[u8]>, &[u8]), GitUnanswered> {
     let ends = said
         .iter()
         .position(|byte| *byte == b'\n')
         .ok_or_else(|| unrecognised(said))?;
     let header = &said[..ends];
+    let starts = ends + 1;
+    if header == format!("{blob} missing").as_bytes() {
+        return Ok((None, &said[starts..]));
+    }
     let length: usize = std::str::from_utf8(header)
         .map_err(|_| unrecognised(header))?
         .strip_prefix(&format!("{blob} {BLOB} "))
         .ok_or_else(|| unrecognised(header))?
         .parse()
         .map_err(|_| unrecognised(header))?;
-    let starts = ends + 1;
     match said[starts..].split_at_checked(length) {
-        Some((content, [b'\n', after @ ..])) => Ok((content, after)),
+        Some((content, [b'\n', after @ ..])) => Ok((Some(content), after)),
         _ => Err(unrecognised(header)),
     }
 }
