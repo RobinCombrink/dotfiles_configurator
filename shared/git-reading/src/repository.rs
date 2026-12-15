@@ -6,6 +6,7 @@ use gix::bstr::ByteSlice;
 use gix::objs::Kind;
 use gix::refs::FullNameRef;
 use gix::refs::file::find::NotFound;
+use gix::sec::{Trust, trust};
 use gix::validate::path::component_is_windows_device;
 
 use crate::entry::{ObjectId, commit_named};
@@ -175,13 +176,16 @@ fn opened(directory: &Path) -> Result<gix::Repository, Fault> {
     let mut opened = gix::ThreadSafeRepository::discover_opts(
         directory,
         gix::discover::upwards::Options::default(),
-        gix::sec::trust::Mapping {
+        trust::Mapping {
             full: gix::open::Options::isolated(),
             reduced: gix::open::Options::isolated(),
         },
     )?
     .to_thread_local();
     opened.refs.prohibit_windows_device_names = cfg!(windows);
+    if opened.git_dir_trust() != Trust::Full {
+        return Err(Fault::OwnedByAnotherUser);
+    }
     let storage = opened.config_snapshot().string(REFERENCE_STORAGE);
     match storage {
         Some(named) if named != FILES => Err(Fault::ReferenceStorage {

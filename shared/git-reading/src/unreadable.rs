@@ -93,6 +93,7 @@ pub enum Fault {
     Store(Arc<gix::Error>),
     Comparison(Arc<gix::diff::tree::Error>),
     NotFetched(Arc<gix::Error>),
+    OwnedByAnotherUser,
     ReferenceStorage { named: String },
     PathNotUtf8(FromUtf8Error),
 }
@@ -141,6 +142,7 @@ impl fmt::Display for Fault {
                     "this partial clone has not fetched it: {error:#}"
                 )
             }
+            Fault::OwnedByAnotherUser => formatter.write_str("it is owned by another user"),
             Fault::ReferenceStorage { named } => write!(
                 formatter,
                 "its references are kept as {named}, and only files can be read"
@@ -160,7 +162,7 @@ impl Error for Fault {
             Fault::Store(error) | Fault::NotFetched(error) => Some(error.as_ref()),
             Fault::Comparison(error) => Some(error.as_ref()),
             Fault::PathNotUtf8(error) => Some(error),
-            Fault::ReferenceStorage { .. } => None,
+            Fault::OwnedByAnotherUser | Fault::ReferenceStorage { .. } => None,
         }
     }
 }

@@ -18,7 +18,9 @@ if let Some(head) = repository.resolve(&Revision::Head)?
 
 - `Repository::open` discovers upward from the directory it is handed, a linked worktree
   included. It reads only the repository's own configuration: no `GIT_` variable, and no
-  system or user configuration, redirects it.
+  system or user configuration, redirects it. A repository another user owns is refused, as
+  git refuses it, and `safe.directory` is not read, so one that git was told to trust is
+  refused too.
 - `resolve` turns a `git_names::Revision` into the `Commit` it names, peeling tags.
 - `reference` answers the object a ref points at, following symbolic refs and leaving a tag
   unpeeled.
