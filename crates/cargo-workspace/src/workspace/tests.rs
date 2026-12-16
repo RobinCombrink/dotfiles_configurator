@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 
 use seeding::Seeding;
 
+use crate::files::{Disk, Files, Listing, Undecodable};
+use crate::loading::load;
 use crate::seeders::{Fixture, locked, named, package, package_with};
 use crate::{
-    Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, MemberDirectory, Reached,
-    Resolver, TargetSource, Test, UnsupportedLayout, WorkingTree, Workspace,
+    Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, Member, MemberDirectory,
+    Reached, Resolver, TargetSource, Test, UnsupportedLayout, WorkingTree, Workspace,
 };
 
 fn directories(reached: &[Reached<'_>]) -> Vec<String> {
@@ -850,64 +852,71 @@ fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
     ));
 }
 
-#[cfg(unix)]
-fn with_an_undecodable_entry(fixture: Fixture, beneath: &str, holds_manifest: bool) -> Fixture {
-    let mut seeding = seeding::seeding!();
-    use std::os::unix::ffi::OsStrExt;
-
-    let undecodable = fixture
-        .path()
-        .join(beneath)
-        .join(std::ffi::OsStr::from_bytes(b"gat\xffe"));
-    match holds_manifest {
-        true => {
-            std::fs::create_dir_all(&undecodable).expect("an undecodable directory");
-            std::fs::write(
-                undecodable.join("Cargo.toml"),
-                package(&mut seeding, "undecodable"),
-            )
-            .expect("its manifest");
-        }
-        false => std::fs::write(&undecodable, "").expect("an undecodable file"),
-    }
-    fixture
+struct WithAnUndecodableEntry {
+    disk: Disk,
+    beneath: MemberDirectory,
+    crate_directory: bool,
 }
 
-#[cfg(unix)]
+impl Files for WithAnUndecodableEntry {
+    fn read(&self, path: &str) -> Result<Option<Vec<u8>>, Fault> {
+        self.disk.read(path)
+    }
+
+    fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault> {
+        let mut listing = self.disk.entries_in(directory)?;
+        if directory == &self.beneath
+            && let Some(listing) = listing.as_mut()
+        {
+            listing.undecodable.push(Undecodable {
+                lossy: "gat\u{fffd}e".to_owned(),
+                crate_directory: self.crate_directory,
+            });
+        }
+        Ok(listing)
+    }
+}
+
+fn loaded_with_an_undecodable_entry(
+    fixture: &Fixture,
+    beneath: &str,
+    crate_directory: bool,
+) -> Result<Vec<Member>, LoadRefusal> {
+    let files = WithAnUndecodableEntry {
+        disk: Disk::under(fixture.path()),
+        beneath: MemberDirectory::root()
+            .joined(beneath)
+            .expect("inside the root"),
+        crate_directory,
+    };
+    load(&files).map(|loaded| loaded.members)
+}
+
 #[test]
 fn a_crate_directory_a_member_glob_walks_whose_name_does_not_decode_is_unreadable() {
     let mut seeding = seeding::seeding!();
-    let fixture = with_an_undecodable_entry(
-        Fixture::new()
-            .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-            .package("tools/ledger", &package(&mut seeding, "ledger")),
-        "tools",
-        true,
-    );
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/ledger", &package(&mut seeding, "ledger"));
 
     assert!(matches!(
-        fixture.loaded(),
+        loaded_with_an_undecodable_entry(&fixture, "tools", true),
         Err(LoadRefusal::ManifestUnreadable { fault: Fault::NotUtf8, manifest })
-            if manifest.starts_with("tools/") && manifest.ends_with("/Cargo.toml")
+            if manifest == "tools/gat\u{fffd}e/Cargo.toml"
     ));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_a_member_glob_walks_whose_name_does_not_decode_is_passed_over() {
     let mut seeding = seeding::seeding!();
-    let fixture = with_an_undecodable_entry(
-        Fixture::new()
-            .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-            .package("tools/ledger", &package(&mut seeding, "ledger")),
-        "tools",
-        false,
-    );
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/ledger", &package(&mut seeding, "ledger"));
 
     assert_eq!(
-        fixture
-            .workspace()
-            .members()
+        loaded_with_an_undecodable_entry(&fixture, "tools", false)
+            .expect("the workspace loads")
+            .iter()
             .map(|member| member.name().to_string())
             .collect::<Vec<_>>(),
         ["ledger"]
