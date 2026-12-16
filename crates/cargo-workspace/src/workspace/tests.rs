@@ -1,0 +1,690 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use seeding::Seeding;
+use seeding::rand::RngExt;
+
+use crate::seeders::{Fixture, locked, named, package};
+use crate::{
+    Build, DependencyKind, Edition, LoadRefusal, MemberDirectory, Reached, Resolver, Test,
+};
+
+fn a_name(seeding: &mut Seeding) -> String {
+    let length = seeding.random_range(3..=10);
+    (0..length)
+        .map(|_| char::from(seeding.random_range(b'a'..=b'z')))
+        .collect()
+}
+
+fn directories(reached: &[Reached<'_>]) -> Vec<String> {
+    reached
+        .iter()
+        .map(|reached| reached.directory().as_str().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_lone_package_loads_as_a_workspace_of_one() {
+    let mut seeding = seeding::seeding!();
+    let name = a_name(&mut seeding);
+    let fixture = Fixture::new().package("", &package(&name));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(
+        workspace
+            .members()
+            .map(|member| member.name().to_string())
+            .collect::<Vec<_>>(),
+        [name]
+    );
+}
+
+#[test]
+fn a_member_glob_admits_every_directory_beneath_it_but_the_excluded_ones() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/parked\"]\n",
+        )
+        .package("tools/gate", &package("gate"))
+        .package("tools/ledger", &package("ledger"))
+        .package("tools/parked", &package("parked"))
+        .holding("tools/README.md", "");
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(
+        workspace
+            .members()
+            .map(|member| member.directory().as_str().to_owned())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["tools/gate".to_owned(), "tools/ledger".to_owned()])
+    );
+}
+
+#[test]
+fn a_path_dependency_beneath_the_root_becomes_a_member_unlisted() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
+                package("gate")
+            ),
+        )
+        .package("tools/shared", &package("shared"));
+
+    let workspace = fixture.workspace();
+
+    assert!(workspace.member(&named("shared")).is_some());
+}
+
+#[test]
+fn an_untracked_directory_is_a_member_of_the_working_tree() {
+    let mut seeding = seeding::seeding!();
+    let repository = git_seeding::a_committed_repository(&mut seeding);
+    let fixture_root = repository.path();
+    std::fs::write(
+        fixture_root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"tools/*\"]\n",
+    )
+    .expect("a manifest");
+    std::fs::create_dir_all(fixture_root.join("tools/gate/src")).expect("a directory");
+    std::fs::write(fixture_root.join("tools/gate/Cargo.toml"), package("gate")).expect("one");
+    std::fs::write(fixture_root.join("tools/gate/src/lib.rs"), "").expect("a library");
+
+    let workspace = crate::Workspace::load(crate::WorkingTree::at(fixture_root))
+        .expect("the working tree loads");
+
+    assert!(workspace.member(&named("gate")).is_some());
+}
+
+#[test]
+fn a_path_is_owned_by_the_member_whose_directory_holds_it_most_nearly() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "{}[workspace]\nmembers = [\"tools/gate\", \"tools/gate/inner\"]\n",
+                package("root")
+            ),
+        )
+        .holding("src/lib.rs", "")
+        .package("tools/gate", &package("gate"))
+        .package("tools/gate/inner", &package("inner"));
+    let workspace = fixture.workspace();
+    let owner = |path: &str| {
+        workspace
+            .owner_of(Path::new(path))
+            .map(|member| member.name().to_string())
+    };
+
+    assert_eq!(
+        owner("tools/gate/inner/src/lib.rs").as_deref(),
+        Some("inner")
+    );
+    assert_eq!(owner("tools/gate/src/lib.rs").as_deref(), Some("gate"));
+    assert_eq!(owner("tools/gateway/notes.md").as_deref(), Some("root"));
+}
+
+#[test]
+fn a_path_beneath_no_member_of_a_virtual_workspace_has_no_owner() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package("tools/gate", &package("gate"));
+
+    assert!(
+        fixture
+            .workspace()
+            .owner_of(Path::new("docs/notes.md"))
+            .is_none()
+    );
+}
+
+fn a_gate_depending_on_each_kind() -> Fixture {
+    Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/vendored\"]\n\n\
+             [workspace.dependencies]\nshared = { path = \"tools/shared\" }\n",
+        )
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nshared.workspace = true\n\n\
+                 [build-dependencies]\nvendored = {{ path = \"../vendored\" }}\n\n\
+                 [dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
+                package("gate")
+            ),
+        )
+        .package(
+            "tools/shared",
+            &format!(
+                "{}[dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
+                package("shared")
+            ),
+        )
+        .package("tools/fixtures", &package("fixtures"))
+        .package(
+            "tools/vendored",
+            &format!(
+                "{}[dependencies]\nunder = {{ path = \"under\" }}\n",
+                package("vendored")
+            ),
+        )
+        .package("tools/vendored/under", &package("under"))
+}
+
+#[test]
+fn a_build_closure_reaches_normal_and_build_dependencies_but_no_dev_dependency() {
+    let fixture = a_gate_depending_on_each_kind();
+    let workspace = fixture.workspace();
+    let gate = workspace.member(&named("gate")).expect("the gate");
+
+    assert_eq!(
+        directories(&workspace.closure::<Build>(gate)),
+        ["tools/shared", "tools/vendored", "tools/vendored/under"]
+    );
+}
+
+#[test]
+fn a_test_closure_adds_the_members_own_dev_dependencies() {
+    let fixture = a_gate_depending_on_each_kind();
+    let workspace = fixture.workspace();
+    let gate = workspace.member(&named("gate")).expect("the gate");
+
+    assert_eq!(
+        directories(&workspace.closure::<Test>(gate)),
+        [
+            "tools/fixtures",
+            "tools/shared",
+            "tools/vendored",
+            "tools/vendored/under"
+        ]
+    );
+}
+
+#[test]
+fn a_test_closure_leaves_out_the_dev_dependencies_of_what_it_reaches() {
+    let gate = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
+                package("gate")
+            ),
+        )
+        .package(
+            "tools/shared",
+            &format!(
+                "{}[dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
+                package("shared")
+            ),
+        )
+        .package("tools/fixtures", &package("fixtures"));
+    let reaching = gate.workspace();
+
+    assert_eq!(
+        directories(&reaching.closure::<Test>(reaching.member(&named("gate")).expect("the gate"))),
+        ["tools/shared"]
+    );
+}
+
+#[test]
+fn an_excluded_directory_a_closure_reaches_is_reached_outside_the_workspace() {
+    let fixture = a_gate_depending_on_each_kind();
+    let workspace = fixture.workspace();
+    let gate = workspace.member(&named("gate")).expect("the gate");
+
+    let reached = workspace.closure::<Build>(gate);
+
+    let outside: Vec<&MemberDirectory> = reached
+        .iter()
+        .filter_map(|reached| match reached {
+            Reached::Outside(directory) => Some(directory),
+            Reached::Member(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        outside
+            .iter()
+            .map(|directory| directory.as_str())
+            .collect::<Vec<_>>(),
+        ["tools/vendored", "tools/vendored/under"]
+    );
+}
+
+fn a_locked_gate(dev_version: &str) -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nnumbers = {{ package = \"itoa\", version = \"1\" }}\n\n\
+                 [dev-dependencies]\nryu = \"1\"\n",
+                package("gate")
+            ),
+        )
+        .holding(
+            "Cargo.lock",
+            &locked(&[
+                ("gate", "0.1.0", false, &["itoa", "ryu"]),
+                ("itoa", "1.0.15", true, &[]),
+                ("ryu", dev_version, true, &[]),
+            ]),
+        )
+}
+
+#[test]
+fn a_change_to_a_dev_dependency_alone_leaves_the_build_lock_closure_equal() {
+    let before = a_locked_gate("1.0.20");
+    let after = a_locked_gate("1.0.21");
+    let (before, after) = (before.workspace(), after.workspace());
+    let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
+        workspace
+            .locked()
+            .expect("a lock")
+            .lock_closure::<Build>(workspace.member(&named("gate")).expect("the gate"))
+    };
+
+    assert_eq!(closure(&before), closure(&after));
+}
+
+#[test]
+fn a_change_to_a_dev_dependency_alone_changes_the_test_lock_closure() {
+    let before = a_locked_gate("1.0.20");
+    let after = a_locked_gate("1.0.21");
+    let (before, after) = (before.workspace(), after.workspace());
+    let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
+        workspace
+            .locked()
+            .expect("a lock")
+            .lock_closure::<Test>(workspace.member(&named("gate")).expect("the gate"))
+    };
+
+    assert_ne!(closure(&before), closure(&after));
+}
+
+#[test]
+fn a_build_lock_closure_follows_a_renamed_dependency_by_the_package_it_names() {
+    let fixture = a_locked_gate("1.0.20");
+    let workspace = fixture.workspace();
+
+    let closure = workspace
+        .locked()
+        .expect("a lock")
+        .lock_closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
+
+    assert_eq!(
+        closure
+            .packages()
+            .iter()
+            .map(|package| package.name.to_string())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["gate".to_owned(), "itoa".to_owned()])
+    );
+}
+
+#[test]
+fn a_workspace_without_a_lock_offers_no_lock_closure() {
+    let fixture = Fixture::new().package("", &package("gate"));
+
+    assert!(fixture.workspace().locked().is_none());
+}
+
+#[test]
+fn every_member_has_a_binding_holding_the_resolver_its_root_implies() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/gate", &package("gate"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(
+        workspace
+            .member(&named("gate"))
+            .expect("the gate")
+            .binding()
+            .resolver(),
+        Resolver::V1
+    );
+}
+
+#[test]
+fn a_member_inheriting_a_key_is_bound_by_the_value_its_workspace_holds() {
+    let fixture = |version: &str| {
+        Fixture::new()
+            .holding(
+                "Cargo.toml",
+                &format!(
+                    "[workspace]\nmembers = [\"tools/*\"]\nresolver = \"3\"\n\n\
+                     [workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n"
+                ),
+            )
+            .package(
+                "tools/gate",
+                "[package]\nname = \"gate\"\nversion.workspace = true\nedition.workspace = true\n",
+            )
+    };
+    let binding = |fixture: Fixture| {
+        fixture
+            .workspace()
+            .member(&named("gate"))
+            .expect("the gate")
+            .binding()
+            .clone()
+    };
+
+    assert_ne!(binding(fixture("0.1.0")), binding(fixture("0.2.0")));
+}
+
+#[test]
+fn a_profile_set_at_the_root_binds_every_member() {
+    let fixture = |level: u8| {
+        Fixture::new()
+            .holding(
+                "Cargo.toml",
+                &format!(
+                    "[workspace]\nmembers = [\"tools/*\"]\n\n[profile.release]\nopt-level = {level}\n"
+                ),
+            )
+            .package("tools/gate", &package("gate"))
+    };
+    let binding = |fixture: Fixture| {
+        fixture
+            .workspace()
+            .member(&named("gate"))
+            .expect("the gate")
+            .binding()
+            .clone()
+    };
+
+    assert_ne!(binding(fixture(2)), binding(fixture(3)));
+}
+
+#[test]
+fn a_member_inheriting_its_edition_has_the_edition_its_workspace_holds() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2021\"\n",
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nedition.workspace = true\n",
+        );
+
+    assert_eq!(
+        fixture
+            .workspace()
+            .member(&named("gate"))
+            .expect("the gate")
+            .edition(),
+        Edition::E2021
+    );
+}
+
+#[test]
+fn a_member_declaring_binaries_has_them_and_the_one_its_main_file_implies() {
+    let fixture = Fixture::new()
+        .package(
+            "",
+            &format!(
+                "{}[[bin]]\nname = \"census\"\npath = \"src/bin/census.rs\"\n",
+                package("mining")
+            ),
+        )
+        .holding("src/main.rs", "fn main() {}")
+        .holding("src/bin/census.rs", "fn main() {}")
+        .holding("src/bin/sweep.rs", "fn main() {}");
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(
+        workspace
+            .member(&named("mining"))
+            .expect("mining")
+            .binaries()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["census", "mining", "sweep"]
+    );
+}
+
+#[test]
+fn a_dependency_records_its_kind_and_the_name_it_is_imported_as() {
+    let fixture = a_locked_gate("1.0.20");
+    let workspace = fixture.workspace();
+
+    let dependencies: Vec<(String, String, DependencyKind)> = workspace
+        .member(&named("gate"))
+        .expect("the gate")
+        .dependencies()
+        .iter()
+        .map(|dependency| {
+            (
+                dependency.package().to_string(),
+                dependency.imported_as(),
+                dependency.kind(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        dependencies,
+        [
+            (
+                "itoa".to_owned(),
+                "numbers".to_owned(),
+                DependencyKind::Normal
+            ),
+            (
+                "ryu".to_owned(),
+                "ryu".to_owned(),
+                DependencyKind::Development
+            ),
+        ]
+    );
+}
+
+#[derive(Debug, PartialEq, serde::Deserialize)]
+struct Factory {
+    factory: Entry,
+}
+
+#[derive(Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    entry: bool,
+}
+
+#[test]
+fn a_members_metadata_reads_as_the_table_its_reader_names() {
+    let fixture = Fixture::new().package(
+        "",
+        &format!(
+            "{}[package.metadata.factory]\nentry = true\n",
+            package("gate")
+        ),
+    );
+    let workspace = fixture.workspace();
+
+    let metadata = workspace
+        .member(&named("gate"))
+        .expect("the gate")
+        .metadata::<Factory>()
+        .expect("it reads");
+
+    assert_eq!(
+        metadata,
+        Some(Factory {
+            factory: Entry { entry: true }
+        })
+    );
+}
+
+#[test]
+fn a_member_declaring_no_metadata_answers_none() {
+    let fixture = Fixture::new().package("", &package("gate"));
+    let workspace = fixture.workspace();
+
+    let metadata = workspace
+        .member(&named("gate"))
+        .expect("the gate")
+        .metadata::<Factory>()
+        .expect("it reads");
+
+    assert_eq!(metadata, None);
+}
+
+#[test]
+fn metadata_that_does_not_read_as_its_table_is_refused_naming_the_member() {
+    let fixture = Fixture::new().package(
+        "",
+        &format!(
+            "{}[package.metadata.factory]\nentry = true\nextra = 1\n",
+            package("gate")
+        ),
+    );
+    let workspace = fixture.workspace();
+
+    let refused = workspace
+        .member(&named("gate"))
+        .expect("the gate")
+        .metadata::<Factory>()
+        .expect_err("an unknown field refuses");
+
+    assert_eq!(refused.member, named("gate"));
+}
+
+#[test]
+fn a_manifest_that_is_not_toml_is_unparsable() {
+    let fixture = Fixture::new().holding("Cargo.toml", "[package\n");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
+    ));
+}
+
+#[test]
+fn a_listed_member_holding_no_manifest_is_unreadable() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .holding("tools/gate/src/lib.rs", "");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnreadable { manifest, .. }) if manifest == "tools/gate/Cargo.toml"
+    ));
+}
+
+#[test]
+fn a_lock_that_does_not_parse_is_refused() {
+    let fixture = Fixture::new()
+        .package("", &package("gate"))
+        .holding("Cargo.lock", "version = 4\n[[package]]\nname = 7\n");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::LockUnparsable { lock, .. }) if lock == "Cargo.lock"
+    ));
+}
+
+#[test]
+fn a_lock_holding_no_entry_for_a_member_is_refused_naming_it() {
+    let fixture = Fixture::new()
+        .package("", &package("gate"))
+        .holding("Cargo.lock", &locked(&[("other", "0.1.0", false, &[])]));
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::LockEntryNotUnique { member, entries: 0, .. }) if member == named("gate")
+    ));
+}
+
+#[test]
+fn an_edition_cargo_does_not_have_is_unrecognised() {
+    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\nedition = \"2027\"\n");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::EditionUnrecognised { edition, .. }) if edition == "2027"
+    ));
+}
+
+#[test]
+fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nserde.workspace = true\n",
+                package("gate")
+            ),
+        );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::InheritsUnheld { member, key, .. })
+            if member == "gate" && key == "workspace.dependencies.serde"
+    ));
+}
+
+#[test]
+fn a_path_dependency_on_a_directory_holding_no_manifest_is_missing() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
+                package("gate")
+            ),
+        );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::DependencyMissing { dependency, directory, .. })
+            if dependency == "shared" && directory.as_str() == "tools/shared"
+    ));
+}
+
+#[test]
+fn a_path_climbing_out_of_the_root_is_refused() {
+    let fixture = Fixture::new().package(
+        "",
+        &format!(
+            "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
+            package("gate")
+        ),
+    );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::PathClimbsOut { path, .. }) if path == "../shared"
+    ));
+}
+
+#[test]
+fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
+    let fixture = Fixture::new()
+        .package(
+            "",
+            &format!(
+                "{}[[bin]]\nname = \"deps\"\npath = \"src/main.rs\"\n",
+                package("gate")
+            ),
+        )
+        .holding("src/main.rs", "fn main() {}");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
+    ));
+}

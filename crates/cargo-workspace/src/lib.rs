@@ -1,0 +1,25 @@
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
+
+mod closure;
+mod directory;
+mod files;
+mod loading;
+mod lock;
+mod member;
+mod refusal;
+#[cfg(test)]
+mod seeders;
+mod source;
+mod workspace;
+
+pub use closure::{Build, Kind, Reached, Test};
+pub use directory::MemberDirectory;
+pub use lock::{LockClosure, Locked, LockedDependency, LockedPackage};
+pub use member::{
+    Binding, Dependency, DependencyKind, Edition, Member, Resolver, Target, TargetKind,
+};
+pub use refusal::{Fault, LoadRefusal, MetadataUnreadable};
+#[cfg(feature = "at-commit")]
+pub use source::AtCommit;
+pub use source::{Readable, Source, WorkingTree};
+pub use workspace::Workspace;

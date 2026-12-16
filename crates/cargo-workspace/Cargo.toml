@@ -1,0 +1,35 @@
+[package]
+name = "cargo-workspace"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "One typed model of a cargo workspace, read from a commit's tree or from the working tree: its members, their targets, dependencies, bindings and metadata, the closures a build or a test reaches, and the lock."
+
+[features]
+at-commit = ["dep:git-reading"]
+
+[dependencies]
+cargo-lock = "11.1.0"
+cargo-names = { path = "../cargo-names" }
+cargo_toml = "1.0.1"
+git-reading = { path = "../../shared/git-reading", optional = true }
+globset = "0.4.19"
+semver = "1.0.28"
+serde = "1.0.219"
+thiserror = "2.0.12"
+toml = "1.1.2"
+
+[dev-dependencies]
+cargo-workspace = { path = ".", features = ["at-commit"] }
+git-names = { path = "../../shared/git-names" }
+git-seeding = { path = "../../shared/git-seeding" }
+proptest = "1.12.0"
+seeding = { path = "../../shared/seeding" }
+serde = { version = "1.0.219", features = ["derive"] }
+tempfile = "3.20.0"
+
+[lints.clippy]
+excessive_nesting = "deny"
+fn_params_excessive_bools = "deny"
+too_many_arguments = "deny"

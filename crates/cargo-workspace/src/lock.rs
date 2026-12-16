@@ -1,0 +1,174 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use cargo_names::PackageName;
+use semver::Version;
+
+use crate::closure::Kind;
+use crate::member::Member;
+use crate::refusal::LoadRefusal;
+use crate::source::Source;
+use crate::workspace::Workspace;
+
+pub(crate) const LOCK: &str = "Cargo.lock";
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LockedPackage {
+    pub name: PackageName,
+    pub version: Version,
+    pub source: Option<String>,
+    pub checksum: Option<String>,
+    pub dependencies: BTreeSet<LockedDependency>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LockedDependency {
+    pub name: PackageName,
+    pub version: Version,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockClosure(BTreeSet<LockedPackage>);
+
+impl LockClosure {
+    pub fn packages(&self) -> &BTreeSet<LockedPackage> {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Lock {
+    packages: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    package: LockedPackage,
+    source: Option<String>,
+    named: Vec<(PackageName, Version, Option<String>)>,
+}
+
+impl Lock {
+    pub(crate) fn parsed(text: &[u8]) -> Result<Self, LoadRefusal> {
+        let unparsable = |reason: String| LoadRefusal::LockUnparsable {
+            lock: LOCK.to_owned(),
+            reason,
+        };
+        let text = std::str::from_utf8(text).map_err(|error| unparsable(error.to_string()))?;
+        let lockfile: cargo_lock::Lockfile = text
+            .parse()
+            .map_err(|error: cargo_lock::Error| unparsable(error.to_string()))?;
+        let named = |name: &cargo_lock::Name| {
+            PackageName::try_from(name.as_str()).map_err(|refusal| unparsable(refusal.to_string()))
+        };
+        let packages = lockfile
+            .packages
+            .iter()
+            .map(|package| {
+                let dependencies = package
+                    .dependencies
+                    .iter()
+                    .map(|dependency| {
+                        Ok((
+                            named(&dependency.name)?,
+                            dependency.version.clone(),
+                            dependency.source.as_ref().map(ToString::to_string),
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, LoadRefusal>>()?;
+                let source = package.source.as_ref().map(ToString::to_string);
+                Ok(Entry {
+                    package: LockedPackage {
+                        name: named(&package.name)?,
+                        version: package.version.clone(),
+                        source: source.clone(),
+                        checksum: package.checksum.as_ref().map(ToString::to_string),
+                        dependencies: BTreeSet::new(),
+                    },
+                    source,
+                    named: dependencies,
+                })
+            })
+            .collect::<Result<Vec<_>, LoadRefusal>>()?;
+        Ok(Self { packages })
+    }
+
+    pub(crate) fn entries_for(&self, member: &PackageName) -> usize {
+        self.packages
+            .iter()
+            .filter(|entry| entry.source.is_none() && entry.package.name == *member)
+            .count()
+    }
+
+    fn entry_of_member(&self, member: &PackageName) -> Option<usize> {
+        self.packages
+            .iter()
+            .position(|entry| entry.source.is_none() && entry.package.name == *member)
+    }
+
+    fn resolved(&self, name: &PackageName, version: &Version, source: Option<&str>) -> Vec<usize> {
+        let matching: Vec<usize> = self
+            .packages
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.package.name == *name && entry.package.version == *version)
+            .map(|(index, _)| index)
+            .collect();
+        let exact: Vec<usize> = matching
+            .iter()
+            .copied()
+            .filter(|index| source.is_some() && self.packages[*index].source.as_deref() == source)
+            .collect();
+        match exact.is_empty() {
+            true => matching,
+            false => exact,
+        }
+    }
+}
+
+pub struct Locked<'workspace, S: Source> {
+    pub(crate) workspace: &'workspace Workspace<S>,
+    pub(crate) lock: &'workspace Lock,
+}
+
+impl<S: Source> Locked<'_, S> {
+    pub fn lock_closure<K: Kind>(&self, member: &Member) -> LockClosure {
+        let lock = self.lock;
+        let mut reached: BTreeMap<usize, LockedPackage> = BTreeMap::new();
+        let mut pending: Vec<usize> = lock.entry_of_member(member.name()).into_iter().collect();
+        while let Some(index) = pending.pop() {
+            if reached.contains_key(&index) {
+                continue;
+            }
+            let entry = &lock.packages[index];
+            let admitted = match &entry.source {
+                None => self
+                    .workspace
+                    .member(&entry.package.name)
+                    .and_then(K::admitted_by_lock_entry),
+                Some(_) => None,
+            };
+            let followed: Vec<&(PackageName, Version, Option<String>)> = entry
+                .named
+                .iter()
+                .filter(|(name, _, _)| {
+                    admitted
+                        .as_ref()
+                        .is_none_or(|admitted| admitted.contains(name))
+                })
+                .collect();
+            let mut package = entry.package.clone();
+            package.dependencies = followed
+                .iter()
+                .map(|(name, version, _)| LockedDependency {
+                    name: name.clone(),
+                    version: version.clone(),
+                })
+                .collect();
+            for (name, version, source) in followed {
+                pending.extend(lock.resolved(name, version, source.as_deref()));
+            }
+            reached.insert(index, package);
+        }
+        LockClosure(reached.into_values().collect())
+    }
+}
