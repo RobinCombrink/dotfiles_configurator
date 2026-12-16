@@ -24,6 +24,11 @@ pub enum LoadRefusal {
         manifest: String,
         stated: Option<String>,
     },
+    #[error("{manifest} uses {layout}, a layout the model does not support")]
+    LayoutUnsupported {
+        manifest: String,
+        layout: UnsupportedLayout,
+    },
     #[error("{manifest}, the member {member}, inherits {key}, which its workspace does not hold")]
     InheritsUnheld {
         manifest: String,
@@ -40,6 +45,25 @@ pub enum LoadRefusal {
     PathClimbsOut { manifest: String, path: String },
     #[error("no Cargo.toml is at or above {}", directory.display())]
     NoWorkspaceRoot { directory: PathBuf },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsupportedLayout {
+    NamedWorkspace,
+    ForcedBuildScript,
+    MacroWithCrateType,
+    TargetEdition,
+}
+
+impl fmt::Display for UnsupportedLayout {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            UnsupportedLayout::NamedWorkspace => "`package.workspace`",
+            UnsupportedLayout::ForcedBuildScript => "`build = true`",
+            UnsupportedLayout::MacroWithCrateType => "`proc-macro` beside a stated `crate-type`",
+            UnsupportedLayout::TargetEdition => "a target with an `edition` of its own",
+        })
+    }
 }
 
 fn stating(stated: &Option<String>) -> String {

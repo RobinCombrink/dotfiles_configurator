@@ -23,7 +23,7 @@ pub use member::{
     Binding, Dependency, DependencyKind, EDITION, Member, Resolver, Target, TargetKind,
     TargetSource,
 };
-pub use refusal::{Fault, LoadRefusal, LockRefusal, MetadataUnreadable};
+pub use refusal::{Fault, LoadRefusal, LockRefusal, MetadataUnreadable, UnsupportedLayout};
 #[cfg(feature = "at-commit")]
 pub use source::AtCommit;
 pub use source::{Readable, Source, WorkingTree};

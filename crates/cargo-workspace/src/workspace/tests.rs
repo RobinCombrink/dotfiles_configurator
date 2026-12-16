@@ -6,7 +6,7 @@ use seeding::Seeding;
 use crate::seeders::{Fixture, locked, named, package, package_with};
 use crate::{
     Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, MemberDirectory, Reached,
-    Resolver, TargetSource, Test, WorkingTree, Workspace,
+    Resolver, TargetSource, Test, UnsupportedLayout, WorkingTree, Workspace,
 };
 
 fn directories(reached: &[Reached<'_>]) -> Vec<String> {
@@ -1175,28 +1175,33 @@ fn an_outside_package_its_own_workspace_excludes_inherits_from_none() {
 }
 
 #[test]
-fn a_closure_reaches_what_an_outside_package_inherits_from_the_workspace_it_names() {
+fn an_outside_package_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     let mut seeding = seeding::seeding!();
-    let fixture = a_gate_reaching_a_nested_package_inheriting(None)
-        .holding(
-            "nested/crates/a/Cargo.toml",
-            &format!(
-                "{}workspace = \"../../elsewhere\"\n\n[dependencies]\nb.workspace = true\n",
-                package(&mut seeding, "a")
-            ),
-        )
-        .holding(
-            "nested/elsewhere/Cargo.toml",
-            "[workspace]\nmembers = [\"../crates/a\"]\n\n\
-             [workspace.dependencies]\nb = { path = \"../crates/b\" }\n",
-        );
-    let workspace = fixture.workspace();
-
-    let reached = workspace.closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
-
-    assert_eq!(
-        directories(&reached),
-        ["nested/crates/a", "nested/crates/b"]
+    let fixture = a_gate_reaching_a_nested_package_inheriting(None).holding(
+        "nested/crates/a/Cargo.toml",
+        &package_with(&mut seeding, "a", "workspace = \"../../elsewhere\"\n"),
     );
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::LayoutUnsupported { manifest, layout: UnsupportedLayout::NamedWorkspace })
+            if manifest == "nested/crates/a/Cargo.toml"
+    ));
+}
+
+#[test]
+fn a_member_naming_its_workspace_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package(
+            "tools/gate",
+            &package_with(&mut seeding, "gate", "workspace = \"../..\"\n"),
+        );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::LayoutUnsupported { manifest, layout: UnsupportedLayout::NamedWorkspace })
+            if manifest == "tools/gate/Cargo.toml"
+    ));
 }

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::MemberDirectory;
-use crate::directory::{MANIFEST, normalised};
-use crate::exclusion::Exclusion;
+use crate::directory::MANIFEST;
+use crate::exclusion::{Placement, placement};
 use crate::files::{Disk, Files};
 use crate::refusal::LoadRefusal;
 
@@ -73,32 +73,23 @@ impl WorkingTree {
             })
         };
 
-        let named = read(package)?
-            .get("package")
-            .and_then(|section| section.get("workspace"))
-            .and_then(toml::Value::as_str)
-            .map(str::to_owned);
-        if let Some(named) = named {
-            return Ok(Self::at(&normalised(&package.join(named))));
-        }
         for ancestor in package.ancestors() {
-            if !ancestor.join(MANIFEST).is_file() {
+            let manifest = ancestor.join(MANIFEST);
+            if !manifest.is_file() {
                 continue;
             }
-            let Some(workspace) = read(ancestor)?
-                .get("workspace")
-                .and_then(toml::Value::as_table)
-                .map(Exclusion::of)
-            else {
-                continue;
+            let relative = match package.strip_prefix(ancestor) {
+                Ok(relative) => MemberDirectory::of_relative(relative),
+                Err(_) => None,
             };
-            let excluded = match package.strip_prefix(ancestor) {
-                Ok(relative) => MemberDirectory::of_relative(relative)
-                    .is_some_and(|relative| workspace.excludes(&relative)),
-                Err(_) => false,
-            };
-            if !excluded {
-                return Ok(Self::at(ancestor));
+            let placed = placement(
+                &read(ancestor)?,
+                relative.as_ref(),
+                &manifest.display().to_string(),
+            )?;
+            match placed {
+                Placement::Holds => return Ok(Self::at(ancestor)),
+                Placement::PassesOver => {}
             }
         }
         Ok(Self::at(package))
