@@ -777,3 +777,115 @@ fn a_target_whose_file_lies_outside_the_root_is_held_as_outside() {
         ])
     );
 }
+
+fn gate_of_edition(edition: &str, rest: &str) -> String {
+    format!("[package]\nname = \"gate\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{rest}")
+}
+
+fn underscored_tables(edition: &str) -> Fixture {
+    Fixture::new()
+        .package(
+            "",
+            &gate_of_edition(
+                edition,
+                "\n[build_dependencies]\nshared = { path = \"shared\" }\n\n\
+                 [dev_dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
+                 [target.'cfg(unix)'.dev_dependencies]\nunixy = { path = \"unixy\" }\n",
+            ),
+        )
+        .package("shared", &package("shared"))
+        .package("fixtures", &package("fixtures"))
+        .package("unixy", &package("unixy"))
+}
+
+#[test]
+fn dependency_tables_spelled_with_an_underscore_are_read_before_the_2024_edition() {
+    let fixture = underscored_tables("2021");
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    let gate = workspace.member(&named("gate")).expect("the gate");
+    assert_eq!(directories(&workspace.closure::<Build>(gate)), ["shared"]);
+}
+
+#[test]
+fn dependency_tables_spelled_with_an_underscore_are_refused_from_the_2024_edition() {
+    let fixture = underscored_tables("2024");
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
+    ));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn an_underscored_table_is_refused_under_a_2024_edition_the_package_inherits() {
+    let fixture = Fixture::new()
+        .package(
+            "",
+            "[package]\nname = \"gate\"\nversion = \"0.1.0\"\nedition.workspace = true\n\n\
+             [workspace]\n\n[workspace.package]\nedition = \"2024\"\n\n\
+             [build_dependencies]\nshared = { path = \"shared\" }\n",
+        )
+        .package("shared", &package("shared"));
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
+    ));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_table_spelled_both_ways_is_read_from_its_hyphenated_spelling() {
+    let fixture = Fixture::new()
+        .package(
+            "",
+            &gate_of_edition(
+                "2021",
+                "\n[dev-dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
+                 [dev_dependencies]\nother = { path = \"other\" }\n",
+            ),
+        )
+        .package("fixtures", &package("fixtures"))
+        .package("other", &package("other"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(
+        workspace
+            .member(&named("gate"))
+            .expect("the gate")
+            .dependencies()
+            .iter()
+            .map(|dependency| dependency.package().to_string())
+            .collect::<Vec<_>>(),
+        ["fixtures"]
+    );
+}
+
+#[test]
+fn a_library_crate_type_spelled_with_an_underscore_is_read_before_the_2024_edition() {
+    let fixture = Fixture::new().package(
+        "",
+        &gate_of_edition("2021", "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n"),
+    );
+
+    fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_library_crate_type_spelled_with_an_underscore_is_refused_from_the_2024_edition() {
+    let fixture = Fixture::new().package(
+        "",
+        &gate_of_edition("2024", "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n"),
+    );
+
+    assert!(fixture.loaded().is_err());
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
