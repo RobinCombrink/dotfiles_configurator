@@ -251,13 +251,12 @@ dependencies = [
 name = "build-stamp"
 version = "0.1.0"
 dependencies = [
+ "cargo-workspace",
  "child-answer",
  "git-names",
  "git-seeding",
- "persisted-file",
  "seeding",
  "tempfile",
- "workspace-lock",
 ]
 
 [[package]]

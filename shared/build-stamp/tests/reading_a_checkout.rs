@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use build_stamp::{UNRECORDED, Unstampable, directives};
+use cargo_workspace::LoadRefusal;
 use git_names::Commit;
 use git_seeding::{a_commit, a_repository, git, word};
 use seeding::Seeding;
@@ -44,7 +45,7 @@ fn a_workspace(seeding: &mut Seeding) -> AWorkspace {
     written(
         checkout.path(),
         "Cargo.lock",
-        &format!("{}\n", word(seeding)),
+        &format!("{}# {}\n", locking(&PACKAGES), word(seeding)),
     );
     written(
         checkout.path(),
@@ -68,6 +69,16 @@ fn a_workspace(seeding: &mut Seeding) -> AWorkspace {
         reached,
         unrelated,
     }
+}
+
+const PACKAGES: [&str; 3] = ["member", "reached", "unrelated"];
+
+fn locking(members: &[&str]) -> String {
+    members
+        .iter()
+        .fold("version = 4\n".to_owned(), |lock, member| {
+            format!("{lock}\n[[package]]\nname = \"{member}\"\nversion = \"0.0.0\"\n")
+        })
 }
 
 fn a_committed_workspace(seeding: &mut Seeding) -> (AWorkspace, Commit) {
@@ -139,7 +150,10 @@ fn a_commit_touching_the_lock_moves_the_stamp() {
     let mut seeding = seeding::seeding!();
     let (workspace, _) = a_committed_workspace(&mut seeding);
     let touched = a_commit(&mut seeding)
-        .holding("Cargo.lock", &format!("{}\n", word(&mut seeding)))
+        .holding(
+            "Cargo.lock",
+            &format!("{}# {}\n", locking(&PACKAGES), word(&mut seeding)),
+        )
         .made_in(workspace.path());
 
     assert_eq!(stamp_of(&workspace), touched.to_string());
@@ -213,15 +227,10 @@ fn a_closure_reaching_a_crate_with_no_manifest_fails_naming_that_manifest() {
     let refusal = directives(&workspace.member_directory())
         .expect_err("a closure that cannot be derived fails the build");
 
-    let Unstampable::ManifestUnreadable { cause: None, .. } = &refusal else {
+    let Unstampable::Unloaded(LoadRefusal::DependencyMissing { directory, .. }) = &refusal else {
         panic!("an absent manifest in the closure was refused as {refusal:?}");
     };
-    assert!(
-        refusal
-            .to_string()
-            .contains(&format!("{}/{absent}/Cargo.toml", workspace.member)),
-        "{refusal}"
-    );
+    assert_eq!(directory.as_str(), format!("{}/{absent}", workspace.member));
 }
 
 #[test]
@@ -237,29 +246,24 @@ fn a_closure_reaching_a_manifest_that_does_not_parse_fails_naming_that_manifest(
     let refusal = directives(&workspace.member_directory())
         .expect_err("a closure that cannot be derived fails the build");
 
-    let Unstampable::ClosureRefused(_) = &refusal else {
+    let Unstampable::Unloaded(LoadRefusal::ManifestUnparsable { manifest, .. }) = &refusal else {
         panic!("an unparsable manifest in the closure was refused as {refusal:?}");
     };
-    assert!(
-        refusal
-            .to_string()
-            .contains(&format!("{}/Cargo.toml", workspace.reached)),
-        "{refusal}"
-    );
+    assert_eq!(manifest, &format!("{}/Cargo.toml", workspace.reached));
 }
 
 #[test]
-fn a_repository_with_no_workspace_manifest_fails_naming_that_manifest() {
+fn a_repository_with_no_workspace_manifest_fails_naming_where_it_looked() {
     let mut seeding = seeding::seeding!();
     let checkout = a_repository(&mut seeding);
     a_commit(&mut seeding).made_in(checkout.path());
 
     let refusal = directives(checkout.path()).expect_err("no workspace manifest fails the build");
 
-    let Unstampable::ManifestUnreadable { path, .. } = &refusal else {
+    let Unstampable::Unloaded(LoadRefusal::NoWorkspaceRoot { directory }) = &refusal else {
         panic!("an absent workspace manifest was refused as {refusal:?}");
     };
-    assert_eq!(path.file_name(), Some("Cargo.toml".as_ref()));
+    assert_eq!(directory, checkout.path());
 }
 
 #[test]

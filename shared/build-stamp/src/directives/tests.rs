@@ -2,16 +2,10 @@ use super::*;
 use crate::seeders::{commit, git_answering, word};
 use seeding::a_file_name;
 
-fn closure_reaching(reached: &str) -> BTreeSet<RepositoryDirectory> {
-    let member_manifest = format!("[dependencies]\nreached = {{ path = \"../{reached}\" }}\n");
-    let closure = BuildClosure::of("", "member", |asked| {
-        Some(match asked.as_str() {
-            "member" => member_manifest.clone(),
-            _ => String::new(),
-        })
-    })
-    .expect("a closure every manifest of which answers");
-    closure.directories().clone()
+fn directory(spelled: &str) -> MemberDirectory {
+    MemberDirectory::root()
+        .joined(spelled)
+        .expect("a directory beneath the root")
 }
 
 #[test]
@@ -19,7 +13,7 @@ fn the_lock_and_the_workspace_manifest_are_stamped_from_whatever_the_closure_hol
     let mut seeding = seeding::seeding!();
     let member = a_file_name(&mut seeding);
 
-    let stamped = stamped_paths(&member, &BTreeSet::new());
+    let stamped = stamped_paths(&MemberDirectory::root(), [&directory(&member)].into_iter());
 
     assert_eq!(
         stamped,
@@ -32,7 +26,10 @@ fn every_directory_the_closure_reaches_is_stamped_from_beside_the_member_itself(
     let mut seeding = seeding::seeding!();
     let reached = format!("tools/{}", a_file_name(&mut seeding));
 
-    let stamped = stamped_paths("member", &closure_reaching(&reached));
+    let stamped = stamped_paths(
+        &MemberDirectory::root(),
+        [&directory("member"), &directory(&reached)].into_iter(),
+    );
 
     assert_eq!(
         stamped,
@@ -47,7 +44,65 @@ fn every_directory_the_closure_reaches_is_stamped_from_beside_the_member_itself(
 
 #[test]
 fn a_member_at_the_repository_root_is_stamped_from_the_whole_tree() {
-    assert!(stamped_paths("", &BTreeSet::new()).contains("."));
+    assert!(
+        stamped_paths(
+            &MemberDirectory::root(),
+            [&MemberDirectory::root()].into_iter()
+        )
+        .contains(".")
+    );
+}
+
+#[test]
+fn a_workspace_rooted_below_the_top_level_is_stamped_beneath_its_root() {
+    let mut seeding = seeding::seeding!();
+    let below = a_file_name(&mut seeding);
+
+    let stamped = stamped_paths(&directory(&below), [&directory("member")].into_iter());
+
+    assert_eq!(
+        stamped,
+        BTreeSet::from([
+            format!("{below}/Cargo.lock"),
+            format!("{below}/Cargo.toml"),
+            format!("{below}/member"),
+        ])
+    );
+}
+
+#[test]
+fn the_workspace_is_rooted_where_gits_prefix_for_the_crate_stops_naming_its_member() {
+    let mut seeding = seeding::seeding!();
+    let below = a_file_name(&mut seeding);
+
+    let rooted = workspace_prefix(&format!("{below}/tools/gate"), &directory("tools/gate"))
+        .expect("the member ends the prefix");
+
+    assert_eq!(rooted, directory(&below));
+}
+
+#[test]
+fn a_workspace_whose_member_is_where_git_places_the_crate_is_rooted_at_the_top_level() {
+    let rooted =
+        workspace_prefix("tools/gate", &directory("tools/gate")).expect("the member is the prefix");
+
+    assert_eq!(rooted, MemberDirectory::root());
+}
+
+#[test]
+fn a_workspace_whose_member_the_prefix_does_not_end_in_is_rooted_above_the_checkout() {
+    assert!(matches!(
+        workspace_prefix("gate", &directory("tools/gate")),
+        Err(Unstampable::RootedAboveTheCheckout { .. })
+    ));
+}
+
+#[test]
+fn a_member_ending_the_prefix_only_part_way_through_a_name_is_rooted_above_the_checkout() {
+    assert!(matches!(
+        workspace_prefix("subtools/gate", &directory("tools/gate")),
+        Err(Unstampable::RootedAboveTheCheckout { .. })
+    ));
 }
 
 #[test]
