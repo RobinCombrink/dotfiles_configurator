@@ -127,7 +127,9 @@ fn machine_lacking_every_entry() -> FakeMachine {
                         lock_closure: ObjectHash::from("the lock closure"),
                         dependency_subtrees: BTreeMap::new(),
                     },
-                    binaries: BTreeSet::from([BinaryName::from("claude-session")]),
+                    binaries: BTreeSet::from([
+                        BinaryName::try_from("claude-session").expect("a binary name")
+                    ]),
                 },
             )]),
         },

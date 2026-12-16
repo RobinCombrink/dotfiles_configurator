@@ -381,8 +381,11 @@ impl FakeMachine {
     }
 
     fn cargo_binary_path(&self, name: &str) -> PathBuf {
-        self.cargo_binaries_directory
-            .join(BinaryName::from(name).file_name())
+        self.cargo_binaries_directory.join(
+            BinaryName::try_from(name)
+                .expect("a binary name")
+                .file_name(),
+        )
     }
 
     pub fn execute_binary(&self, name: &str) {
@@ -1401,7 +1404,9 @@ fn cargo_crate_listing(state: &MachineState) -> String {
     let registry = state.registry_crates.iter().map(|(crate_name, installed)| {
         format!(
             "{crate_name} v{installed}:\n    {}\n",
-            BinaryName::from(crate_name.as_ref()).file_name()
+            BinaryName::try_from(crate_name.as_ref())
+                .expect("a binary name")
+                .file_name()
         )
     });
     let from_git = state.install_records.iter().map(|record| {

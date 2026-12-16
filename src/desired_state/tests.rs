@@ -416,7 +416,7 @@ fn a_released_binary_claims_the_name_its_entry_carries_rather_than_the_whole_pat
     assert_eq!(
         binary.identity(Path::new(HOME_DIRECTORY)),
         Some(Identity::InstalledBinary(
-            crate::configuration::BinaryName::from("rg")
+            crate::configuration::BinaryName::try_from("rg").expect("a binary name")
         ))
     );
 }

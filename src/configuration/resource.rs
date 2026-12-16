@@ -426,17 +426,15 @@ impl Display for UnreportedVersion {
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(try_from = "String", into = "String")]
-pub struct ArchiveEntry(String);
+#[schemars(with = "String")]
+pub struct ArchiveEntry {
+    path: String,
+    installed: BinaryName,
+}
 
 impl ArchiveEntry {
     pub fn installed_name(&self) -> BinaryName {
-        let own_name = own_name(&self.0);
-
-        BinaryName::from(
-            own_name
-                .strip_suffix(std::env::consts::EXE_SUFFIX)
-                .unwrap_or(own_name),
-        )
+        self.installed.clone()
     }
 }
 
@@ -451,24 +449,28 @@ impl TryFrom<String> for ArchiveEntry {
     type Error = String;
 
     fn try_from(path: String) -> Result<Self, Self::Error> {
-        match own_name(&path).is_empty() {
-            true => Err(format!(
-                "{path:?} names no file inside the archive to install"
+        let own_name = own_name(&path);
+        let stem = own_name
+            .strip_suffix(std::env::consts::EXE_SUFFIX)
+            .unwrap_or(own_name);
+        match BinaryName::try_from(stem) {
+            Ok(installed) => Ok(Self { path, installed }),
+            Err(refusal) => Err(format!(
+                "{path:?} names no file inside the archive to install: {refusal}"
             )),
-            false => Ok(Self(path)),
         }
     }
 }
 
 impl From<ArchiveEntry> for String {
     fn from(entry: ArchiveEntry) -> Self {
-        entry.0
+        entry.path
     }
 }
 
 impl Display for ArchiveEntry {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.path)
     }
 }
 

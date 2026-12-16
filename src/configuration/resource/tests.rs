@@ -127,7 +127,15 @@ fn a_dotnet_tool_pinned_to_a_version_that_does_not_parse_is_not_read() {
 fn an_archive_entry_is_known_by_a_name_carrying_no_platform_executable_suffix() {
     let entry = ArchiveEntry::try_from(format!("bin/rg{}", std::env::consts::EXE_SUFFIX)).unwrap();
 
-    assert_eq!(entry.installed_name(), BinaryName::from("rg"));
+    assert_eq!(
+        entry.installed_name(),
+        BinaryName::try_from("rg").expect("a binary name")
+    );
+}
+
+#[test]
+fn an_archive_entry_whose_own_name_holds_a_path_separator_names_no_binary() {
+    assert!(ArchiveEntry::try_from("bin\\rg".to_owned()).is_err());
 }
 
 #[test]

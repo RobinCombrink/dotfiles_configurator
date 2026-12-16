@@ -65,7 +65,9 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
                         CrateName::from(*name),
                         MemberReading {
                             desired: content_held_now(),
-                            binaries: BTreeSet::from([BinaryName::from(*name)]),
+                            binaries: BTreeSet::from([
+                                BinaryName::try_from(*name).expect("a binary name")
+                            ]),
                         },
                     )
                 })
