@@ -15,20 +15,19 @@ those are). Membership is therefore not a neutral packaging detail: it is the on
 cannot take, because a machine has Cargo only once this tool has run. ADR 0008 carries the same
 cycle to how the binary arrives instead.
 
-`workspace-marginal-cost` pulls the other way. It holds that another small crate in an existing
-workspace is near-free — one lockfile, one `cargo clippy`, one `cargo test` — and that N separate
-projects is the real cost driver. Applied to that workspace's tools it rejects a repository per
-tool, since what an install costs follows a member's dependency tree rather than the repository
-holding it: one member pulling an HTTP client stack built cold in 6m23s, against 11s for one
-depending only on serde, serde_json and sha2. It prices maintenance correctly and still does not
-decide this, because what is at stake is reachability rather than maintenance.
+The cost of a workspace pulls the other way: another small crate in an existing workspace is
+near-free — one lockfile, one `cargo clippy`, one `cargo test` — and N separate projects are the
+real cost driver. Applied to that workspace's tools, the argument rejects a repository per tool,
+since what an install costs follows a member's dependency tree rather than the repository holding
+it: one member pulling an HTTP client stack built cold in 6m23s, against 11s for one depending only
+on serde, serde_json and sha2. It prices maintenance correctly and still does not decide this,
+because what is at stake is reachability rather than maintenance.
 
 ## Considered options
 
-- **Fold the crate into that workspace alongside its tools.** The uniformity
-  `workspace-marginal-cost` asks for, and the arrangement every other tool in that repository
-  already has. Rejected for the cycle: those tools are reached through Cargo, and a machine has
-  Cargo because this tool put it there.
+- **Fold the crate into that workspace alongside its tools.** The uniformity that argument asks
+  for, and the arrangement every other tool in that repository already has. Rejected for the cycle:
+  those tools are reached through Cargo, and a machine has Cargo because this tool put it there.
 - **Share that workspace across the boundary, by git submodule or a vendored copy.** A workspace
   member must be a path inside the workspace, so keeping both the separate repository and the
   membership takes one of these. Rejected on two counts: neither removes the cycle, only relocates
@@ -44,9 +43,8 @@ decide this, because what is at stake is reachability rather than maintenance.
 ## Consequences
 
 - A second lockfile, and a second `cargo clippy`/`cargo test` invocation — precisely the cost
-  `workspace-marginal-cost` prices, paid deliberately. This repository consumes the same shared
-  lefthook jobs that workspace does, so what runs twice is the same set of checks rather
-  than a divergent one.
+  that argument prices, paid deliberately. This repository consumes the same shared lefthook jobs
+  that workspace does, so what runs twice is the same set of checks rather than a divergent one.
 - Staleness is answered differently on each side of the boundary. A `tools/` crate is fingerprinted
   by its subtree hash because nothing bumps versions there (ADR 0007); here the committed
   manifest holds a placeholder and the build stamps the released version into the asset (ADR 0003),
