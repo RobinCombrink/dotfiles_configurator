@@ -5,8 +5,8 @@ use seeding::Seeding;
 
 use crate::seeders::{Fixture, locked, named, package, package_in_edition};
 use crate::{
-    Build, DependencyKind, Edition, Fault, LoadRefusal, MemberDirectory, Reached, Resolver,
-    TargetSource, Test, WorkingTree, Workspace,
+    Build, DependencyKind, Edition, Fault, LoadRefusal, LockRefusal, MemberDirectory, Reached,
+    Resolver, TargetSource, Test, WorkingTree, Workspace,
 };
 
 fn directories(reached: &[Reached<'_>]) -> Vec<String> {
@@ -311,6 +311,7 @@ fn a_change_to_a_dev_dependency_alone_leaves_the_build_lock_closure_equal() {
     let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
         workspace
             .locked()
+            .expect("the lock reads")
             .expect("a lock")
             .lock_closure::<Build>(workspace.member(&named("gate")).expect("the gate"))
     };
@@ -325,6 +326,7 @@ fn a_change_to_a_dev_dependency_alone_changes_the_test_lock_closure() {
     let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
         workspace
             .locked()
+            .expect("the lock reads")
             .expect("a lock")
             .lock_closure::<Test>(workspace.member(&named("gate")).expect("the gate"))
     };
@@ -339,6 +341,7 @@ fn a_build_lock_closure_follows_a_renamed_dependency_by_the_package_it_names() {
 
     let closure = workspace
         .locked()
+        .expect("the lock reads")
         .expect("a lock")
         .lock_closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
 
@@ -357,7 +360,13 @@ fn a_workspace_without_a_lock_offers_no_lock_closure() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new().package("", &package(&mut seeding, "gate"));
 
-    assert!(fixture.workspace().locked().is_none());
+    assert!(
+        fixture
+            .workspace()
+            .locked()
+            .expect("no lock is no refusal")
+            .is_none()
+    );
 }
 
 #[test]
@@ -615,33 +624,48 @@ fn a_listed_member_holding_no_manifest_is_unreadable() {
     ));
 }
 
+fn a_gate_locked_without_its_entry() -> Fixture {
+    let mut seeding = seeding::seeding!();
+    Fixture::new()
+        .package("", &package(&mut seeding, "gate"))
+        .holding(
+            "Cargo.lock",
+            &locked(&mut seeding, &[("other", "0.1.0", false, &[])]),
+        )
+}
+
 #[test]
-fn a_lock_that_does_not_parse_is_refused() {
+fn a_lock_that_does_not_parse_is_refused_by_the_lock_alone() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .package("", &package(&mut seeding, "gate"))
         .holding("Cargo.lock", "version = 4\n[[package]]\nname = 7\n");
+    let workspace = fixture.workspace();
 
     assert!(matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::LockUnparsable { lock, .. }) if lock == "Cargo.lock"
+        workspace.locked(),
+        Err(LockRefusal::Unparsable { lock, .. }) if lock == "Cargo.lock"
     ));
 }
 
 #[test]
 fn a_lock_holding_no_entry_for_a_member_is_refused_naming_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .package("", &package(&mut seeding, "gate"))
-        .holding(
-            "Cargo.lock",
-            &locked(&mut seeding, &[("other", "0.1.0", false, &[])]),
-        );
+    let fixture = a_gate_locked_without_its_entry();
+    let workspace = fixture.workspace();
 
     assert!(matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::LockEntryNotUnique { member, entries: 0, .. }) if member == named("gate")
+        workspace.locked(),
+        Err(LockRefusal::EntryNotUnique { member, entries: 0, .. }) if member == named("gate")
     ));
+}
+
+#[test]
+fn a_workspace_whose_lock_lacks_a_members_entry_still_lists_the_member() {
+    let fixture = a_gate_locked_without_its_entry();
+
+    let workspace = fixture.loaded().expect("the lock is not read at load");
+
+    assert!(workspace.member(&named("gate")).is_some());
 }
 
 #[test]

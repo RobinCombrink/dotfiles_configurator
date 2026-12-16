@@ -8,7 +8,7 @@ use crate::MemberDirectory;
 use crate::directory::MANIFEST;
 use crate::exclusion::{Exclusion, strings_in};
 use crate::files::{Files, Kind};
-use crate::lock::{LOCK, Lock};
+use crate::lock::LOCK;
 use crate::member::{Binding, Dependency, DependencyKind, Edition, Member, Resolver};
 use crate::refusal::{Fault, LoadRefusal};
 use crate::targets::{Package, targets_of};
@@ -30,7 +30,7 @@ const UNDERSCORED_LIBRARY_KEYS: [Spelling; 2] =
 pub(crate) struct Loaded {
     pub members: Vec<Member>,
     pub outside: BTreeMap<MemberDirectory, Vec<Dependency>>,
-    pub lock: Option<Lock>,
+    pub lock: Option<Vec<u8>>,
 }
 
 struct Read {
@@ -63,15 +63,12 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
         None => None,
     };
     let resolver = resolver_of(&root.table, root_package_named.as_ref())?;
-    let lock = match files
+    let lock = files
         .read(LOCK)
         .map_err(|fault| LoadRefusal::ManifestUnreadable {
             manifest: LOCK.to_owned(),
             fault,
-        })? {
-        Some(text) => Some(Lock::parsed(&text)?),
-        None => None,
-    };
+        })?;
 
     let mut pending: Vec<(MemberDirectory, Origin)> = Vec::new();
     let exclusion = match workspace {
@@ -153,19 +150,6 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             }
         }
         outside.insert(directory, dependencies);
-    }
-
-    if let Some(lock) = &lock {
-        for member in members.values() {
-            let entries = lock.entries_for(&member.name);
-            if entries != 1 {
-                return Err(LoadRefusal::LockEntryNotUnique {
-                    lock: LOCK.to_owned(),
-                    member: member.name.clone(),
-                    entries,
-                });
-            }
-        }
     }
 
     Ok(Loaded {

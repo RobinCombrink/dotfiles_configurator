@@ -6,9 +6,9 @@ use cargo_names::PackageName;
 use crate::MemberDirectory;
 use crate::closure::{Kind, Reached, builds_with};
 use crate::loading::{Loaded, load};
-use crate::lock::{Lock, Locked};
+use crate::lock::{LOCK, Lock, Locked};
 use crate::member::{Dependency, Member};
-use crate::refusal::LoadRefusal;
+use crate::refusal::{LoadRefusal, LockRefusal};
 use crate::source::{Readable, Source};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -16,7 +16,7 @@ pub struct Workspace<S: Source> {
     source: S,
     members: BTreeMap<PackageName, Member>,
     outside: BTreeMap<MemberDirectory, Vec<Dependency>>,
-    lock: Option<Lock>,
+    lock: Option<Vec<u8>>,
 }
 
 impl<S: Source> Workspace<S> {
@@ -99,11 +99,25 @@ impl<S: Source> Workspace<S> {
             .collect()
     }
 
-    pub fn locked(&self) -> Option<Locked<'_, S>> {
-        self.lock.as_ref().map(|lock| Locked {
+    pub fn locked(&self) -> Result<Option<Locked<'_, S>>, LockRefusal> {
+        let Some(text) = &self.lock else {
+            return Ok(None);
+        };
+        let lock = Lock::parsed(text)?;
+        for member in self.members.values() {
+            let entries = lock.entries_for(&member.name);
+            if entries != 1 {
+                return Err(LockRefusal::EntryNotUnique {
+                    lock: LOCK.to_owned(),
+                    member: member.name.clone(),
+                    entries,
+                });
+            }
+        }
+        Ok(Some(Locked {
             workspace: self,
             lock,
-        })
+        }))
     }
 }
 
