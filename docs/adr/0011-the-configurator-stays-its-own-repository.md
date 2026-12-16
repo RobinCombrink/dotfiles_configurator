@@ -46,7 +46,8 @@ because what is at stake is reachability rather than maintenance.
   that argument prices, paid deliberately. This repository consumes the same shared lefthook jobs
   that workspace does, so what runs twice is the same set of checks rather than a divergent one.
 - Staleness is answered differently on each side of the boundary. A `tools/` crate is fingerprinted
-  by its subtree hash because nothing bumps versions there (ADR 0007); here the committed
+  by its content (ADR 0007), because nothing bumps versions there
+  ([ADR 0049](0049-every-binary-of-a-workspace-taking-build-stamp-reports-its-build.md)); here the committed
   manifest holds a placeholder and the build stamps the released version into the asset (ADR 0003),
   so the comparison is between the installed binary's version and the latest release's.
 - The boundary settles where the tool lives, not how it arrives. ADR 0008 declares the tool as a
