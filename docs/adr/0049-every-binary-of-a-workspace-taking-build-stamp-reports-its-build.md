@@ -20,12 +20,11 @@ a git revision rather than from a release, so `CARGO_PKG_VERSION` reads the same
 ever made and distinguishes nothing. A number nobody bumps is worse than no number: it reads as an
 answer.
 
-The stamp is therefore taken from the repository at build time, by the build script asking git.
-Measured 2026-08-09: `git rev-parse HEAD`, run from the crate subdirectory a build script runs in
-inside a cargo git checkout, returns that checkout's commit, and `.git` there is a directory rather
-than a gitlink. The commit is reachable under `cargo install --git`, which is how members are
-installed, and not only from a working tree. Which commit the stamp names is
-[ADR 0050](0050-a-stamp-is-the-newest-commit-its-build-closure-touched.md).
+The stamp is therefore taken from the repository at build time, by the build script asking git. A
+member builds in the build's worktree, a worktree of its workspace's local clone checked out at the
+revision being built ([ADR 0057](0057-members-install-from-the-builds-local-clone.md)), so git
+answers there for that revision, and not only from a person's working tree. Which commit the stamp
+names is [ADR 0050](0050-a-stamp-is-the-newest-commit-its-build-closure-touched.md).
 
 ## Considered options
 

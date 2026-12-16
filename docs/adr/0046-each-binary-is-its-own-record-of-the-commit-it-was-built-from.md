@@ -10,8 +10,10 @@ where it came from is the binary itself: the `<name> <commit>` its `--version` p
 clone. Nothing else on the machine, cargo's install record included, is read to learn which
 binaries the configurator built.
 
-A member is built with `cargo install --locked --no-track --root <staging> --git <url> --rev
-<commit> <crate>`, into a staging directory of its own inside the build cache, and each binary
+A member is built from the build's local clone, as
+[ADR 0057](0057-members-install-from-the-builds-local-clone.md) installs it, with
+`cargo install --locked --no-track --root <staging> --path <the build's worktree>/<member directory>`,
+into a staging directory of its own inside the build cache, and each binary
 it leaves there is moved onto its name in cargo's bin directory as ADR 0022 places any binary:
 the replacement lands beside the name, and a binary being executed is moved aside first. Cargo
 never writes cargo's bin directory for a member, so it records nothing there and refuses nothing
