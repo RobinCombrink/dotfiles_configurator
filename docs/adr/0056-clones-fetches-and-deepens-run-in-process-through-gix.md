@@ -24,7 +24,10 @@ exit code: the clone is judged against its last known tip and named as unfetched
 in the change set and the closing summary. A plan fetches nothing, since a fetch writes refs and a
 plan cannot change the machine ([ADR 0006](0006-plan-cannot-change-the-machine.md)).
 
-gix opens repositories in one module of this program, held there by clippy's `disallowed-methods`.
+git-reading opens a repository to read it, whether a clone is shallow and every workspace read
+included, and has no method that writes. So this program opens repositories in one module of its
+own for the clone, the fetch and the deepen alone, the workspace's second place that opens a
+repository, and clippy's `disallowed-methods` bans gix's opening everywhere else.
 
 ## Considered options
 
