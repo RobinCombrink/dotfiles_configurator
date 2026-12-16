@@ -273,7 +273,7 @@ _Avoid_: context, environment, mode, tier, scope, everywhere
 
 **Machine class**:
 Whose work this machine does — `personal` or `work` — a **label**. It says nothing about where a
-configuration's repositories clone: that follows the estate its account belongs to.
+repository clones: that follows the estate keying the repository's owner.
 _Avoid_: context, machine type, environment, profile
 
 **Host**:
@@ -290,8 +290,9 @@ files come from, a configuration's dotfiles being held by the repository it was 
 _Avoid_: config location, provider, backend
 
 **GitHub account**:
-Not a repository's owner — an owner is an address, and a public repository is read by any
-account at all. Defined by `GitHubAccount`.
+The account an estate reaches GitHub as, declared once, in the estate's `estate.json`, and by no
+configuration. Not a repository's owner — an owner is an address, and a public repository is read
+by any account or by none. Defined by `Account`.
 _Avoid_: identity, username, credential, login
 
 **Symlink**:
@@ -313,19 +314,16 @@ which is why a symlink waits for one only in the first case.
 _Avoid_: source directory, base path, repo root
 
 **Repositories directory**:
-The directory a configuration's clones land in — a per-platform constant joined with a leaf that
-follows the estate the configuration's account belongs to, never its **selector**: a
-configuration selecting every machine and written in a personally-owned repository clones under
-`Personal` wherever it is applied.
+The directory a repository's clone lands in: the **estate root** of the estate keying its owner,
+else of the estate its configuration declares. Neither a **selector** nor a **machine class**
+chooses it.
 _Avoid_: clone directory, workspace, projects directory
 
 **Machine manifest**:
-The document this program writes for programs it does not own, naming the repositories directory
-belonging to the class of machine a run names, the machine's owners grouped by estate beside the
-account each estate acts as, its slots per bank where a configuration declares them, and the
-recorded run. A fact about the machine, which is what tells it apart from the repositories directory whose formula it
-shares: a work machine has two of those, and only one of them is the machine's. No configuration
-can declare it.
+The document this program writes for programs it does not own, naming the machine's **labels**,
+the **repositories root**, the names of the estates the machine carries, its slots per bank and
+the recorded run. A fact about the machine, which no configuration can declare. An estate's
+owners and account are not in it: they are its `estate.json`'s.
 _Avoid_: machine config, machine state, dotconfig
 
 **Slots per bank**:
@@ -341,17 +339,57 @@ records none refuses such a plan rather than assuming a class.
 _Avoid_: last run, saved arguments, defaults
 
 **Estate**:
-A named body of work a configuration governs, declared by its name and the folder of the dotfiles
-repository holding its `estate.json`, which this program reads only for the keys of its `owners`
-object: those keys are the owners whose repositories belong to the estate. The account the
-configuration acts as and the owners of its workspaces are among them, or the configuration is
-refused. Each estate is declared by one configuration, and each owner belongs to one estate. The
-owner of a repository a configuration only clones belongs to none unless the file keys it. An
-estate acts as the account its configuration acts as, and its folder is linked at
-`.dotconfig/estates/<name>`.
+A named body of work: its owners and the **GitHub account** that reaches them, both declared only
+in its `estate.json`, the same on every machine carrying it. A configuration declares the estates
+it applies, each by its name and the folder of the dotfiles repository holding that file, which is
+linked at `.dotconfig/estates/<name>`. The owners of a configuration's workspaces are among its
+estate's owners, or the configuration is refused. Each estate is declared by one configuration, and
+each owner belongs to one estate. The owner of a repository a configuration only clones belongs to
+none unless the file keys it.
 _Avoid_: context, organisation, owner, tenant
 
 **Tool directory**:
 The directory this program owns on a machine, holding the binaries it installs and the log of
 every run. Distinct from the dotfiles repository, which this program reads and does not own.
 _Avoid_: home, install directory, data directory
+
+### Credentials
+
+**Credential**:
+What reaches GitHub as an account: the account an estate answers with for a **subject**, an
+**access** and a directory, and the token gh's keyring holds for that account. A read may go
+without one, anonymously; a write never does.
+_Avoid_: token (bare), login, auth, secret
+
+**Subject**:
+What an access to GitHub is about: an owner, or nothing naming one, which is unowned. A gist is
+unowned, and so is a call naming no repository made where no origin names an owner.
+_Avoid_: target, resource, repository
+
+**Access**:
+Whether an access to GitHub reads or writes. A read is answered with an account or anonymously, a
+write with an account or a refusal naming its subject, never the other way round.
+_Avoid_: permission, scope, mode
+
+**Reach**:
+Why a credential's account was chosen: the owner's estate, where an estate keys the subject's
+owner, or the directory's estate, where the directory asked from is at or beneath that estate's
+root and no estate keys the owner.
+_Avoid_: route, routing, mapping
+
+**Repositories root**:
+The per-platform directory every estate root sits in, `C:/Repositories` on Windows and
+`<home>/Repositories` on Linux, recorded in the machine manifest. A fact about the machine.
+_Avoid_: repositories directory, base directory
+
+**Estate root**:
+The directory an estate's repositories clone into: the repositories root joined with the estate's
+name, derived when asked and never stored. A directory at or beneath it reaches an owner in no
+estate as that estate's account.
+_Avoid_: tree, leaf, work root
+
+**Sign-in**:
+An estate's account held in gh's keyring, a resource assessed as held, expired or absent and
+converged by a person signing in through gh in a browser. Every resource reaching GitHub requires
+its estate's sign-in.
+_Avoid_: login, authentication, session
