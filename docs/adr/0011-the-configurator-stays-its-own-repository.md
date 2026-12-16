@@ -4,12 +4,12 @@ status: accepted
 
 # The configurator stays its own repository
 
-This crate is not a member of the `dotfiles` Cargo workspace and is not going to become one. It
-builds, versions and releases here, and reaches a machine as a release asset.
+This crate is not a member of the Cargo workspace whose tools it installs, and is not going to
+become one. It builds, versions and releases here, and reaches a machine as a release asset.
 
-A cycle forecloses membership. This tool installs the Rust toolchain — the dotfiles configuration
-declares rustup as an application, presence-checked by `rustup` on the search path — and a member
-of that workspace is installed by Cargo from the workspace's clone
+A cycle forecloses membership. This tool installs the Rust toolchain — the configuration
+installing that workspace declares rustup as an application, presence-checked by `rustup` on the
+search path — and a member of that workspace is installed by Cargo from the workspace's clone
 ([ADR 0057](0057-members-install-from-the-builds-local-clone.md); ADR 0007 resolves which crates
 those are). Membership is therefore not a neutral packaging detail: it is the one route this crate
 cannot take, because a machine has Cargo only once this tool has run. ADR 0008 carries the same
@@ -25,7 +25,7 @@ decide this, because what is at stake is reachability rather than maintenance.
 
 ## Considered options
 
-- **Fold the crate into the `dotfiles` workspace alongside `tools/`.** The uniformity
+- **Fold the crate into that workspace alongside its tools.** The uniformity
   `workspace-marginal-cost` asks for, and the arrangement every other tool in that repository
   already has. Rejected for the cycle: those tools are reached through Cargo, and a machine has
   Cargo because this tool put it there.
@@ -45,14 +45,14 @@ decide this, because what is at stake is reachability rather than maintenance.
 
 - A second lockfile, and a second `cargo clippy`/`cargo test` invocation — precisely the cost
   `workspace-marginal-cost` prices, paid deliberately. This repository consumes the same shared
-  lefthook jobs the dotfiles workspace does, so what runs twice is the same set of checks rather
+  lefthook jobs that workspace does, so what runs twice is the same set of checks rather
   than a divergent one.
 - Staleness is answered differently on each side of the boundary. A `tools/` crate is fingerprinted
   by its subtree hash because nothing bumps versions there (ADR 0007); here the committed
   manifest holds a placeholder and the build stamps the released version into the asset (ADR 0003),
   so the comparison is between the installed binary's version and the latest release's.
 - The boundary settles where the tool lives, not how it arrives. ADR 0008 declares the tool as a
-  resource sourced from its own release, and as of 2026-08-05 the dotfiles configuration carries no
-  such declaration, so nothing on a machine installs or updates this binary.
+  resource sourced from its own release, and as of 2026-08-05 the configuration installing that
+  workspace carries no such declaration, so nothing on a machine installs or updates this binary.
 - The decision stays cheap to reverse, because nothing is built on it. Should the Rust install ever
   leave this tool, the cycle leaves with it and folding the crate in becomes a packaging change.
