@@ -11,12 +11,8 @@ directory and every directory its normal and build path dependencies reach trans
 The build script asks cargo to re-run only when one of those paths changes, never on `HEAD` or a
 branch ref.
 
-This re-records the dotfiles repository's [ADR
-0111](https://github.com/RobinCombrink/dotfiles/blob/3014e0b0004e40baf25209c0d67133299f3d6b1c/docs/adr/0111-a-stamp-is-the-newest-commit-its-build-closure-touched.md),
-which moved here with `build-stamp`.
-
 The repository's commit moved every stamp on every commit, and a build script watching `HEAD`
-re-ran for all of them: in the dotfiles workspace an empty commit rebuilt all 26 crates with a
+re-ran for all of them: in one stamped workspace an empty commit rebuilt all 26 crates with a
 `build.rs`, 37.9 s wall, in a Linux container on 2026-10-11. A stamp that moves only with the
 closure rebuilds nothing on a commit outside it, and still answers whether two builds are the same
 build, since two builds of one closure commit compile the same sources against the same lock.

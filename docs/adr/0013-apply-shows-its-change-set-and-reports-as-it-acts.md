@@ -23,10 +23,9 @@ is parsed, and enacting a change was capturing it too — so a crate that takes 
 reported nothing while cargo was reporting continuously. What the child already emits is written to
 the log as it arrives.
 
-A resource that has gone silent is reported and never cut short. Bounding the run by time was
-rejected in `dotfiles` ADR 0008, which accepted that a fresh machine blocks for as long as
-provisioning takes, and no threshold has a principled value against a single crate measured at
-6m23s.
+A resource that has gone silent is reported and never cut short. A run is not bounded by time: a
+fresh machine blocks for as long as provisioning takes, and no threshold has a principled value
+against a single crate measured at 6m23s.
 
 ## Considered options
 

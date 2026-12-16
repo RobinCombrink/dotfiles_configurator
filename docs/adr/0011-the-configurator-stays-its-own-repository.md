@@ -8,17 +8,20 @@ This crate is not a member of the `dotfiles` Cargo workspace and is not going to
 builds, versions and releases here, and reaches a machine as a release asset.
 
 A cycle forecloses membership. This tool installs the Rust toolchain — the dotfiles configuration
-declares rustup as an application, presence-checked by `rustup` on the search path — and a crate
-in the dotfiles workspace is installed from that workspace with `cargo install --git` (dotfiles
-ADR 0007; ADR 0007 here resolves which crates those are). Membership is therefore not a neutral
-packaging detail: it is the one route this crate cannot take, because a machine has Cargo only
-once this tool has run. ADR 0008 carries the same cycle to how the binary arrives instead.
+declares rustup as an application, presence-checked by `rustup` on the search path — and a member
+of that workspace is installed by Cargo from the workspace's clone
+([ADR 0057](0057-members-install-from-the-builds-local-clone.md); ADR 0007 resolves which crates
+those are). Membership is therefore not a neutral packaging detail: it is the one route this crate
+cannot take, because a machine has Cargo only once this tool has run. ADR 0008 carries the same
+cycle to how the binary arrives instead.
 
 `workspace-marginal-cost` pulls the other way. It holds that another small crate in an existing
 workspace is near-free — one lockfile, one `cargo clippy`, one `cargo test` — and that N separate
-projects is the real cost driver; dotfiles ADR 0007 applied it to reject a repository per tool. It
-prices maintenance correctly and still does not decide this, because what is at stake is
-reachability rather than maintenance.
+projects is the real cost driver. Applied to that workspace's tools it rejects a repository per
+tool, since what an install costs follows a member's dependency tree rather than the repository
+holding it: one member pulling an HTTP client stack built cold in 6m23s, against 11s for one
+depending only on serde, serde_json and sha2. It prices maintenance correctly and still does not
+decide this, because what is at stake is reachability rather than maintenance.
 
 ## Considered options
 
@@ -45,7 +48,7 @@ reachability rather than maintenance.
   lefthook jobs the dotfiles workspace does, so what runs twice is the same set of checks rather
   than a divergent one.
 - Staleness is answered differently on each side of the boundary. A `tools/` crate is fingerprinted
-  by its subtree hash because nothing bumps versions there (dotfiles ADR 0007); here the committed
+  by its subtree hash because nothing bumps versions there (ADR 0007); here the committed
   manifest holds a placeholder and the build stamps the released version into the asset (ADR 0003),
   so the comparison is between the installed binary's version and the latest release's.
 - The boundary settles where the tool lives, not how it arrives. ADR 0008 declares the tool as a
