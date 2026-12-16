@@ -35,6 +35,30 @@ proptest! {
 
         prop_assert_eq!(directory.joined(&format!("{entered}/..")), Some(directory));
     }
+
+    #[test]
+    fn a_directory_contains_itself_and_every_path_beneath_it(
+        parts in proptest::collection::vec("[a-z]{1,8}", 0..4),
+        beneath in proptest::collection::vec("[a-z][a-z.]{0,8}", 0..4),
+    ) {
+        let directory = MemberDirectory::root().joined(&parts.join("/")).expect("inside the root");
+        let path = directory.joined(&beneath.join("/")).expect("beneath the directory");
+
+        prop_assert!(directory.contains(path.as_str()));
+    }
+
+    #[test]
+    fn a_directory_does_not_contain_a_sibling_its_own_name_begins(
+        parts in proptest::collection::vec("[a-z]{1,8}", 1..4),
+        appended in "[a-z]{1,4}",
+        beneath in proptest::collection::vec("[a-z]{1,8}", 0..3),
+    ) {
+        let directory = MemberDirectory::root().joined(&parts.join("/")).expect("inside the root");
+        let sibling = format!("{}{appended}", directory.as_str());
+        let path = std::iter::once(sibling).chain(beneath).collect::<Vec<_>>().join("/");
+
+        prop_assert!(!directory.contains(&path));
+    }
 }
 
 #[test]
@@ -53,14 +77,4 @@ fn a_path_written_with_backslashes_names_the_same_directory_as_one_with_slashes(
         MemberDirectory::root().joined("tools\\gate"),
         MemberDirectory::root().joined("tools/gate")
     );
-}
-
-#[test]
-fn a_directory_contains_a_path_beneath_it_and_not_one_merely_sharing_its_prefix() {
-    let tools = MemberDirectory::root()
-        .joined("tools/gate")
-        .expect("inside the root");
-
-    assert!(tools.contains("tools/gate/src/main.rs"));
-    assert!(!tools.contains("tools/gateway/src/main.rs"));
 }
