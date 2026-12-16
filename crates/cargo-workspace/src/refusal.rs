@@ -15,14 +15,6 @@ pub enum LoadRefusal {
         #[source]
         fault: Fault,
     },
-    #[error("{lock} does not parse: {reason}")]
-    LockUnparsable { lock: String, reason: String },
-    #[error("{lock} holds {entries} entries for the member {member}, where it holds exactly one")]
-    LockEntryNotUnique {
-        lock: String,
-        member: PackageName,
-        entries: usize,
-    },
     #[error("{manifest} names the edition {edition:?}, which is not one cargo has")]
     EditionUnrecognised { manifest: String, edition: String },
     #[error("{manifest}, the member {member}, inherits {key}, which its workspace does not hold")]
@@ -41,6 +33,18 @@ pub enum LoadRefusal {
     PathClimbsOut { manifest: String, path: String },
     #[error("no Cargo.toml is at or above {}", directory.display())]
     NoWorkspaceRoot { directory: PathBuf },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LockRefusal {
+    #[error("{lock} does not parse: {reason}")]
+    Unparsable { lock: String, reason: String },
+    #[error("{lock} holds {entries} entries for the member {member}, where it holds exactly one")]
+    EntryNotUnique {
+        lock: String,
+        member: PackageName,
+        entries: usize,
+    },
 }
 
 #[derive(Debug)]

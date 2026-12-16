@@ -5,7 +5,7 @@ use semver::Version;
 
 use crate::closure::Kind;
 use crate::member::Member;
-use crate::refusal::LoadRefusal;
+use crate::refusal::LockRefusal;
 use crate::source::Source;
 use crate::workspace::Workspace;
 
@@ -50,8 +50,8 @@ struct Entry {
 }
 
 impl Lock {
-    pub(crate) fn parsed(text: &[u8]) -> Result<Self, LoadRefusal> {
-        let unparsable = |reason: String| LoadRefusal::LockUnparsable {
+    pub(crate) fn parsed(text: &[u8]) -> Result<Self, LockRefusal> {
+        let unparsable = |reason: String| LockRefusal::Unparsable {
             lock: LOCK.to_owned(),
             reason,
         };
@@ -76,7 +76,7 @@ impl Lock {
                             dependency.source.as_ref().map(ToString::to_string),
                         ))
                     })
-                    .collect::<Result<Vec<_>, LoadRefusal>>()?;
+                    .collect::<Result<Vec<_>, LockRefusal>>()?;
                 Ok(Entry {
                     name: named(&package.name)?,
                     version: package.version.clone(),
@@ -85,7 +85,7 @@ impl Lock {
                     named: dependencies,
                 })
             })
-            .collect::<Result<Vec<_>, LoadRefusal>>()?;
+            .collect::<Result<Vec<_>, LockRefusal>>()?;
         Ok(Self { packages })
     }
 
@@ -124,12 +124,12 @@ impl Lock {
 
 pub struct Locked<'workspace, S: Source> {
     pub(crate) workspace: &'workspace Workspace<S>,
-    pub(crate) lock: &'workspace Lock,
+    pub(crate) lock: Lock,
 }
 
 impl<S: Source> Locked<'_, S> {
     pub fn lock_closure<K: Kind>(&self, member: &Member) -> LockClosure {
-        let lock = self.lock;
+        let lock = &self.lock;
         let mut reached: BTreeMap<usize, LockedPackage> = BTreeMap::new();
         let mut pending: Vec<usize> = lock.entry_of_member(member.name()).into_iter().collect();
         while let Some(index) = pending.pop() {
