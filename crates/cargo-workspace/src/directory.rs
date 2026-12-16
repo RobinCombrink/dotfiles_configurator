@@ -49,11 +49,23 @@ impl MemberDirectory {
     }
 
     pub fn contains(&self, path: &str) -> bool {
-        self.is_root()
-            || path == self.0
-            || path
+        self.beneath_self(path).is_some()
+    }
+
+    pub(crate) fn relative_to(&self, ancestor: &Self) -> Option<Self> {
+        ancestor
+            .beneath_self(&self.0)
+            .map(|beneath| Self(beneath.to_owned()))
+    }
+
+    fn beneath_self<'path>(&self, path: &'path str) -> Option<&'path str> {
+        match self.is_root() {
+            true => Some(path),
+            false if path == self.0 => Some(""),
+            false => path
                 .strip_prefix(&self.0)
-                .is_some_and(|rest| rest.starts_with('/'))
+                .and_then(|rest| rest.strip_prefix('/')),
+        }
     }
 
     pub fn joined(&self, declared: &str) -> Option<Self> {
