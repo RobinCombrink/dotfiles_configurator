@@ -446,10 +446,11 @@ fn temporary_checkout(name: &str) -> PathBuf {
 }
 
 fn write_configuration(checkout: &Path, file_name: &str, applies_to: &str, resources: &str) {
+    let applies_to = selector_written(applies_to);
     let contents = format!(
         r#"{{
                 "version": "{BUILD_GENERATION}",
-                "applies_to": "{applies_to}",
+                "applies_to": {applies_to},
                 "github_account": "Alice",
                 "resources": [{resources}]
             }}"#
@@ -563,7 +564,8 @@ async fn a_relative_repositories_root_is_refused_at_load_naming_the_directory() 
     };
     assert_eq!(
         refusal.0,
-        Path::new("Repositories").join(Context::from(MachineClass::Personal).repositories_leaf())
+        Path::new("Repositories")
+            .join(Selector::of_class(MachineClass::Personal).repositories_leaf())
     );
 }
 
@@ -921,4 +923,11 @@ async fn a_github_source_whose_estate_folder_holds_no_estate_file_names_the_file
         panic!("expected the estate file to be unreadable, got: {failure:?}");
     };
     assert_eq!(path, "Alice/dotfiles/estates/personal/estate.json");
+}
+
+fn selector_written(applies_to: &str) -> String {
+    match applies_to {
+        "everywhere" => "{}".to_owned(),
+        class => format!(r#"{{ "class": "{class}" }}"#),
+    }
 }

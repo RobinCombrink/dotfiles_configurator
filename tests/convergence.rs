@@ -17,15 +17,15 @@ use {
         configuration::{
             Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
-            ConfigurationName, Context, CrateName, CrateVersion, DartPackage, DartReference,
-            DartSource, DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable,
-            EstateName, Estates, GitHubAccount, Installer, LinkSource, MachineClass,
-            MachineManifest, McpScope, McpServerName, Migration, Notice,
-            OLDEST_READABLE_GENERATION, Package, PackageCurrency, PathInRepository, PresenceCheck,
-            PythonInterpreter, RecordedRun, RecordedSource, Registration, RepositoryClone,
-            Requirement, Resource, SearchPathDirectory, SearchPathEntry, Shell, Symlink, Tool,
-            UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue,
-            WingetVersion, WithinTheRepository, recorded_run_in,
+            ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
+            DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
+            Estates, GitHubAccount, Installer, LinkSource, MachineClass, MachineManifest, McpScope,
+            McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
+            PathInRepository, PresenceCheck, PythonInterpreter, RecordedRun, RecordedSource,
+            Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
+            SearchPathEntry, Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage,
+            UvToolVersion, Variable, VariableName, VariableValue, WingetVersion,
+            WithinTheRepository, recorded_run_in,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
@@ -1588,7 +1588,7 @@ fn configuration_without_a_context(world: &mut MachineWorld) {
 #[given(expr = "Alice has a configuration naming no account to act as")]
 fn configuration_without_an_account(world: &mut MachineWorld) {
     world.documents.push(format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": "everywhere", "resources": [] }}"#
+        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {{}}, "resources": [] }}"#
     ));
 }
 
@@ -1690,10 +1690,11 @@ fn personal_configuration_linking_into_an_undeclared_repository(
 }
 
 fn document(version: &str, applies_to: &str, resources: &str) -> String {
+    let applies_to = selector_written(applies_to);
     format!(
         r#"{{
             "version": "{version}",
-            "applies_to": "{applies_to}",
+            "applies_to": {applies_to},
             "github_account": "Alice",
             "resources": {resources}
         }}"#
@@ -1716,10 +1717,11 @@ fn document_acting_as_declaring_an_estate(
     workspaces: &str,
     resources: &str,
 ) -> String {
+    let applies_to = selector_written(applies_to);
     format!(
         r#"{{
             "version": "{BUILD_GENERATION}",
-            "applies_to": "{applies_to}",
+            "applies_to": {applies_to},
             "github_account": "{account}",
             "estate": {estate},
             "workspaces": {workspaces},
@@ -1926,10 +1928,11 @@ fn manifest_names_no_estate(world: &mut MachineWorld) {
 }
 
 fn document_giving_each_bank(applies_to: &str, slots: u64) -> String {
+    let applies_to = selector_written(applies_to);
     format!(
         r#"{{
             "version": "{BUILD_GENERATION}",
-            "applies_to": "{applies_to}",
+            "applies_to": {applies_to},
             "github_account": "Alice",
             "slots_per_bank": {slots},
             "resources": []
@@ -3808,7 +3811,7 @@ fn alice_answered_in_advance(world: &mut MachineWorld) {
 fn a_configuration_a_generation_behind() -> Migration {
     let configuration = Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Everywhere,
+        applies_to: Selector::default(),
         github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
@@ -3911,4 +3914,11 @@ fn main() {
         .expect("the scenario runner thread starts");
 
     runner.join().expect("the scenario runner does not panic");
+}
+
+fn selector_written(applies_to: &str) -> String {
+    match applies_to {
+        "everywhere" => "{}".to_owned(),
+        class => format!(r#"{{ "class": "{class}" }}"#),
+    }
 }

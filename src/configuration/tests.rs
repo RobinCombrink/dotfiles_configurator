@@ -2,7 +2,7 @@ use super::*;
 
 fn configuration_json(version: &str, body: &str) -> String {
     format!(
-        r#"{{ "version": "{version}", "applies_to": "everywhere",
+        r#"{{ "version": "{version}", "applies_to": {{}},
                "github_account": "Alice", {body} }}"#
     )
 }
@@ -37,7 +37,7 @@ fn a_configuration_stating_a_generation_beyond_this_build_is_a_fault_in_the_buil
 #[test]
 fn a_version_written_as_a_bare_number_is_refused_as_unquoted_rather_than_absent() {
     let unquoted = format!(
-        r#"{{ "version": {BUILD_GENERATION}, "applies_to": "everywhere",
+        r#"{{ "version": {BUILD_GENERATION}, "applies_to": {{}},
                "github_account": "Alice", "resources": [] }}"#
     );
 
@@ -56,8 +56,7 @@ fn a_version_written_as_a_bare_number_is_refused_as_unquoted_rather_than_absent(
 
 #[test]
 fn a_configuration_declaring_no_version_at_all_is_rejected() {
-    let versionless =
-        r#"{ "applies_to": "everywhere", "github_account": "Alice", "resources": [] }"#;
+    let versionless = r#"{ "applies_to": {}, "github_account": "Alice", "resources": [] }"#;
 
     let error = parse_configuration(
         versionless,
@@ -71,7 +70,7 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
 #[test]
 fn a_configuration_naming_no_account_to_act_as_is_refused_by_field() {
     let accountless = format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": "everywhere",
+        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {{}},
                "resources": [] }}"#
     );
 
@@ -270,7 +269,7 @@ fn the_only_setting_a_configuration_still_declares_is_the_account_it_acts_as() {
     let configuration = parse(r#""resources": []"#).unwrap();
 
     assert_eq!(configuration.github_account, GitHubAccount::from("Alice"));
-    assert_eq!(configuration.applies_to, Context::Everywhere);
+    assert_eq!(configuration.applies_to, Selector::default());
 }
 
 #[test]

@@ -1,6 +1,8 @@
 {
-    "version": "12",
-    "applies_to": "personal",
+    "version": "14",
+    "applies_to": {
+        "class": "personal"
+    },
     "github_account": "Alice",
     "estate": {
         "name": "personal",

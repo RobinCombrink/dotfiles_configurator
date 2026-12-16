@@ -1,11 +1,12 @@
 use {
     crate::{
         configuration::{
-            Configuration, ConfigurationName, Context, EstateConflict, EstateDeclaration,
-            EstateFile, GitCommit, GitHubAccount, GitHubRepository, MachineClass, MachineManifest,
-            Migration, Notice, ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
-            RepositoriesDirectory, RepositoryName, RepositoryOwner, SlotsPerBankDeclaredTwice,
-            Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
+            Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
+            GitCommit, GitHubAccount, GitHubRepository, Host, Labels, MachineClass,
+            MachineManifest, Migration, Notice, ReadEstate, Reading, RecordedRun, RecordedSource,
+            RenderedManifest, RepositoriesDirectory, RepositoryName, RepositoryOwner, Selector,
+            SlotsPerBankDeclaredTwice, Unreadable, parse_configuration, resolve_estates,
+            resolve_slots_per_bank,
         },
         desired_state::{DesiredState, Irreconcilable, ResolvedConfiguration, SourceLocation},
         github::{self, GitHubAccess},
@@ -223,7 +224,13 @@ pub async fn load_desired_state(
 
     let parsed_applicable: Vec<(ParsedConfiguration, ReadFrom)> = read
         .into_iter()
-        .filter(|(parsed, _)| parsed.reading.configuration.applies_to.applies_on(machine))
+        .filter(|(parsed, _)| {
+            parsed
+                .reading
+                .configuration
+                .applies_to
+                .selects(labels_of_this_run(machine))
+        })
         .collect();
 
     if parsed_applicable.is_empty() {
@@ -275,7 +282,7 @@ pub async fn load_desired_state(
     }
 
     let repositories_directory_path = RepositoriesDirectory::try_from(
-        repositories_root.join(Context::from(machine).repositories_leaf()),
+        repositories_root.join(Selector::of_class(machine).repositories_leaf()),
     )
     .map_err(|refusal| {
         LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal))
@@ -447,8 +454,8 @@ pub enum LoadFailure {
     // ADR 0025
     TwoTrees {
         source: ConfigurationSource,
-        first: Context,
-        second: Context,
+        first: Selector,
+        second: Selector,
     },
     SourceOutsideACheckout(PathBuf),
     Estates(EstateConflict),
@@ -535,6 +542,13 @@ impl Display for LoadFailure {
 }
 
 impl std::error::Error for LoadFailure {}
+
+pub fn labels_of_this_run(class: MachineClass) -> Labels {
+    Labels {
+        class,
+        host: Host::Workstation,
+    }
+}
 
 // ADR 0025
 fn refuse_two_trees_for_one_source(

@@ -32,7 +32,7 @@ Requires the GitHub CLI (`gh`) to be installed and authenticated wherever a run 
 
 A configuration declaring a command or check in the `power_shell` shell requires PowerShell 7 (`pwsh`) on the path, not Windows PowerShell 5.1; one declaring the `bash` shell requires `bash`, and one declaring `wsl` requires `wsl`. Where the program is absent, that entry is planned as blocked rather than failed.
 
-Every apply records the class of machine it ran for — `personal` or `work` — in the machine manifest with the sources it read. A plan or an apply naming no machine runs what the last apply recorded, and refuses on a machine no apply has recorded; it never assumes a class. Each configuration declares which machines it is for — `everywhere`, `personal` or `work` — so where they are read from cannot change which of them apply.
+Every apply records the class of machine it ran for — `personal` or `work` — in the machine manifest with the sources it read. A plan or an apply naming no machine runs what the last apply recorded, and refuses on a machine no apply has recorded; it never assumes a class. Each configuration declares which machines it is for as a selector on their labels — `{}` for every machine, `{"class": "work"}` for work machines — so where they are read from cannot change which of them apply.
 
 ```bash
 # Report what would change on a personal machine, without touching it
@@ -54,7 +54,7 @@ cargo run -- apply --machine work --source github:owner/repo/config --source loc
 cargo run -- apply --machine personal --yes
 ```
 
-A source is a directory: every `*.dotconfig.json` directly in it is loaded — subdirectories are not descended into — and each one applies only if it declares `everywhere` or the class named. A run reads one configuration for every machine and exactly one for this class, and refuses a set missing either.
+A source is a directory: every `*.dotconfig.json` directly in it is loaded — subdirectories are not descended into — and each one applies only if its selector selects the machine. A run reads one configuration for every machine and exactly one for this class, and refuses a set missing either.
 
 `apply` prints the change set before it enacts anything and asks once whether to proceed. A change set that would enact nothing — no drift, no document to rewrite — prints its summary and asks nothing. The one other question is whether to replace the running build, which is asked only where a configuration states a generation this build cannot read. `--yes` answers both in advance and suppresses the questions, never the change set; a run with no terminal to ask at and no `--yes` is refused before it reads anything, so a prompt can never appear where nothing could answer it.
 

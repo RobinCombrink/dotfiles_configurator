@@ -6,8 +6,6 @@ use {
 };
 
 // ADR 0031
-#[path = "configuration/context.rs"]
-pub mod context;
 #[path = "configuration/estate.rs"]
 pub mod estate;
 #[path = "configuration/generation.rs"]
@@ -28,6 +26,8 @@ pub mod presence_check;
 pub mod requirement;
 #[path = "configuration/resource.rs"]
 pub mod resource;
+#[path = "configuration/selector.rs"]
+pub mod selector;
 #[path = "configuration/slots_per_bank.rs"]
 pub mod slots_per_bank;
 #[path = "configuration/unreadable.rs"]
@@ -36,7 +36,6 @@ pub mod unreadable;
 pub mod workspace;
 
 pub use {
-    context::Context,
     estate::{
         EstateConflict, EstateDeclaration, EstateFile, EstateFileRefused, EstateOwners,
         OutsideTheRepository, ReadEstate, WithinTheRepository, resolve_estates,
@@ -62,13 +61,14 @@ pub use {
         UnreportedVersion, UvToolPackage, Variable, VersionInvocation, VersionWord, WingetPackage,
         recorded_run_in,
     },
+    selector::Selector,
     slots_per_bank::{SlotsPerBankDeclaredTwice, resolve_slots_per_bank},
     unreadable::Unreadable,
     workspace::CargoWorkspace,
 };
 
 pub use machine_manifest_document::{
-    EstateName, MachineClass, NotRooted, RecordedSource, SlotsPerBank,
+    EstateName, Host, Labels, MachineClass, NotRooted, RecordedSource, SlotsPerBank,
     v1::{Estates, EstatesRefused, MachineManifest, RecordedRun, RepositoriesDirectory},
 };
 
@@ -86,11 +86,11 @@ pub struct Configuration {
     )]
     pub version: Generation,
     #[schemars(
-        description = "Which machines this configuration is for. One declaring \"everywhere\" \
-                       applies to every machine; any other applies only to a machine an \
-                       invocation names as being that."
+        description = "Which machines this configuration is for, by their class and host \
+                       labels: an omitted label matches any machine, so {} applies to every \
+                       machine."
     )]
-    pub applies_to: Context,
+    pub applies_to: Selector,
     #[schemars(
         description = "The GitHub account every resource this configuration declares acts as. \
                        Not a repository's owner — a public repository is read by any account at \
