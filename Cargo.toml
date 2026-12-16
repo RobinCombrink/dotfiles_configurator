@@ -27,28 +27,6 @@ members = [
     "shared/repository-file",
     "shared/seeding",
 ]
-default-members = [
-    ".",
-    "crates/cargo-names",
-    "crates/cargo-workspace",
-    "crates/github-owner",
-    "crates/machine-manifest-document",
-    "crates/workspace-lock",
-    "crates/workspace-members",
-    "shared/build-stamp",
-    "shared/child-answer",
-    "shared/claude-home",
-    "shared/clock",
-    "shared/git-names",
-    "shared/git-reading",
-    "shared/git-seeding",
-    "shared/libtest-filter",
-    "shared/non-empty",
-    "shared/persisted-file",
-    "shared/platform",
-    "shared/repository-file",
-    "shared/seeding",
-]
 
 [dependencies]
 github_authentication  = { git = "https://github.com/RobinCombrink/GitHubAuthentication" }
