@@ -38,9 +38,6 @@ commit, or a ref outside `refs/heads/`, so a worktree on such a ref is never tak
 path, refusing the whole answer over a record it cannot read; the doc comment on `Change` holds
 when a path carries its index blob in `unless_content_is`.
 
-Before this crate, a commit was four types with three abbreviation widths, and a branch name was
-four types, three of which accepted any string.
-
 ## Development
 
 The crate is a member of the workspace rooted at the repository root, so the checks are the
