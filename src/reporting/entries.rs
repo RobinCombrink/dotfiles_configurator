@@ -182,13 +182,13 @@ impl EntryStatus {
                 elapsed,
                 advance: None,
             } => format!("{}… {}", verb.present, Elapsed(elapsed)),
-            EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed(took)),
-            EntryStatus::WaitingForElevation => "waiting for elevation".to_owned(),
-            EntryStatus::WaitingForItsLane => "waiting for its lane".to_owned(),
-            EntryStatus::Failed => "failed".to_owned(),
-            EntryStatus::Held => "held".to_owned(),
-            EntryStatus::Blocked => "blocked".to_owned(),
-            EntryStatus::DidNotTake => "did not take".to_owned(),
+            not_running @ (EntryStatus::Converged { .. }
+            | EntryStatus::WaitingForElevation
+            | EntryStatus::WaitingForItsLane
+            | EntryStatus::Failed
+            | EntryStatus::Held
+            | EntryStatus::Blocked
+            | EntryStatus::DidNotTake) => not_running.as_a_line(verb),
         }
     }
 }
