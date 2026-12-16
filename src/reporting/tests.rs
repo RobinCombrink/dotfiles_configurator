@@ -165,7 +165,7 @@ async fn an_entry_resumed_once_its_lane_reaches_it_is_watched_for_silence_again(
 }
 
 fn shown_status(report: &RunReport, entry: &Entry) -> Option<entries::EntryStatus> {
-    report.shared.presenting().status_of(entry, Instant::now())
+    entries::tests::status_of(&report.shared.presenting(), entry, Instant::now())
 }
 
 #[tokio::test]

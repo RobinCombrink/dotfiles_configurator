@@ -273,6 +273,19 @@ fn a_duration_is_written_in_the_largest_units_it_reaches() {
     assert_eq!(Elapsed(Duration::from_secs(3_605)).to_string(), "1h0m5s");
 }
 
+pub(in crate::reporting) fn status_of<C: Clock>(
+    presentation: &Presentation<C>,
+    entry: &Entry,
+    now: Instant,
+) -> Option<EntryStatus> {
+    presentation
+        .board
+        .rows
+        .iter()
+        .rfind(|row| row.entry == *entry)
+        .map(|row| row.status(now))
+}
+
 const WIDE_ENOUGH: u16 = 200;
 
 struct Drawn {
@@ -489,7 +502,7 @@ fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevatio
     presentation.finished(&gitconfig, EntryOutcome::Converged, at(100));
 
     assert_eq!(
-        presentation.status_of(&gitconfig, at(100)),
+        status_of(&presentation, &gitconfig, at(100)),
         Some(EntryStatus::Converged {
             took: Duration::from_secs(90)
         })
