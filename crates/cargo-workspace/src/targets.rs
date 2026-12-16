@@ -20,7 +20,6 @@ pub(crate) struct Package<'read> {
 struct Family {
     table: &'static str,
     automatic: &'static str,
-    noun: &'static str,
     directory: &'static str,
     products: fn(&cargo_toml::Manifest) -> &[Product],
 }
@@ -44,7 +43,6 @@ fn benches(manifest: &cargo_toml::Manifest) -> &[Product] {
 const BINARIES: Family = Family {
     table: "bin",
     automatic: "autobins",
-    noun: "bin",
     directory: "src/bin",
     products: binaries,
 };
@@ -52,7 +50,6 @@ const BINARIES: Family = Family {
 const EXAMPLES: Family = Family {
     table: "example",
     automatic: "autoexamples",
-    noun: "example",
     directory: "examples",
     products: examples,
 };
@@ -60,7 +57,6 @@ const EXAMPLES: Family = Family {
 const TESTS: Family = Family {
     table: "test",
     automatic: "autotests",
-    noun: "test",
     directory: "tests",
     products: tests,
 };
@@ -68,7 +64,6 @@ const TESTS: Family = Family {
 const BENCHES: Family = Family {
     table: "bench",
     automatic: "autobenches",
-    noun: "bench",
     directory: "benches",
     products: benches,
 };
@@ -293,7 +288,7 @@ impl<F: Files> Reading<'_, F> {
             Some(products) => {
                 for product in products {
                     let name = product.name.clone().ok_or_else(|| {
-                        self.unparsable(format!("a {} target names no name", family.noun))
+                        self.unparsable(format!("a {} target names no name", family.table))
                     })?;
                     let source = match &product.path {
                         Some(path) => {
@@ -330,7 +325,7 @@ impl<F: Files> Reading<'_, F> {
     fn duplicated(&self, family: &Family, name: &str) -> LoadRefusal {
         self.unparsable(format!(
             "found duplicate {} name {name}, but all {} targets must have a unique name",
-            family.noun, family.noun
+            family.table, family.table
         ))
     }
 
@@ -345,17 +340,17 @@ impl<F: Files> Reading<'_, F> {
             (Some(found), None) => return Ok(self.source(&found.relative)),
             (Some(first), Some(second)) => {
                 return Err(self.unparsable(format!(
-                    "cannot infer path for `{name}` {noun}, both `{}` and `{}` match it",
+                    "cannot infer path for `{name}` {table}, both `{}` and `{}` match it",
                     first.relative,
                     second.relative,
-                    noun = family.noun,
+                    table = family.table,
                 )));
             }
             (None, _) => {}
         }
         Err(self.unparsable(format!(
-            "can't find `{name}` {noun} at `{directory}/{name}.rs` or `{directory}/{name}/main.rs`",
-            noun = family.noun,
+            "can't find `{name}` {table} at `{directory}/{name}.rs` or `{directory}/{name}/main.rs`",
+            table = family.table,
             directory = family.directory,
         )))
     }
