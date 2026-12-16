@@ -2061,7 +2061,9 @@ fn workspace_holds_crate(world: &mut MachineWorld, crate_name: String) {
         CrateName::from(crate_name.as_str()),
         MemberReading {
             desired: content_named("what the workspace holds now"),
-            binaries: BTreeSet::from([BinaryName::from(crate_name.as_str())]),
+            binaries: BTreeSet::from([
+                BinaryName::try_from(crate_name.as_str()).expect("a binary name")
+            ]),
         },
     );
 }
@@ -2071,7 +2073,7 @@ fn crate_declares_binary(world: &mut MachineWorld, crate_name: String, binary_na
     world
         .member(&crate_name)
         .binaries
-        .insert(BinaryName::from(binary_name.as_str()));
+        .insert(BinaryName::try_from(binary_name.as_str()).expect("a binary name"));
 }
 
 fn built_from(world: &mut MachineWorld, crate_name: &str, revision: &str) {
@@ -2093,7 +2095,7 @@ fn binary_is_gone(world: &mut MachineWorld, binary_name: String, crate_name: Str
     world
         .member(&crate_name)
         .binaries
-        .insert(BinaryName::from(binary_name.as_str()));
+        .insert(BinaryName::try_from(binary_name.as_str()).expect("a binary name"));
     world.machine.remove_cargo_binary(&binary_name);
 }
 
@@ -2106,7 +2108,7 @@ fn binary_reports_its_package_version(
     world
         .member(&crate_name)
         .binaries
-        .insert(BinaryName::from(binary_name.as_str()));
+        .insert(BinaryName::try_from(binary_name.as_str()).expect("a binary name"));
     world
         .machine
         .hold_cargo_binary(&binary_name, format!("{binary_name} 0.1.0\n"));
@@ -2124,9 +2126,11 @@ fn another_binary_shadows(world: &mut MachineWorld, binary_name: String) {
 }
 
 fn shadowing_copy_of(binary_name: &str) -> PathBuf {
-    filesystem_root()
-        .join("tools")
-        .join(BinaryName::from(binary_name).file_name())
+    filesystem_root().join("tools").join(
+        BinaryName::try_from(binary_name)
+            .expect("a binary name")
+            .file_name(),
+    )
 }
 
 fn left_behind_from(world: &mut MachineWorld, binary: &str, revision: &str) {
@@ -2196,7 +2200,7 @@ fn cargo_records_a_member(world: &mut MachineWorld, crate_name: String) {
         &CrateName::from(crate_name.as_str()),
         &dotfiles_repository(),
         &Revision::from(WORKSPACE_REVISION),
-        &[BinaryName::from(crate_name.as_str())],
+        &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
     );
 }
 
@@ -2206,7 +2210,7 @@ fn cargo_records_a_crate_from_bobs_tools(world: &mut MachineWorld, crate_name: S
         &CrateName::from(crate_name.as_str()),
         &named_repository("Bob/tools"),
         &Revision::from(EARLIER_WORKSPACE_REVISION),
-        &[BinaryName::from(crate_name.as_str())],
+        &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
     );
 }
 
@@ -2258,10 +2262,11 @@ fn the_binary_is_still_there(world: &mut MachineWorld, binary: String) {
 
 #[then(expr = "the binary {string} was never asked for its version")]
 fn the_binary_was_never_asked_its_version(world: &mut MachineWorld, binary: String) {
-    let path = world
-        .machine
-        .cargo_binaries_directory()
-        .join(BinaryName::from(binary.as_str()).file_name());
+    let path = world.machine.cargo_binaries_directory().join(
+        BinaryName::try_from(binary.as_str())
+            .expect("a binary name")
+            .file_name(),
+    );
 
     assert!(
         !world.machine.versions_asked().contains(&path),
@@ -2284,7 +2289,7 @@ fn change_set_reports_a_shadowing_finding(world: &mut MachineWorld, name: String
         world.finding_of(&name),
         &Finding::OnSearchPath(vec![SearchPathFinding::Shadowed {
             by: shadowing_copy_of(&binary),
-            binary: BinaryName::from(binary.as_str()),
+            binary: BinaryName::try_from(binary.as_str()).expect("a binary name"),
         }])
     );
 }
@@ -3089,7 +3094,7 @@ fn binary_drift<'world>(
 
     binaries
         .iter()
-        .find(|drift| drift.binary == BinaryName::from(binary))
+        .find(|drift| drift.binary == BinaryName::try_from(binary).expect("a binary name"))
         .unwrap_or_else(|| panic!("{binary} is not among {binaries:?}"))
 }
 

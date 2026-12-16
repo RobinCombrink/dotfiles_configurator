@@ -273,14 +273,18 @@ fn inferable_binaries_in(
         .filter_map(|entry| {
             let name = entry.name()?;
             match entry.kind() {
-                Some(ObjectType::Blob) => name.strip_suffix(".rs").map(|stem| InferableBinary {
-                    path: format!("src/bin/{name}"),
-                    name: BinaryName::from(stem),
-                }),
+                Some(ObjectType::Blob) => {
+                    let stem = BinaryName::try_from(name.strip_suffix(".rs")?).ok()?;
+                    Some(InferableBinary {
+                        path: format!("src/bin/{name}"),
+                        name: stem,
+                    })
+                }
                 Some(ObjectType::Tree) => entry_hash(tree, &format!("{directory}/{name}/main.rs"))
-                    .map(|_| InferableBinary {
+                    .and_then(|_| BinaryName::try_from(name).ok())
+                    .map(|binary| InferableBinary {
                         path: format!("src/bin/{name}/main.rs"),
-                        name: BinaryName::from(name),
+                        name: binary,
                     }),
                 _ => None,
             }

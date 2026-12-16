@@ -141,8 +141,7 @@ pub fn binary_named_by(file_name: &str) -> Option<BinaryName> {
 
     file_name
         .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .filter(|stem| !stem.is_empty())
-        .map(BinaryName::from)
+        .and_then(|stem| BinaryName::try_from(stem).ok())
 }
 
 pub fn unclaimed_binaries(

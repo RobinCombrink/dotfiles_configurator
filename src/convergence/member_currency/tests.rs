@@ -11,7 +11,7 @@ fn printed(standard_output: &str) -> CommandOutput {
 }
 
 fn stop_gate() -> BinaryName {
-    BinaryName::from("stop-gate")
+    BinaryName::try_from("stop-gate").expect("a binary name")
 }
 
 #[test]
@@ -186,17 +186,17 @@ fn an_absent_copy_is_installed_and_named_as_absent() {
 fn a_member_names_every_binary_it_installs_for_with_its_verdict() {
     let drifts = binary_drifts(judged([
         (
-            BinaryName::from("sweep"),
+            BinaryName::try_from("sweep").expect("a binary name"),
             OwnCopy::Stale(Staleness::Unrecorded),
             Resolution::Ours,
         ),
         (
-            BinaryName::from("reach"),
+            BinaryName::try_from("reach").expect("a binary name"),
             OwnCopy::Current,
             Resolution::Ours,
         ),
         (
-            BinaryName::from("tool-use-statistics"),
+            BinaryName::try_from("tool-use-statistics").expect("a binary name"),
             OwnCopy::Absent,
             Resolution::Nothing,
         ),
@@ -217,6 +217,12 @@ fn a_member_names_every_binary_it_installs_for_with_its_verdict() {
     else {
         panic!("{drifts:?}");
     };
-    assert_eq!(*stale, BinaryName::from("sweep"));
-    assert_eq!(*absent, BinaryName::from("tool-use-statistics"));
+    assert_eq!(
+        *stale,
+        BinaryName::try_from("sweep").expect("a binary name")
+    );
+    assert_eq!(
+        *absent,
+        BinaryName::try_from("tool-use-statistics").expect("a binary name")
+    );
 }

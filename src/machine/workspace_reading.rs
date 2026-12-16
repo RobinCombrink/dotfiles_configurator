@@ -1,5 +1,6 @@
 use {
     crate::configuration::{BinaryName, CrateName},
+    cargo_names::PackageName,
     serde::Deserialize,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -138,6 +139,7 @@ struct DeclaredBinary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberManifest {
     pub name: CrateName,
+    main_binary: BinaryName,
     declared_binaries: Vec<DeclaredBinary>,
 }
 
@@ -160,7 +162,7 @@ impl MemberManifest {
     fn main_file_binary(&self, tree: &MemberTree) -> Option<InferableBinary> {
         tree.holds_a_main_file.then(|| InferableBinary {
             path: "src/main.rs".to_owned(),
-            name: BinaryName::from(self.name.as_ref()),
+            name: self.main_binary.clone(),
         })
     }
 
@@ -180,13 +182,13 @@ struct MemberDocument {
 
 #[derive(Deserialize)]
 struct BinarySection {
-    name: String,
+    name: BinaryName,
     path: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct PackageSection {
-    name: String,
+    name: PackageName,
 }
 
 pub fn read_member_manifest(manifest: &str) -> Result<MemberManifest, MemberManifestRefusal> {
@@ -198,12 +200,13 @@ pub fn read_member_manifest(manifest: &str) -> Result<MemberManifest, MemberMani
     };
 
     Ok(MemberManifest {
-        name: CrateName::from(package.name),
+        name: CrateName::from(package.name.as_str()),
+        main_binary: BinaryName::from(&package.name),
         declared_binaries: document
             .binaries
             .into_iter()
             .map(|section| DeclaredBinary {
-                name: BinaryName::from(section.name),
+                name: section.name,
                 path: section.path,
             })
             .collect(),

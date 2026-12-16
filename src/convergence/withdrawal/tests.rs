@@ -7,7 +7,9 @@ const EARLIER: &str = "0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66";
 const LATER: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";
 
 fn file(binary: &str) -> String {
-    BinaryName::from(binary).file_name()
+    BinaryName::try_from(binary)
+        .expect("a binary name")
+        .file_name()
 }
 
 fn listed(header: &str, binaries: &[&str]) -> String {

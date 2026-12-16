@@ -132,7 +132,7 @@ fn a_binary_built_without_recording_its_commit_is_unstamped() {
 
 fn unclaimed(binary: &str, attribution: Attribution) -> UnclaimedBinary {
     UnclaimedBinary {
-        binary: BinaryName::from(binary),
+        binary: BinaryName::try_from(binary).expect("a binary name"),
         path: PathBuf::from("C:\\Users\\Alice\\.cargo\\bin").join(format!("{binary}.exe")),
         attribution,
     }
@@ -154,7 +154,7 @@ fn in_no_clone() -> Attribution {
 fn declaring(binaries: &[&str]) -> BTreeSet<BinaryName> {
     binaries
         .iter()
-        .map(|binary| BinaryName::from(*binary))
+        .map(|binary| BinaryName::try_from(*binary).expect("a binary name"))
         .collect()
 }
 
@@ -169,7 +169,7 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
         decided,
         Decided {
             withdrawals: vec![Withdrawal::Remove {
-                binary: BinaryName::from("session-census"),
+                binary: BinaryName::try_from("session-census").expect("a binary name"),
                 workspace: repository("dotfiles"),
                 commit: Revision::from(COMMIT),
             }],
@@ -200,7 +200,7 @@ fn a_binary_in_no_clone_is_kept_and_named_with_its_stamp() {
             withdrawals: Vec::new(),
             notices: vec![Notice::UnattributedBinary {
                 path,
-                binary: BinaryName::from("session-census"),
+                binary: BinaryName::try_from("session-census").expect("a binary name"),
                 commit: COMMIT.to_owned(),
             }],
         }
@@ -233,7 +233,9 @@ fn an_unstamped_binary_is_left_alone_and_unnamed() {
 
 #[test]
 fn an_image_a_swap_left_beside_a_binary_is_not_itself_a_binary() {
-    let installed = BinaryName::from("stop-gate").file_name();
+    let installed = BinaryName::try_from("stop-gate")
+        .expect("a binary name")
+        .file_name();
     let named: Vec<Option<BinaryName>> = [
         format!("{installed}{SUPERSEDED_SUFFIX}"),
         format!("{installed}{INCOMING_SUFFIX}"),
@@ -243,5 +245,12 @@ fn an_image_a_swap_left_beside_a_binary_is_not_itself_a_binary() {
     .map(|file_name| binary_named_by(file_name))
     .collect();
 
-    assert_eq!(named, vec![None, None, Some(BinaryName::from("stop-gate"))]);
+    assert_eq!(
+        named,
+        vec![
+            None,
+            None,
+            Some(BinaryName::try_from("stop-gate").expect("a binary name"))
+        ]
+    );
 }

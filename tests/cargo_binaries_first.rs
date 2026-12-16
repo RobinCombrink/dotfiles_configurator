@@ -129,7 +129,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
                         lock_closure: ObjectHash::from("the lock closure"),
                         dependency_subtrees: BTreeMap::new(),
                     },
-                    binaries: BTreeSet::from([BinaryName::from("gh")]),
+                    binaries: BTreeSet::from([BinaryName::try_from("gh").expect("a binary name")]),
                 },
             )]),
         },

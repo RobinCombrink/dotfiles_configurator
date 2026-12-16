@@ -30,10 +30,43 @@ fn under_binaries_directory(stems: &[&str]) -> MemberTree {
             .iter()
             .map(|stem| InferableBinary {
                 path: format!("src/bin/{stem}.rs"),
-                name: BinaryName::from(*stem),
+                name: BinaryName::try_from(*stem).expect("a binary name"),
             })
             .collect(),
     }
+}
+
+#[test]
+fn a_member_whose_package_name_cargo_refuses_is_unparsable() {
+    let manifest = r#"
+        [package]
+        name = "session mining"
+    "#;
+
+    let refusal = read_member_manifest(manifest).unwrap_err();
+
+    assert!(
+        matches!(refusal, MemberManifestRefusal::Unparsable(_)),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_binary_section_naming_a_path_in_place_of_a_name_is_unparsable() {
+    let manifest = r#"
+        [package]
+        name = "session-mining"
+
+        [[bin]]
+        name = "bin/session-census"
+    "#;
+
+    let refusal = read_member_manifest(manifest).unwrap_err();
+
+    assert!(
+        matches!(refusal, MemberManifestRefusal::Unparsable(_)),
+        "{refusal}"
+    );
 }
 
 #[test]
