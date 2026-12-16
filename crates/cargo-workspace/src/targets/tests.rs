@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::seeders::{Fixture, package_with};
-use crate::{LoadRefusal, TargetKind, TargetSource};
+use crate::{LoadRefusal, TargetKind, TargetSource, UnsupportedLayout};
 
 fn targets(fixture: &Fixture) -> BTreeSet<(String, Vec<String>, TargetSource)> {
     fixture
@@ -204,5 +204,88 @@ fn a_package_turning_off_its_library_and_build_script_has_neither() {
             vec!["bin".to_owned()],
             beneath("src/main.rs")
         )])
+    );
+}
+
+fn refused_for(fixture: &Fixture) -> Option<UnsupportedLayout> {
+    match fixture.loaded() {
+        Err(LoadRefusal::LayoutUnsupported { manifest, layout }) if manifest == "Cargo.toml" => {
+            Some(layout)
+        }
+        Ok(_) | Err(_) => None,
+    }
+}
+
+#[test]
+fn a_package_forcing_its_build_script_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "build = true\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("build.rs", "fn main() {}");
+
+    assert_eq!(
+        refused_for(&fixture),
+        Some(UnsupportedLayout::ForcedBuildScript)
+    );
+}
+
+#[test]
+fn a_macro_library_stating_its_crate_type_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[lib]\nproc-macro = true\ncrate-type = [\"rlib\"]\n",
+            ),
+        )
+        .holding("src/lib.rs", "");
+
+    assert_eq!(
+        refused_for(&fixture),
+        Some(UnsupportedLayout::MacroWithCrateType)
+    );
+}
+
+#[test]
+fn a_target_stating_an_edition_of_its_own_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[[test]]\nname = \"checks\"\nedition = \"2021\"\n",
+            ),
+        )
+        .holding("src/lib.rs", "")
+        .holding("tests/checks.rs", "");
+
+    assert_eq!(
+        refused_for(&fixture),
+        Some(UnsupportedLayout::TargetEdition)
+    );
+}
+
+#[test]
+fn a_library_stating_an_edition_of_its_own_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "\n[lib]\nedition = \"2024\"\n"),
+        )
+        .holding("src/lib.rs", "");
+
+    assert_eq!(
+        refused_for(&fixture),
+        Some(UnsupportedLayout::TargetEdition)
     );
 }

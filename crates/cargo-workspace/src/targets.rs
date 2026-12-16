@@ -6,7 +6,7 @@ use cargo_toml::Product;
 use crate::MemberDirectory;
 use crate::files::{Files, Kind};
 use crate::member::{Target, TargetKind, TargetSource};
-use crate::refusal::LoadRefusal;
+use crate::refusal::{LoadRefusal, UnsupportedLayout};
 
 const CARGO_BUILD_DIRECTORIES: [&str; 4] = ["deps", "examples", "build", "incremental"];
 
@@ -83,6 +83,12 @@ pub(crate) fn targets_of(
     package: &Package<'_>,
 ) -> Result<Vec<Target>, LoadRefusal> {
     let reading = Reading { files, package };
+    if let Some(layout) = reading.unsupported_layout() {
+        return Err(LoadRefusal::LayoutUnsupported {
+            manifest: package.directory.manifest(),
+            layout,
+        });
+    }
     let mut targets = Vec::new();
     targets.extend(reading.library()?);
     for (name, source) in reading.family(&BINARIES, &reading.inferred_binaries()?)? {
@@ -135,6 +141,33 @@ impl<F: Files> Reading<'_, F> {
             .table
             .get("package")
             .and_then(|package| package.get(key))
+    }
+
+    fn unsupported_layout(&self) -> Option<UnsupportedLayout> {
+        if self.package_key("build") == Some(&toml::Value::Boolean(true)) {
+            return Some(UnsupportedLayout::ForcedBuildScript);
+        }
+        let library = self
+            .package
+            .table
+            .get("lib")
+            .and_then(toml::Value::as_table);
+        if library.is_some_and(|library| {
+            library.contains_key("proc-macro") && library.contains_key("crate-type")
+        }) {
+            return Some(UnsupportedLayout::MacroWithCrateType);
+        }
+        let declared = [&BINARIES, &EXAMPLES, &TESTS, &BENCHES]
+            .into_iter()
+            .filter_map(|family| self.package.table.get(family.table))
+            .filter_map(toml::Value::as_array)
+            .flatten()
+            .filter_map(toml::Value::as_table);
+        library
+            .into_iter()
+            .chain(declared)
+            .any(|target| target.contains_key("edition"))
+            .then_some(UnsupportedLayout::TargetEdition)
     }
 
     fn source(&self, relative: &str) -> TargetSource {
