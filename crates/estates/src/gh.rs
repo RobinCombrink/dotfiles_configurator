@@ -77,6 +77,38 @@ impl<A: Access> Token<A> {
     pub fn secret(&self) -> &SecretString {
         &self.secret
     }
+
+    /// A secret kept from an earlier token is handed again only for an access the account was
+    /// reached for, so a cache keeping one secret per account still hands a write no read's
+    /// token:
+    ///
+    /// ```compile_fail
+    /// use secrecy::SecretString;
+    ///
+    /// fn writing(_token: &estates::Token<estates::Write>) {}
+    ///
+    /// fn handing(read: &estates::Reached<estates::Read>, kept: SecretString) {
+    ///     writing(&estates::Token::kept_for(read, kept));
+    /// }
+    /// ```
+    ///
+    /// where one reached for a write is:
+    ///
+    /// ```
+    /// use secrecy::SecretString;
+    ///
+    /// fn writing(_token: &estates::Token<estates::Write>) {}
+    ///
+    /// fn handing(write: &estates::Reached<estates::Write>, kept: SecretString) {
+    ///     writing(&estates::Token::kept_for(write, kept));
+    /// }
+    /// ```
+    pub fn kept_for(_reached: &Reached<A>, secret: SecretString) -> Self {
+        Self {
+            secret,
+            access: PhantomData,
+        }
+    }
 }
 
 #[derive(Debug)]
