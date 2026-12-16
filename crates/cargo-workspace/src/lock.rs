@@ -42,8 +42,10 @@ pub(crate) struct Lock {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
-    package: LockedPackage,
+    name: PackageName,
+    version: Version,
     source: Option<String>,
+    checksum: Option<String>,
     named: Vec<(PackageName, Version, Option<String>)>,
 }
 
@@ -75,16 +77,11 @@ impl Lock {
                         ))
                     })
                     .collect::<Result<Vec<_>, LoadRefusal>>()?;
-                let source = package.source.as_ref().map(ToString::to_string);
                 Ok(Entry {
-                    package: LockedPackage {
-                        name: named(&package.name)?,
-                        version: package.version.clone(),
-                        source: source.clone(),
-                        checksum: package.checksum.as_ref().map(ToString::to_string),
-                        dependencies: BTreeSet::new(),
-                    },
-                    source,
+                    name: named(&package.name)?,
+                    version: package.version.clone(),
+                    source: package.source.as_ref().map(ToString::to_string),
+                    checksum: package.checksum.as_ref().map(ToString::to_string),
                     named: dependencies,
                 })
             })
@@ -95,14 +92,14 @@ impl Lock {
     pub(crate) fn entries_for(&self, member: &PackageName) -> usize {
         self.packages
             .iter()
-            .filter(|entry| entry.source.is_none() && entry.package.name == *member)
+            .filter(|entry| entry.source.is_none() && entry.name == *member)
             .count()
     }
 
     fn entry_of_member(&self, member: &PackageName) -> Option<usize> {
         self.packages
             .iter()
-            .position(|entry| entry.source.is_none() && entry.package.name == *member)
+            .position(|entry| entry.source.is_none() && entry.name == *member)
     }
 
     fn resolved(&self, name: &PackageName, version: &Version, source: Option<&str>) -> Vec<usize> {
@@ -110,7 +107,7 @@ impl Lock {
             .packages
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.package.name == *name && entry.package.version == *version)
+            .filter(|(_, entry)| entry.name == *name && entry.version == *version)
             .map(|(index, _)| index)
             .collect();
         let exact: Vec<usize> = matching
@@ -143,7 +140,7 @@ impl<S: Source> Locked<'_, S> {
             let admitted = match &entry.source {
                 None => self
                     .workspace
-                    .member(&entry.package.name)
+                    .member(&entry.name)
                     .and_then(K::admitted_by_lock_entry),
                 Some(_) => None,
             };
@@ -156,14 +153,19 @@ impl<S: Source> Locked<'_, S> {
                         .is_none_or(|admitted| admitted.contains(name))
                 })
                 .collect();
-            let mut package = entry.package.clone();
-            package.dependencies = followed
-                .iter()
-                .map(|(name, version, _)| LockedDependency {
-                    name: name.clone(),
-                    version: version.clone(),
-                })
-                .collect();
+            let package = LockedPackage {
+                name: entry.name.clone(),
+                version: entry.version.clone(),
+                source: entry.source.clone(),
+                checksum: entry.checksum.clone(),
+                dependencies: followed
+                    .iter()
+                    .map(|(name, version, _)| LockedDependency {
+                        name: name.clone(),
+                        version: version.clone(),
+                    })
+                    .collect(),
+            };
             for (name, version, source) in followed {
                 pending.extend(lock.resolved(name, version, source.as_deref()));
             }
