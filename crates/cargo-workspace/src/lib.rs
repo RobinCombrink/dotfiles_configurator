@@ -6,6 +6,8 @@ mod files;
 mod loading;
 mod lock;
 mod member;
+#[cfg(feature = "oracle")]
+pub mod oracle;
 mod refusal;
 #[cfg(test)]
 mod seeders;
