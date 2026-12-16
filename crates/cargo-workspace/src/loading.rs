@@ -276,19 +276,21 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
     }))
 }
 
-fn underscored_in(table: &toml::Table) -> Option<Spelling> {
-    let platforms = table
+fn dependency_sections(manifest: &toml::Table) -> impl Iterator<Item = &toml::Table> {
+    let platforms = manifest
         .get("target")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flat_map(|targets| targets.values().filter_map(toml::Value::as_table));
-    let tables = std::iter::once(table)
-        .chain(platforms)
-        .flat_map(|sections| {
-            UNDERSCORED_TABLES
-                .into_iter()
-                .filter(|(underscore, _)| sections.contains_key(*underscore))
-        });
+    std::iter::once(manifest).chain(platforms)
+}
+
+fn underscored_in(table: &toml::Table) -> Option<Spelling> {
+    let tables = dependency_sections(table).flat_map(|sections| {
+        UNDERSCORED_TABLES
+            .into_iter()
+            .filter(|(underscore, _)| sections.contains_key(*underscore))
+    });
     let library = table
         .get("lib")
         .and_then(toml::Value::as_table)
@@ -460,12 +462,7 @@ fn wanted_by(member: &toml::Table) -> Wanted {
     if let Some(package) = member.get("package").and_then(toml::Value::as_table) {
         wanted.extend(opted_in_keys(package).map(|key| WantedKey::entry("package", key)));
     }
-    let per_target = member
-        .get("target")
-        .and_then(toml::Value::as_table)
-        .into_iter()
-        .flat_map(|targets| targets.values().filter_map(toml::Value::as_table));
-    for sections in std::iter::once(member).chain(per_target) {
+    for sections in dependency_sections(member) {
         for table in DEPENDENCY_TABLES {
             if let Some(dependencies) = sections.get(table).and_then(toml::Value::as_table) {
                 wanted.extend(
