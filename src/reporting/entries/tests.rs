@@ -493,6 +493,84 @@ fn a_child_line_of_double_width_characters_is_cut_without_splitting_one() {
 }
 
 #[test]
+fn a_child_line_redrawn_over_itself_shows_only_its_newest_text_on_the_row() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
+    let build = Entry::workspace_build("tools");
+
+    presentation.started(&build, began);
+    presentation.spoke(
+        &build,
+        "Updating files:  39% (1494/3796)\rUpdating files:  40% (1519/3796)\r",
+    );
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} building… 0s  Updating files:  40% (1519/3796)",
+            prefix("cargo", "workspace build", "build")
+        )
+    );
+}
+
+#[test]
+fn of_a_line_redrawn_several_times_the_newest_text_is_shown() {
+    assert_eq!(
+        newest_text("Receiving objects:  10%\rReceiving objects:  55%\rReceiving objects: 100%"),
+        Some("Receiving objects: 100%".to_owned())
+    );
+}
+
+#[test]
+fn a_line_ending_in_a_carriage_return_shows_the_text_before_it() {
+    assert_eq!(
+        newest_text("Resolving deltas:  50%\rResolving deltas: 100%\r"),
+        Some("Resolving deltas: 100%".to_owned())
+    );
+}
+
+#[test]
+fn a_line_of_nothing_but_carriage_returns_shows_no_text() {
+    assert_eq!(newest_text("\r\r"), None);
+}
+
+#[test]
+fn control_characters_are_left_out_of_the_shown_text() {
+    assert_eq!(
+        newest_text("\u{1b}[1mCompiling\u{7}\tserde"),
+        Some("[1mCompilingserde".to_owned())
+    );
+}
+
+#[test]
+fn block_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("██▌      25%\r█████▏   60%"),
+        Some("█████▏   60%".to_owned())
+    );
+}
+
+#[test]
+fn accented_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("Téléchargement\rTéléchargé café"),
+        Some("Téléchargé café".to_owned())
+    );
+}
+
+#[test]
+fn double_width_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("ダウンロード中\rダウンロード完了 漢字"),
+        Some("ダウンロード完了 漢字".to_owned())
+    );
+}
+
+#[test]
 fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_child_line() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
     let Drawn {

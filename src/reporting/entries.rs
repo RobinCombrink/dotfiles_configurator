@@ -583,8 +583,11 @@ impl<C: Clock> Presentation<C> {
 
     pub(super) fn spoke(&mut self, entry: &Entry, line: &str) {
         self.board.spoke(entry, line);
+        let Some(text) = newest_text(line) else {
+            return;
+        };
         if let Some(row) = self.running_on_the_table(entry) {
-            row.set_message(line.to_owned());
+            row.set_message(text);
         }
     }
 
@@ -728,6 +731,16 @@ impl<C: Clock> Presentation<C> {
         self.show(&shown.join("\n"));
         written_down
     }
+}
+
+fn newest_text(line: &str) -> Option<String> {
+    line.split('\r')
+        .map(|part| {
+            part.chars()
+                .filter(|character| !character.is_control())
+                .collect::<String>()
+        })
+        .rfind(|text| !text.is_empty())
 }
 
 fn running_row(
