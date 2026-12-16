@@ -7,7 +7,7 @@ mod fake_machine;
 
 use {
     declarations::{
-        Reporting, declaring, dotfiles_repository, named_repository,
+        Reporting, declaring, dotfiles_repository, enacted, named_repository,
         reporting_its_version_in_the_second_word,
     },
     dotfiles_configurator::{
@@ -18,9 +18,8 @@ use {
             Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
             Variable, VariableName, VariableValue, WingetPackage,
         },
-        confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
-        currency::{SelfReplacement, own_currency},
+        convergence::ApplyOutcome,
+        currency::own_currency,
         desired_state::ChangeSetResource,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
@@ -164,22 +163,7 @@ async fn applying_also(machine: &FakeMachine, also_declared: Vec<Resource>) -> A
         }],
     );
 
-    let enactment = apply(
-        &desired_state,
-        machine,
-        reporting.report(),
-        &Operator::AnsweredInAdvance,
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, &reporting).await
 }
 
 fn configurator_download() -> String {
