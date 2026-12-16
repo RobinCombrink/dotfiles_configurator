@@ -80,9 +80,7 @@ fn machine_holding(
                         CrateName::from(name.as_str()),
                         MemberReading {
                             desired: content_held_now(),
-                            binaries: BTreeSet::from([
-                                BinaryName::try_from(name.as_str()).expect("a binary name")
-                            ]),
+                            binaries: BTreeSet::from([BinaryName::from(name.as_str())]),
                         },
                     )
                 })
