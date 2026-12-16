@@ -13,8 +13,10 @@ read. It never assumes a class.
 
 A caller that has not been told what this machine is could not plan it before: the class was an
 argument of every run and observable afterwards only as the leaf of the repositories directory
-(ADR 0030), a formula a reader would have had to invert, and the sources were observable nowhere.
-The dotfiles repositories report drift after every push from a hook that knows neither, and on a
+the manifest named at generation 1
+([ADR 0058](0058-machine-json-holds-the-repositories-root-and-the-estates-the-machine-carries.md)), a
+formula a reader would have had to invert, and the sources were observable nowhere. A repository
+holding configurations reports drift after every push from a hook that knows neither, and on a
 work machine the answer to both differs from the personal one. The run that knows them is the
 apply, so the apply records them, in the document it already writes for programs it does not own.
 
@@ -35,4 +37,5 @@ manifest as drifted, which is true: an apply with those arguments would rewrite 
 - **A bare machine refuses a plan naming no machine until its first apply.** The refusal names the
   manifest and the arguments that plan without it.
 - **The manifest's path and field names become a contract with one more reader**, a command line
-  rather than a program, and the generation does not move, for the reason ADR 0030 gives.
+  rather than a program, whose shape and generation are the ones
+  [ADR 0058](0058-machine-json-holds-the-repositories-root-and-the-estates-the-machine-carries.md) sets.
