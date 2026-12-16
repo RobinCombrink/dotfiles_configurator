@@ -16,9 +16,9 @@ without the other is refused, so no run pairs a host and a class nobody named to
 
 This supersedes [ADR 0014](0014-a-configuration-declares-which-machines-it-is-for.md)'s single
 `Context` value. That value answered three questions with one closed set: which machines a file
-applies to, which tree its repositories clone into (`everywhere` cloned under `Personal`), and,
-through the first `everywhere` file found, who owns the resources the program adds for itself. A
-second axis given a slot of its own, a host file beside the class file, could not express a
+applies to, which estate root its repositories clone into (`everywhere` cloned under `Personal`),
+and, through the first `everywhere` file found, who owns the resources the program adds for itself.
+A second axis given a slot of its own, a host file beside the class file, could not express a
 resource wanted only on a personal workstation without a file for every combination of values,
 which is the explosion yadm's per-combination alternates run into. The selector is Kubernetes'
 `nodeSelector`: an AND of equalities over the machine's labels, with no precedence between the
@@ -35,7 +35,7 @@ estate keying its owner, else of the estate its configuration declares, as
 [ADR 0053](0053-a-configuration-declares-at-most-one-estate-and-never-an-account.md) relates a
 configuration to its estates, the root's name written as the estate writes it; a repository whose
 owner no estate keys, declared by a configuration declaring no estate, is refused when the set
-loads. Ownership decides the tree, never where the file applies. The resources the program adds
+loads. Ownership decides the estate root, never where the file applies. The resources the program adds
 for itself (its own currency, the search-path entry, the machine manifest) take their origin from
 the run, not from whichever configuration loaded first; the configurator's release is public, so
 its currency needs no account. The search-path entry is a registry variable, so a run on a
@@ -63,9 +63,9 @@ the zip-only reader of
   workstation-only resources move to a configuration selecting `{"host": "workstation"}`.
 - **An unknown axis or value is refused when the file is read**, so a misspelt label cannot select
   nothing silently.
-- **One source may hold configurations for several trees**, since each file's tree follows its
-  estate; the refusal of a source spanning two trees goes.
+- **One source may hold configurations for several estate roots**, since each file's estate root
+  follows its estate; the refusal of a source spanning two estate roots goes.
 - **Every repository a loaded set declares has an estate root**, its owner's estate's or its
   configuration's.
-- **A tree's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
+- **An estate root's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
   `Personal` and `Work` directories are the same paths, so no clone moves.

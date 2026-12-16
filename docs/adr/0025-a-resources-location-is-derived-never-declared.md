@@ -18,7 +18,7 @@ a GitHub source resolves to that repository's clone, and a local source to the c
 it, found by walking up to a `.git`. A local directory inside no checkout is refused rather than
 resolved against a guessed parent.
 
-No machine class chooses the leaf. A configuration selecting every machine is written in a
+No machine class chooses the estate root. A configuration selecting every machine is written in a
 personally-owned repository, and commit identity on a machine holding both kinds of work routes by
 repository directory, so cloning that repository under the work estate's root would author every
 commit to a personal repository as a work identity. The estate keying the owner places it under
@@ -29,13 +29,13 @@ the personal estate's root wherever it is applied.
 - **A whole absolute path declared per configuration**, which is today's shape. The root repeats
   identically in every configuration, and a work configuration written in an employer's repository
   would declare the root of a disk that repository does not own.
-- **A leaf declared per configuration, checked against its context.** Makes a configuration
-  declaring `work` with a leaf of `Personal` expressible, so something has to reject it — the
-  illegal state manufactured by making a derivable value settable.
+- **An estate root declared per configuration, checked against its context.** Makes a
+  configuration declaring `work` with an estate root of `Personal` expressible, so something has to
+  reject it — the illegal state manufactured by making a derivable value settable.
 - **A repositories root as an invocation argument.** The honest home for a fact about the machine,
   and rejected because the value has never varied. A setting for something that does not vary
   manufactures the state it then has to validate against.
-- **The leaf following the machine class.** Needs no estate, and clones a personally-owned
+- **The estate root following the machine class.** Needs no estate, and clones a personally-owned
   repository under the work estate's root on a work machine, which is the identity-routing failure
   above.
 - **Symlinks resolving against a declared repository rather than the source.** Keeps a
