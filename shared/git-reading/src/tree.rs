@@ -68,7 +68,7 @@ impl Tree<'_> {
         )
     }
 
-    fn id(&self) -> TreeId {
+    pub fn id(&self) -> TreeId {
         TreeId(self.0.id)
     }
 
