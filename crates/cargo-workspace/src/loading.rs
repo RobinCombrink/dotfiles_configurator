@@ -218,16 +218,13 @@ fn own_workspace_of(
     files: &impl Files,
     directory: &MemberDirectory,
 ) -> Result<Option<(MemberDirectory, Read)>, LoadRefusal> {
-    let mut ancestor = Some(directory.clone());
-    while let Some(at) = ancestor {
+    for (at, beneath) in directory.climbing() {
         if let Some(read) = read(files, &at)? {
-            let relative = directory.relative_to(&at);
-            match placement(&read.table, relative.as_ref(), &at.manifest())? {
+            match placement(&read.table, &beneath, &at.manifest())? {
                 Placement::Holds => return Ok(Some((at, read))),
                 Placement::PassesOver => {}
             }
         }
-        ancestor = at.parent();
     }
     Ok(None)
 }

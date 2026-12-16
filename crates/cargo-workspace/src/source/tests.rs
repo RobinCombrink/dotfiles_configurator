@@ -1,10 +1,12 @@
+use std::ffi::OsString;
 use std::path::Path;
 
 use git_reading::{Repository, TreeId};
 
 use crate::seeders::{Fixture, named, package, root_cargo_locates_from};
 use crate::{
-    AtCommit, EDITION, LoadRefusal, MemberDirectory, UnsupportedLayout, WorkingTree, Workspace,
+    AtCommit, EDITION, Fault, LoadRefusal, MemberDirectory, UnsupportedLayout, WorkingTree,
+    Workspace,
 };
 
 #[test]
@@ -88,6 +90,63 @@ fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
     assert_eq!(
         found.root(),
         root_cargo_locates_from(&fixture.path().join("alone"))
+    );
+}
+
+#[test]
+fn a_path_climbing_back_into_an_excluded_package_finds_the_package_as_its_root() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"alone\"]\n",
+        )
+        .package("gate", &package(&mut seeding, "gate"))
+        .package("alone", &package(&mut seeding, "alone"));
+
+    let found = WorkingTree::containing(&fixture.path().join("alone/src/../src")).expect("a root");
+
+    assert_eq!(found.root(), fixture.path().join("alone"));
+}
+
+#[cfg(unix)]
+fn an_undecodable_name() -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    OsString::from_vec(b"gat\xffe".to_vec())
+}
+
+#[cfg(windows)]
+fn an_undecodable_name() -> OsString {
+    use std::os::windows::ffi::OsStringExt;
+    OsString::from_wide(&[0x67, 0xD800, 0x65])
+}
+
+#[test]
+fn a_package_whose_path_does_not_decode_beneath_an_excluding_workspace_is_unreadable() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new().holding(
+        "Cargo.toml",
+        "[workspace]\nmembers = []\nexclude = [\"parked\"]\n",
+    );
+    let undecodable = fixture.path().join("parked").join(an_undecodable_name());
+    std::fs::create_dir_all(&undecodable).expect("an undecodable directory");
+    std::fs::write(
+        undecodable.join("Cargo.toml"),
+        package(&mut seeding, "gate"),
+    )
+    .expect("its manifest");
+
+    let refusal = WorkingTree::containing(&undecodable).expect_err("an undecodable path");
+
+    assert!(
+        matches!(
+            refusal,
+            LoadRefusal::ManifestUnreadable {
+                fault: Fault::NotUtf8,
+                ..
+            }
+        ),
+        "{refusal}"
     );
 }
 
