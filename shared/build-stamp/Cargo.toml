@@ -11,12 +11,12 @@ name = "build_stamp"
 path = "src/lib.rs"
 
 [dependencies]
+cargo-workspace = { path = "../../crates/cargo-workspace" }
 child-answer = { path = "../child-answer" }
 git-names = { path = "../git-names" }
-persisted-file = { path = "../persisted-file" }
-workspace-lock = { path = "../../crates/workspace-lock" }
 
 [dev-dependencies]
+cargo-workspace = { path = "../../crates/cargo-workspace" }
 git-seeding = { path = "../git-seeding" }
 seeding = { path = "../seeding" }
 tempfile = "3.27"
