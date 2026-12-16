@@ -1,6 +1,7 @@
 mod processes;
 
 use std::{
+    ffi::OsString,
     marker::PhantomData,
     path::{Path, PathBuf},
     time::Duration,
@@ -128,17 +129,22 @@ pub(crate) enum Attended {
     OutOfTime,
 }
 
+pub(crate) struct Started {
+    pub(crate) program: PathBuf,
+    pub(crate) variables: Vec<(OsString, OsString)>,
+}
+
 pub(crate) trait Runs: Send + Sync {
     fn gh(
         &self,
-        program: &Path,
+        started: &Started,
         arguments: &[&str],
         token: Option<&SecretString>,
     ) -> Result<Said, String>;
 
     fn gh_attended(
         &self,
-        program: &Path,
+        started: &Started,
         arguments: &[&str],
         within: Duration,
     ) -> Result<Attended, String>;
@@ -147,7 +153,7 @@ pub(crate) trait Runs: Send + Sync {
 }
 
 pub struct Gh {
-    program: PathBuf,
+    started: Started,
     runs: Box<dyn Runs>,
 }
 
@@ -162,13 +168,21 @@ impl Gh {
 
     pub(crate) fn running_through(program: PathBuf, runs: impl Runs + 'static) -> Self {
         Self {
-            program,
+            started: Started {
+                program,
+                variables: Vec::new(),
+            },
             runs: Box::new(runs),
         }
     }
 
+    pub fn setting(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.started.variables.push((name.into(), value.into()));
+        self
+    }
+
     pub fn program(&self) -> &Path {
-        &self.program
+        &self.started.program
     }
 
     pub fn token<A: Access>(&self, reached: &Reached<A>) -> Result<Token<A>, TokenRefused> {
@@ -191,7 +205,7 @@ impl Gh {
         let token = token_in::<Read>(&said.stdout, account)?;
         let login = self
             .runs
-            .gh(&self.program, &login_arguments(), Some(token.secret()))
+            .gh(&self.started, &login_arguments(), Some(token.secret()))
             .map_err(|cause| TokenRefused::NotRun {
                 account: account.clone(),
                 cause,
@@ -227,7 +241,7 @@ impl Gh {
     ) -> Result<Reached<Read>, SignInRefused> {
         let helpers = self.helpers()?;
         let attended = self.runs.gh_attended(
-            &self.program,
+            &self.started,
             &["auth", "login", "--hostname", GITHUB_HOST, "--web"],
             within,
         );
@@ -255,7 +269,7 @@ impl Gh {
         };
         let said = self
             .runs
-            .gh(&self.program, &login_arguments(), None)
+            .gh(&self.started, &login_arguments(), None)
             .map_err(unread)?;
         if !said.succeeded() {
             return Err(unread(said.stderr.trim().to_owned()));
@@ -278,7 +292,7 @@ impl Gh {
     fn token_said(&self, account: &Account) -> Result<Said, TokenRefused> {
         self.runs
             .gh(
-                &self.program,
+                &self.started,
                 &[
                     "auth",
                     "token",
