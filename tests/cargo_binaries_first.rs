@@ -7,19 +7,17 @@ mod declarations;
 mod fake_machine;
 
 use {
-    declarations::{Reporting, declaring, dotfiles_repository},
+    declarations::{Reporting, declaring, dotfiles_repository, enacted},
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, EnvironmentVariable,
             Package, PackageCurrency, Resource, Variable, VariableName, VariableValue,
             WingetPackage,
         },
-        confirmation::Operator,
         convergence::{
-            ApplyOutcome, Assessment, ChangeSet, Enactment, Impediment, SourceReadings,
-            UnreadableReason, apply::apply, assess, plan, source_reading::ReadFailure,
+            ApplyOutcome, Assessment, ChangeSet, Impediment, SourceReadings, UnreadableReason,
+            assess, plan, source_reading::ReadFailure,
         },
-        currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
             HeldReason, ReadMachine,
@@ -218,22 +216,7 @@ async fn applied(machine: &FakeMachine) -> ApplyOutcome {
         vec![cargo_package("ripgrep"), editor_variable()],
         Vec::new(),
     );
-    let enactment = apply(
-        &desired_state,
-        machine,
-        Reporting::opening(RunKind::Apply).report(),
-        &Operator::AnsweredInAdvance,
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, &Reporting::opening(RunKind::Apply)).await
 }
 
 fn converged_cargo_binaries_first(outcome: &ApplyOutcome) -> bool {

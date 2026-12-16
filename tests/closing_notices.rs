@@ -6,15 +6,13 @@ mod declarations;
 mod fake_machine;
 
 use {
-    declarations::{Reporting, declaring},
+    declarations::{Reporting, declaring, enacted},
     dotfiles_configurator::{
         configuration::{
             CargoPackage, CargoSource, CrateName, CrateVersion, Notice, Package, PackageCurrency,
             Resource,
         },
-        confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
-        currency::SelfReplacement,
+        convergence::ApplyOutcome,
         machine::ReadMachine,
         reporting::RunKind,
     },
@@ -41,22 +39,7 @@ async fn applying(machine: &FakeMachine) -> ApplyOutcome {
     let reporting = Reporting::opening(RunKind::Apply);
     let desired_state = declaring(vec![ripgrep_from_the_registry()], Vec::new());
 
-    let enactment = apply(
-        &desired_state,
-        machine,
-        reporting.report(),
-        &Operator::AnsweredInAdvance,
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, &reporting).await
 }
 
 fn superseded_images_named(outcome: &ApplyOutcome) -> Vec<PathBuf> {

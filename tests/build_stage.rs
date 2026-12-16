@@ -6,15 +6,13 @@ mod declarations;
 mod fake_machine;
 
 use {
-    declarations::{Reporting, declaring, dotfiles_repository},
+    declarations::{Reporting, declaring, dotfiles_repository, enacted},
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package,
             PackageCurrency, Resource, WingetPackage,
         },
-        confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
-        currency::SelfReplacement,
+        convergence::ApplyOutcome,
         machine::ReadMachine,
         machine::workspace_reading::{
             Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
@@ -98,22 +96,7 @@ async fn applying_reported_to(
         }],
     );
 
-    let enactment = apply(
-        &desired_state,
-        machine,
-        reporting.report(),
-        &Operator::AnsweredInAdvance,
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, reporting).await
 }
 
 fn built(members: &[&str]) -> CargoCommand {
