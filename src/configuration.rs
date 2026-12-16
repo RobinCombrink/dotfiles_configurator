@@ -68,8 +68,8 @@ pub use {
 };
 
 pub use machine_manifest_document::{
-    EstateName, Estates, EstatesRefused, MachineClass, NotRooted, RecordedSource, SlotsPerBank,
-    v1::{MachineManifest, RecordedRun, RepositoriesDirectory},
+    EstateName, MachineClass, NotRooted, RecordedSource, SlotsPerBank,
+    v1::{Estates, EstatesRefused, MachineManifest, RecordedRun, RepositoriesDirectory},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

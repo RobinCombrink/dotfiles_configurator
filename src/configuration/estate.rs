@@ -5,7 +5,10 @@ use {
         resource::{LinkSource, Symlink},
     },
     github_owner::{NotAnOwner, Owner},
-    machine_manifest_document::{Account, EstateName, Estates, EstatesRefused, MANIFEST_DIRECTORY},
+    machine_manifest_document::{
+        EstateName, MANIFEST_DIRECTORY,
+        v1::{Account, Estates, EstatesRefused},
+    },
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{

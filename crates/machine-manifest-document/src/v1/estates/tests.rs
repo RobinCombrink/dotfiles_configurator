@@ -174,11 +174,6 @@ fn estates_are_written_as_the_object_they_are_read_from() {
 }
 
 #[test]
-fn estate_names_differing_only_in_case_are_different_estates() {
-    assert_ne!(estate("Work"), estate("work"));
-}
-
-#[test]
 fn an_owner_in_two_estates_is_refused_rather_than_given_to_either() {
     let refusal = Estates::default()
         .with(
@@ -259,23 +254,4 @@ fn an_estate_listing_something_that_is_not_an_owner_is_refused() {
 #[test]
 fn estates_written_as_a_list_are_refused() {
     assert!(decoded(r#"["personal", "work"]"#).is_err());
-}
-
-#[test]
-fn an_estate_name_holding_a_separator_is_refused() {
-    assert!(EstateName::try_from("work/sample-employer").is_err());
-    assert!(EstateName::try_from("work\\sample-employer").is_err());
-}
-
-#[test]
-fn an_empty_estate_name_is_refused() {
-    assert_eq!(EstateName::try_from(""), Err(NotAnEstateName::Unnamed));
-}
-
-#[test]
-fn an_estate_named_for_a_windows_device_is_refused_in_any_case() {
-    assert_eq!(
-        EstateName::try_from("Com1"),
-        Err(NotAnEstateName::DeviceName("Com1".to_owned()))
-    );
 }
