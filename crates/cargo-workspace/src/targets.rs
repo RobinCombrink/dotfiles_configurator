@@ -367,11 +367,16 @@ impl<F: Files> Reading<'_, F> {
             Some(_) | None => self.holds_file("build.rs")?.then(|| "build.rs".to_owned()),
         };
         Ok(declared.map(|script| Target {
-            name: "build-script-build".to_owned(),
+            name: format!("build-script-{}", stem_of(&script)),
             kind: TargetKind::BuildScript,
             source: self.source(&script),
         }))
     }
+}
+
+fn stem_of(path: &str) -> &str {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
 
 #[cfg(test)]
