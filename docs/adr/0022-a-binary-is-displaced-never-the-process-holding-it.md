@@ -33,9 +33,10 @@ ending in `.exe` would become an invocable stale command. Displacement first del
 image of that exact name, which succeeds precisely when the old holder has exited, and `apply`
 sweeps the same suffix as a prepass over the directories this program displaces into. `plan`
 reports what survives as a notice and deletes nothing, per ADR 0006. The notice names each
-surviving image by its path, filters none of them, and says that a program already running it
-keeps the old build until that program restarts; it names no command, because this program does
-not know how anyone restarts their programs or which of them are services.
+surviving image by its path, filters none of them, and says that it is the old build of a binary
+replaced or removed while it was running, and that a program already running it goes on running
+that build until it stops; it names no command, because this program does not know how anyone
+restarts their programs or which of them are services.
 
 A resource whose displacement is itself refused reports `held`, which is neither `blocked` —
 something missing rather than in use — nor `failed`, which is a fault rather than an obstruction.
