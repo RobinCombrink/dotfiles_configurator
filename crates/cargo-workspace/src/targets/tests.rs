@@ -367,3 +367,22 @@ fn a_declared_binary_whose_name_matches_two_files_is_refused() {
     assert!(refused_as_unparsable(&fixture));
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
+
+#[test]
+fn a_build_script_at_a_stated_path_is_named_after_its_file() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "build = \"tools/generate.rs\"\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("tools/generate.rs", "fn main() {}");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert!(targets(&fixture).contains(&(
+        "build-script-generate".to_owned(),
+        vec!["custom-build".to_owned()],
+        beneath("tools/generate.rs")
+    )));
+}
