@@ -50,6 +50,21 @@ impl Fixture {
     }
 }
 
+pub fn root_cargo_locates_from(directory: &Path) -> std::path::PathBuf {
+    let mut asking = child_answer::git_environment::unredirected("cargo");
+    asking
+        .args(["locate-project", "--workspace", "--message-format", "plain"])
+        .current_dir(directory);
+    let answered = child_answer::ask(&mut asking)
+        .expect("cargo runs")
+        .required()
+        .expect("cargo locates a workspace");
+    Path::new(answered.said().expect("cargo answers in text").trim())
+        .parent()
+        .expect("a manifest lies in a directory")
+        .to_path_buf()
+}
+
 pub fn named(name: &str) -> cargo_names::PackageName {
     cargo_names::PackageName::try_from(name).expect("a package name")
 }

@@ -283,3 +283,53 @@ fn a_directory_under_no_repository_leaves_nothing_to_watch() {
 
     assert_eq!(directives.watched, Vec::<PathBuf>::new());
 }
+
+#[test]
+fn a_crate_naming_its_workspace_by_climbing_to_it_is_stamped() {
+    let mut seeding = seeding::seeding!();
+    let (workspace, _) = a_committed_workspace(&mut seeding);
+    let touched = a_commit(&mut seeding)
+        .holding(
+            &format!("{}/Cargo.toml", workspace.member),
+            "[package]\nname = \"member\"\nworkspace = \"../..\"\n\n\
+             [dependencies]\nreached.workspace = true\n",
+        )
+        .made_in(workspace.path());
+
+    assert_eq!(stamp_of(&workspace), touched.to_string());
+}
+
+#[test]
+fn a_crate_its_workspace_excludes_is_stamped_from_its_own_closure() {
+    let mut seeding = seeding::seeding!();
+    let (workspace, _) = a_committed_workspace(&mut seeding);
+    let parked = format!("parked-{}", word(&mut seeding));
+    a_commit(&mut seeding)
+        .holding(
+            "Cargo.toml",
+            &workspace.root_manifest.replacen(
+                "[workspace]\n",
+                &format!("[workspace]\nexclude = [\"{parked}\"]\n"),
+                1,
+            ),
+        )
+        .made_in(workspace.path());
+    a_commit(&mut seeding)
+        .holding(
+            &format!("{parked}/Cargo.toml"),
+            "[package]\nname = \"parked\"\n",
+        )
+        .made_in(workspace.path());
+    let touched = a_commit(&mut seeding)
+        .touching(&format!("{parked}/src/lib.rs"))
+        .made_in(workspace.path());
+    a_commit(&mut seeding)
+        .touching(&format!("{}/src/lib.rs", workspace.member))
+        .made_in(workspace.path());
+
+    let stamped = directives(&workspace.path().join(&parked))
+        .expect("an excluded crate is its own workspace")
+        .stamp;
+
+    assert_eq!(stamped, touched.to_string());
+}

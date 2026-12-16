@@ -2,7 +2,7 @@ use std::path::Path;
 
 use git_reading::{Repository, TreeId};
 
-use crate::seeders::{Fixture, named, package};
+use crate::seeders::{Fixture, named, package, root_cargo_locates_from};
 use crate::{AtCommit, LoadRefusal, MemberDirectory, WorkingTree, Workspace};
 
 #[test]
@@ -32,7 +32,94 @@ fn the_root_a_package_names_for_its_workspace_is_the_one_containing_it() {
 
     let found = WorkingTree::containing(&fixture.path().join("gate")).expect("a root is found");
 
-    assert_eq!(found.root(), fixture.path().join("gate/../elsewhere"));
+    assert_eq!(found.root(), fixture.path().join("elsewhere"));
+    assert_eq!(
+        found.root(),
+        root_cargo_locates_from(&fixture.path().join("gate"))
+    );
+}
+
+#[test]
+fn the_root_a_package_names_by_climbing_is_named_without_the_climb() {
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nworkspace = \"../..\"\n",
+        );
+
+    let found =
+        WorkingTree::containing(&fixture.path().join("tools/gate")).expect("a root is found");
+
+    assert_eq!(found.root(), fixture.path());
+    assert_eq!(
+        found.root(),
+        root_cargo_locates_from(&fixture.path().join("tools/gate"))
+    );
+}
+
+#[test]
+fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"alone\"]\n",
+        )
+        .package("gate", &package("gate"))
+        .package("alone", &package("alone"));
+
+    let found = WorkingTree::containing(&fixture.path().join("alone/src")).expect("a root");
+
+    assert_eq!(found.root(), fixture.path().join("alone"));
+    assert_eq!(
+        found.root(),
+        root_cargo_locates_from(&fixture.path().join("alone"))
+    );
+}
+
+#[test]
+fn a_package_a_globbing_workspace_excludes_is_its_own_root() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/parked\"]\n",
+        )
+        .package("tools/gate", &package("gate"))
+        .package("tools/parked", &package("parked"));
+
+    let found = WorkingTree::containing(&fixture.path().join("tools/parked")).expect("a root");
+
+    assert_eq!(found.root(), fixture.path().join("tools/parked"));
+    assert_eq!(
+        found.root(),
+        root_cargo_locates_from(&fixture.path().join("tools/parked"))
+    );
+}
+
+#[test]
+fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusion_covers_it() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"vendor/gate\"]\nexclude = [\"vendor\"]\n",
+        )
+        .package(
+            "vendor/gate",
+            &format!(
+                "{}[dependencies]\nmacros = {{ path = \"macros\" }}\n",
+                package("gate")
+            ),
+        )
+        .package("vendor/gate/macros", &package("macros"));
+
+    let found =
+        WorkingTree::containing(&fixture.path().join("vendor/gate/macros")).expect("a root");
+
+    assert_eq!(found.root(), fixture.path());
+    assert_eq!(
+        found.root(),
+        root_cargo_locates_from(&fixture.path().join("vendor/gate/macros"))
+    );
 }
 
 #[test]
