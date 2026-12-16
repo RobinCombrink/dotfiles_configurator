@@ -1911,7 +1911,7 @@ fn manifest_answers_for_owner_as_account(world: &mut MachineWorld, owner: String
     assert_eq!(
         estates
             .account_of(&Owner::try_from(owner.as_str()).expect("an owner"))
-            .map(machine_manifest_document::Account::as_declared),
+            .map(machine_manifest_document::v1::Account::as_declared),
         Some(account.as_str()),
         "expected {owner} answered for as {account}, got {estates:?}"
     );

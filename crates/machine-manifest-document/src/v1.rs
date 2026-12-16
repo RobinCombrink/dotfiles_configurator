@@ -1,11 +1,13 @@
+mod estates;
 mod repositories_directory;
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Estates, MachineClass, RecordedSource, SlotsPerBank};
+use crate::{MachineClass, RecordedSource, SlotsPerBank};
 
+pub use estates::{Account, Estates, EstatesRefused};
 pub use repositories_directory::RepositoriesDirectory;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

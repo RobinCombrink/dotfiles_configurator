@@ -1,6 +1,6 @@
 #![cfg_attr(test, allow(clippy::disallowed_macros))]
 
-mod estates;
+mod estate_name;
 mod generation;
 mod host;
 mod machine_class;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub use estates::{Account, EstateName, Estates, EstatesRefused, NotAnEstateName};
+pub use estate_name::{EstateName, NotAnEstateName};
 pub use generation::{EitherGeneration, GenerationRefused};
 pub use host::Host;
 pub use machine_class::MachineClass;
