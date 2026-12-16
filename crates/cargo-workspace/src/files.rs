@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::MemberDirectory;
-use crate::directory::MANIFEST;
+use crate::directory::{MANIFEST, placed_under};
 use crate::refusal::Fault;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,17 +42,11 @@ impl Disk {
     pub fn root(&self) -> &std::path::Path {
         &self.root
     }
-
-    fn located(&self, path: &str) -> std::path::PathBuf {
-        path.split('/')
-            .filter(|part| !part.is_empty())
-            .fold(self.root.clone(), |located, part| located.join(part))
-    }
 }
 
 impl Files for Disk {
     fn read(&self, path: &str) -> Result<Option<Vec<u8>>, Fault> {
-        let located = self.located(path);
+        let located = placed_under(&self.root, path);
         if located.is_dir() {
             return Ok(None);
         }
