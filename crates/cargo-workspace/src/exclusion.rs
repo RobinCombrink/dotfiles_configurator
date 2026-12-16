@@ -37,14 +37,14 @@ pub(crate) enum Placement {
 
 pub(crate) fn placement(
     table: &toml::Table,
-    relative: &MemberDirectory,
+    relative: impl FnOnce() -> Result<MemberDirectory, LoadRefusal>,
     manifest: &str,
 ) -> Result<Placement, LoadRefusal> {
     names_no_workspace(table, manifest)?;
     let Some(workspace) = table.get("workspace").and_then(toml::Value::as_table) else {
         return Ok(Placement::PassesOver);
     };
-    match Exclusion::of(workspace).excludes(relative) {
+    match Exclusion::of(workspace).excludes(&relative()?) {
         true => Ok(Placement::PassesOver),
         false => Ok(Placement::Holds),
     }

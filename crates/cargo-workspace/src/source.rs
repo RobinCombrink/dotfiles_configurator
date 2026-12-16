@@ -52,7 +52,12 @@ impl WorkingTree {
     }
 
     pub fn containing(directory: &Path) -> Result<Self, LoadRefusal> {
-        let directory = &normalised(directory);
+        let absolute =
+            std::path::absolute(directory).map_err(|error| LoadRefusal::ManifestUnreadable {
+                manifest: directory.join(MANIFEST).display().to_string(),
+                fault: Fault::Disk(error),
+            })?;
+        let directory = &normalised(&absolute);
         let no_root = || LoadRefusal::NoWorkspaceRoot {
             directory: directory.to_path_buf(),
         };
@@ -79,15 +84,17 @@ impl WorkingTree {
             if !manifest.is_file() {
                 continue;
             }
-            let relative = match package.strip_prefix(ancestor) {
-                Ok(relative) => MemberDirectory::of_relative(relative),
-                Err(_) => None,
-            }
-            .ok_or_else(|| LoadRefusal::ManifestUnreadable {
-                manifest: package.join(MANIFEST).display().to_string(),
-                fault: Fault::NotUtf8,
-            })?;
-            let placed = placement(&read(ancestor)?, &relative, &manifest.display().to_string())?;
+            let relative = || {
+                match package.strip_prefix(ancestor) {
+                    Ok(relative) => MemberDirectory::of_relative(relative),
+                    Err(_) => None,
+                }
+                .ok_or_else(|| LoadRefusal::ManifestUnreadable {
+                    manifest: package.join(MANIFEST).display().to_string(),
+                    fault: Fault::NotUtf8,
+                })
+            };
+            let placed = placement(&read(ancestor)?, relative, &manifest.display().to_string())?;
             match placed {
                 Placement::Holds => return Ok(Self::at(ancestor)),
                 Placement::PassesOver => {}

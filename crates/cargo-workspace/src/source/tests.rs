@@ -121,6 +121,45 @@ fn an_undecodable_name() -> OsString {
     OsString::from_wide(&[0x67, 0xD800, 0x65])
 }
 
+fn the_root_cargo_locates_from(relative: &str) -> bool {
+    let here = std::env::current_dir().expect("a current directory");
+    let found = WorkingTree::containing(Path::new(relative)).expect("a root is found");
+    found.root() == root_cargo_locates_from(&here.join(relative))
+}
+
+#[test]
+fn the_current_directory_spelled_as_a_dot_is_held_by_the_root_cargo_locates() {
+    assert!(the_root_cargo_locates_from("."));
+}
+
+#[test]
+fn a_relative_path_that_cancels_out_is_held_by_the_root_cargo_locates() {
+    assert!(the_root_cargo_locates_from("src/.."));
+}
+
+#[test]
+fn a_relative_path_climbing_to_a_sibling_package_is_held_by_the_root_cargo_locates() {
+    assert!(the_root_cargo_locates_from("../cargo-names"));
+}
+
+#[test]
+fn a_package_whose_path_does_not_decode_beneath_a_manifest_declaring_no_workspace_is_its_own_root()
+{
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new().package("", &package(&mut seeding, "host"));
+    let undecodable = fixture.path().join("parked").join(an_undecodable_name());
+    std::fs::create_dir_all(&undecodable).expect("an undecodable directory");
+    std::fs::write(
+        undecodable.join("Cargo.toml"),
+        package(&mut seeding, "gate"),
+    )
+    .expect("its manifest");
+
+    let found = WorkingTree::containing(&undecodable).expect("a root");
+
+    assert_eq!(found.root(), undecodable);
+}
+
 #[test]
 fn a_package_whose_path_does_not_decode_beneath_an_excluding_workspace_is_unreadable() {
     let mut seeding = seeding::seeding!();
