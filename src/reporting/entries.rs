@@ -618,15 +618,6 @@ impl<C: Clock> Presentation<C> {
             .map(|(_, row)| row)
     }
 
-    #[cfg(test)]
-    pub(super) fn status_of(&self, entry: &Entry, now: Instant) -> Option<EntryStatus> {
-        self.board
-            .rows
-            .iter()
-            .rfind(|row| row.entry == *entry)
-            .map(|row| row.status(now))
-    }
-
     pub(super) fn finished(&mut self, entry: &Entry, outcome: EntryOutcome, at: Instant) -> String {
         self.ended(entry, Ending::from(outcome), at)
     }
@@ -769,4 +760,4 @@ fn finished_row_style() -> ProgressStyle {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
