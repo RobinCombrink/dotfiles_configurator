@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use build_stamp::{UNRECORDED, Unstampable, directives};
-use cargo_workspace::LoadRefusal;
+use cargo_workspace::{LoadRefusal, UnsupportedLayout};
 use git_names::Commit;
 use git_seeding::{a_commit, a_repository, git, word};
 use seeding::Seeding;
@@ -285,10 +285,10 @@ fn a_directory_under_no_repository_leaves_nothing_to_watch() {
 }
 
 #[test]
-fn a_crate_naming_its_workspace_by_climbing_to_it_is_stamped() {
+fn a_crate_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     let mut seeding = seeding::seeding!();
     let (workspace, _) = a_committed_workspace(&mut seeding);
-    let touched = a_commit(&mut seeding)
+    a_commit(&mut seeding)
         .holding(
             &format!("{}/Cargo.toml", workspace.member),
             "[package]\nname = \"member\"\nedition = \"2024\"\nworkspace = \"../..\"\n\n\
@@ -296,7 +296,17 @@ fn a_crate_naming_its_workspace_by_climbing_to_it_is_stamped() {
         )
         .made_in(workspace.path());
 
-    assert_eq!(stamp_of(&workspace), touched.to_string());
+    let refusal = directives(&workspace.member_directory()).expect_err("an unsupported layout");
+
+    let Unstampable::Unloaded(LoadRefusal::LayoutUnsupported { manifest, layout }) = &refusal
+    else {
+        panic!("a crate naming its workspace was refused as {refusal:?}");
+    };
+    assert_eq!(*layout, UnsupportedLayout::NamedWorkspace);
+    assert_eq!(
+        Path::new(manifest),
+        workspace.path().join(&workspace.member).join("Cargo.toml")
+    );
 }
 
 #[test]

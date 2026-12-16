@@ -3,7 +3,9 @@ use std::path::Path;
 use git_reading::{Repository, TreeId};
 
 use crate::seeders::{Fixture, named, package, root_cargo_locates_from};
-use crate::{AtCommit, LoadRefusal, MemberDirectory, WorkingTree, Workspace};
+use crate::{
+    AtCommit, EDITION, LoadRefusal, MemberDirectory, UnsupportedLayout, WorkingTree, Workspace,
+};
 
 #[test]
 fn the_root_containing_a_member_is_the_nearest_manifest_declaring_a_workspace() {
@@ -18,44 +20,54 @@ fn the_root_containing_a_member_is_the_nearest_manifest_declaring_a_workspace() 
     assert_eq!(found.root(), fixture.path());
 }
 
+fn names_its_workspace(refusal: &LoadRefusal, manifest: &Path) -> bool {
+    matches!(
+        refusal,
+        LoadRefusal::LayoutUnsupported { manifest: named, layout: UnsupportedLayout::NamedWorkspace }
+            if Path::new(named) == manifest
+    )
+}
+
 #[test]
-fn the_root_a_package_names_for_its_workspace_is_the_one_containing_it() {
+fn a_package_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     let fixture = Fixture::new()
         .holding(
             "elsewhere/Cargo.toml",
             "[workspace]\nmembers = [\"../gate\"]\n",
         )
-        .holding("Cargo.toml", "[workspace]\nmembers = []\n")
         .package(
             "gate",
-            "[package]\nname = \"gate\"\nworkspace = \"../elsewhere\"\n",
+            &format!("[package]\nname = \"gate\"\nedition = \"{EDITION}\"\nworkspace = \"../elsewhere\"\n"),
         );
 
-    let found = WorkingTree::containing(&fixture.path().join("gate")).expect("a root is found");
+    let refusal = WorkingTree::containing(&fixture.path().join("gate")).expect_err("refused");
 
-    assert_eq!(found.root(), fixture.path().join("elsewhere"));
-    assert_eq!(
-        found.root(),
-        root_cargo_locates_from(&fixture.path().join("gate"))
+    assert!(
+        names_its_workspace(&refusal, &fixture.path().join("gate/Cargo.toml")),
+        "{refusal}"
     );
 }
 
 #[test]
-fn the_root_a_package_names_by_climbing_is_named_without_the_climb() {
+fn an_ancestor_naming_its_workspace_is_refused_as_an_unsupported_layout() {
+    let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .holding(
+            "elsewhere/Cargo.toml",
+            "[workspace]\nmembers = [\"../gate\"]\n",
+        )
         .package(
-            "tools/gate",
-            "[package]\nname = \"gate\"\nworkspace = \"../..\"\n",
-        );
+            "gate",
+            &format!("[package]\nname = \"gate\"\nedition = \"{EDITION}\"\nworkspace = \"../elsewhere\"\n"),
+        )
+        .package("gate/macros", &package(&mut seeding, "macros"));
 
-    let found =
-        WorkingTree::containing(&fixture.path().join("tools/gate")).expect("a root is found");
+    let refusal =
+        WorkingTree::containing(&fixture.path().join("gate/macros")).expect_err("refused");
 
-    assert_eq!(found.root(), fixture.path());
-    assert_eq!(
-        found.root(),
-        root_cargo_locates_from(&fixture.path().join("tools/gate"))
+    assert!(
+        names_its_workspace(&refusal, &fixture.path().join("gate/Cargo.toml")),
+        "{refusal}"
     );
 }
 

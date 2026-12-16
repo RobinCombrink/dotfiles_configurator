@@ -6,7 +6,7 @@ use cargo_toml::{AbstractFilesystem, DepsSet, Manifest};
 
 use crate::MemberDirectory;
 use crate::directory::MANIFEST;
-use crate::exclusion::{Exclusion, strings_in};
+use crate::exclusion::{Exclusion, Placement, names_no_workspace, placement, strings_in};
 use crate::files::{Files, Kind};
 use crate::lock::LOCK;
 use crate::member::{Binding, Dependency, DependencyKind, EDITION, Member, Resolver};
@@ -180,9 +180,7 @@ fn outside_dependencies(
         );
     }
     let name = name_of(read_there, directory)?;
-    let Some((inherited_from, workspace_read)) =
-        own_workspace_of(files, directory, &read_there.table)?
-    else {
+    let Some((inherited_from, workspace_read)) = own_workspace_of(files, directory)? else {
         return Err(LoadRefusal::InheritsUnheld {
             manifest,
             member: name,
@@ -214,31 +212,14 @@ fn outside_dependencies(
 fn own_workspace_of(
     files: &impl Files,
     directory: &MemberDirectory,
-    table: &toml::Table,
 ) -> Result<Option<(MemberDirectory, Read)>, LoadRefusal> {
-    let named = table
-        .get("package")
-        .and_then(|package| package.get("workspace"))
-        .and_then(toml::Value::as_str);
-    if let Some(named) = named {
-        let root = directory
-            .joined(named)
-            .ok_or_else(|| LoadRefusal::PathClimbsOut {
-                manifest: directory.manifest(),
-                path: named.to_owned(),
-            })?;
-        return Ok(read(files, &root)?.map(|read| (root, read)));
-    }
     let mut ancestor = Some(directory.clone());
     while let Some(at) = ancestor {
         if let Some(read) = read(files, &at)? {
-            let excluded = match read.table.get("workspace").and_then(toml::Value::as_table) {
-                None => true,
-                Some(workspace) => relative_to(directory, &at)
-                    .is_none_or(|relative| Exclusion::of(workspace).excludes(&relative)),
-            };
-            if !excluded {
-                return Ok(Some((at, read)));
+            let relative = relative_to(directory, &at);
+            match placement(&read.table, relative.as_ref(), &at.manifest())? {
+                Placement::Holds => return Ok(Some((at, read))),
+                Placement::PassesOver => {}
             }
         }
         ancestor = at.parent();
@@ -289,6 +270,7 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
     };
     let text = std::str::from_utf8(&bytes).map_err(|error| unparsable(error.to_string()))?;
     let table: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
+    names_no_workspace(&table, &manifest)?;
     if let Some((underscore, kebab)) = underscored_in(&table) {
         return Err(unparsable(format!(
             "`{underscore}` is unsupported as of the {EDITION} edition; instead use `{kebab}`"

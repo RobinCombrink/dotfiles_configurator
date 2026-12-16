@@ -1,4 +1,5 @@
 use crate::MemberDirectory;
+use crate::refusal::{LoadRefusal, UnsupportedLayout};
 
 pub(crate) struct Exclusion {
     excluded: Vec<MemberDirectory>,
@@ -26,6 +27,39 @@ impl Exclusion {
                 .any(|entry| entry.contains(directory.as_str()))
         };
         held(&self.excluded) && !held(&self.listed)
+    }
+}
+
+pub(crate) enum Placement {
+    Holds,
+    PassesOver,
+}
+
+pub(crate) fn placement(
+    table: &toml::Table,
+    relative: Option<&MemberDirectory>,
+    manifest: &str,
+) -> Result<Placement, LoadRefusal> {
+    names_no_workspace(table, manifest)?;
+    let Some(workspace) = table.get("workspace").and_then(toml::Value::as_table) else {
+        return Ok(Placement::PassesOver);
+    };
+    match relative.is_some_and(|relative| Exclusion::of(workspace).excludes(relative)) {
+        true => Ok(Placement::PassesOver),
+        false => Ok(Placement::Holds),
+    }
+}
+
+pub(crate) fn names_no_workspace(table: &toml::Table, manifest: &str) -> Result<(), LoadRefusal> {
+    match table
+        .get("package")
+        .and_then(|package| package.get("workspace"))
+    {
+        Some(_) => Err(LoadRefusal::LayoutUnsupported {
+            manifest: manifest.to_owned(),
+            layout: UnsupportedLayout::NamedWorkspace,
+        }),
+        None => Ok(()),
     }
 }
 
