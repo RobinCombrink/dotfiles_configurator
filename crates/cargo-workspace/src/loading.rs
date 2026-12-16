@@ -33,20 +33,108 @@ pub(crate) struct Loaded {
     pub lock: Option<Vec<u8>>,
 }
 
-struct Read {
+struct Raw {
     table: toml::Table,
-    manifest: Manifest,
+    text: String,
 }
 
-impl Read {
-    fn package(&self, manifest: &str) -> Result<&toml::Table, LoadRefusal> {
-        self.table
+impl Raw {
+    fn workspace(&self) -> Option<&toml::Table> {
+        self.table.get("workspace").and_then(toml::Value::as_table)
+    }
+
+    fn workspace_manifest(&self, manifest: &str) -> Result<Option<Manifest>, LoadRefusal> {
+        let Some(workspace) = self.table.get("workspace") else {
+            return Ok(None);
+        };
+        let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
+            manifest: manifest.to_owned(),
+            reason,
+        };
+        let only = toml::Table::from_iter([("workspace".to_owned(), workspace.clone())]);
+        let text = toml::to_string(&only).map_err(|error| unparsable(error.to_string()))?;
+        Manifest::from_str(&text)
+            .map(Some)
+            .map_err(|error| unparsable(error.to_string()))
+    }
+}
+
+struct Parsed {
+    table: toml::Table,
+    package: toml::Table,
+    manifest: Manifest,
+    name: PackageName,
+    inherited: BTreeMap<String, toml::Value>,
+}
+
+impl Parsed {
+    fn of(
+        raw: &Raw,
+        directory: &MemberDirectory,
+        workspace: Option<&toml::Table>,
+    ) -> Result<Self, LoadRefusal> {
+        let manifest = directory.manifest();
+        let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
+            manifest: manifest.clone(),
+            reason,
+        };
+        let package = raw
+            .table
             .get("package")
             .and_then(toml::Value::as_table)
-            .ok_or_else(|| LoadRefusal::ManifestUnparsable {
-                manifest: manifest.to_owned(),
-                reason: "it declares no [package]".to_owned(),
-            })
+            .ok_or_else(|| unparsable("it declares no [package]".to_owned()))?;
+        supported_edition(package, workspace, &manifest)?;
+        names_no_workspace(&raw.table, &manifest)?;
+        if let Some((underscore, kebab)) = underscored_in(&raw.table) {
+            return Err(unparsable(format!(
+                "`{underscore}` is unsupported as of the {EDITION} edition; instead use `{kebab}`"
+            )));
+        }
+        let parsed =
+            Manifest::from_str(&raw.text).map_err(|error| unparsable(error.to_string()))?;
+        let name = PackageName::try_from(
+            package
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default(),
+        )
+        .map_err(|refusal| unparsable(refusal.to_string()))?;
+        let inherited = inherited_by(wanted_by(&raw.table), &name, workspace, &manifest)?;
+        Ok(Self {
+            table: raw.table.clone(),
+            package: package.clone(),
+            manifest: parsed,
+            name,
+            inherited,
+        })
+    }
+
+    fn completed(
+        &self,
+        files: &impl Files,
+        directory: &MemberDirectory,
+        workspace: Option<(&Raw, &MemberDirectory)>,
+    ) -> Result<Manifest, LoadRefusal> {
+        let workspace = match workspace {
+            Some((raw, root)) => raw.workspace_manifest(&root.manifest())?,
+            None => None,
+        };
+        let mut completed = self.manifest.clone();
+        completed
+            .complete_from_abstract_filesystem(
+                Beneath {
+                    files,
+                    directory: directory.clone(),
+                },
+                workspace
+                    .as_ref()
+                    .map(|workspace| (workspace, Path::new(""))),
+            )
+            .map_err(|error| LoadRefusal::ManifestUnparsable {
+                manifest: directory.manifest(),
+                reason: error.to_string(),
+            })?;
+        Ok(completed)
     }
 }
 
@@ -61,7 +149,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
         manifest: root_directory.manifest(),
         fault: Fault::Absent,
     })?;
-    let workspace = root.table.get("workspace").and_then(toml::Value::as_table);
+    let workspace = root.workspace();
     let root_package = root.table.get("package").and_then(toml::Value::as_table);
     if workspace.is_none() && root_package.is_none() {
         return Err(LoadRefusal::ManifestUnparsable {
@@ -118,8 +206,21 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             true => None,
             false => Some(read(files, &directory)?.ok_or_else(|| missing(&directory, origin))?),
         };
-        let manifest = read_here.as_ref().unwrap_or(&root);
-        let member = member_of(files, &directory, manifest, &root, resolver)?;
+        let parsed = Parsed::of(read_here.as_ref().unwrap_or(&root), &directory, workspace)?;
+        let binding = Binding {
+            profile: root.table.get("profile").cloned(),
+            patch: root.table.get("patch").cloned(),
+            replace: root.table.get("replace").cloned(),
+            resolver,
+            inherited: parsed.inherited.clone(),
+        };
+        let member = member_of(
+            files,
+            &directory,
+            &parsed,
+            workspace.map(|_| (&root, &root_directory)),
+            binding,
+        )?;
         for dependency in &member.dependencies {
             let Some(path) = &dependency.path else {
                 continue;
@@ -169,59 +270,38 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
 fn outside_dependencies(
     files: &impl Files,
     directory: &MemberDirectory,
-    read_there: &Read,
+    raw: &Raw,
 ) -> Result<Vec<Dependency>, LoadRefusal> {
-    let manifest = directory.manifest();
-    let package = read_there.package(&manifest)?;
-    let wanted = wanted_by(&read_there.table);
-    let Some(first) = wanted.first() else {
-        supported_edition(package, &BTreeMap::new(), &manifest)?;
+    let held = match wanted_by(&raw.table).keys.is_empty() {
+        true => None,
+        false => own_workspace_of(files, directory)?,
+    };
+    let parsed = Parsed::of(
+        raw,
+        directory,
+        held.as_ref().and_then(|(_, raw)| raw.workspace()),
+    )?;
+    let Some((inherited_from, workspace_raw)) = held else {
         return dependencies_of(
-            &read_there.manifest,
+            &parsed.manifest,
             directory,
             Reading::Outside {
                 inherited_from: directory.clone(),
             },
         );
     };
-    let name = name_of(read_there, directory)?;
-    let Some((inherited_from, workspace_read)) = own_workspace_of(files, directory)? else {
-        return Err(LoadRefusal::InheritsUnheld {
-            manifest,
-            member: name,
-            key: first,
-        });
-    };
-    let workspace = workspace_read
-        .table
-        .get("workspace")
-        .and_then(toml::Value::as_table);
-    let inherited = inherited_by(wanted, &name, workspace, &manifest)?;
-    supported_edition(package, &inherited, &manifest)?;
-    let mut completed = read_there.manifest.clone();
-    completed
-        .complete_from_abstract_filesystem(
-            Beneath {
-                files,
-                directory: directory.clone(),
-            },
-            Some((&workspace_read.manifest, Path::new(""))),
-        )
-        .map_err(|error| LoadRefusal::ManifestUnparsable {
-            manifest: manifest.clone(),
-            reason: error.to_string(),
-        })?;
+    let completed = parsed.completed(files, directory, Some((&workspace_raw, &inherited_from)))?;
     dependencies_of(&completed, directory, Reading::Outside { inherited_from })
 }
 
 fn own_workspace_of(
     files: &impl Files,
     directory: &MemberDirectory,
-) -> Result<Option<(MemberDirectory, Read)>, LoadRefusal> {
+) -> Result<Option<(MemberDirectory, Raw)>, LoadRefusal> {
     for (at, beneath) in directory.climbing() {
-        if let Some(read) = read(files, &at)? {
-            match placement(&read.table, &beneath, &at.manifest())? {
-                Placement::Holds => return Ok(Some((at, read))),
+        if let Some(raw) = read(files, &at)? {
+            match placement(&raw.table, &beneath, &at.manifest())? {
+                Placement::Holds => return Ok(Some((at, raw))),
                 Placement::PassesOver => {}
             }
         }
@@ -243,7 +323,7 @@ fn missing(directory: &MemberDirectory, origin: Origin) -> LoadRefusal {
     }
 }
 
-fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>, LoadRefusal> {
+fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Raw>, LoadRefusal> {
     let manifest = directory.manifest();
     let Some(bytes) = files
         .read(&manifest)
@@ -260,21 +340,9 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
     };
     let text = std::str::from_utf8(&bytes).map_err(|error| unparsable(error.to_string()))?;
     let table: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
-    if let Some(package) = table.get("package").and_then(toml::Value::as_table)
-        && !package.get("edition").is_some_and(opts_into_the_workspace)
-    {
-        supported_edition(package, &BTreeMap::new(), &manifest)?;
-    }
-    names_no_workspace(&table, &manifest)?;
-    if let Some((underscore, kebab)) = underscored_in(&table) {
-        return Err(unparsable(format!(
-            "`{underscore}` is unsupported as of the {EDITION} edition; instead use `{kebab}`"
-        )));
-    }
-    let manifest_read = Manifest::from_str(text).map_err(|error| unparsable(error.to_string()))?;
-    Ok(Some(Read {
+    Ok(Some(Raw {
         table,
-        manifest: manifest_read,
+        text: text.to_owned(),
     }))
 }
 
@@ -307,12 +375,17 @@ fn underscored_in(table: &toml::Table) -> Option<Spelling> {
 
 fn supported_edition(
     package: &toml::Table,
-    inherited: &BTreeMap<String, toml::Value>,
+    workspace: Option<&toml::Table>,
     manifest: &str,
 ) -> Result<(), LoadRefusal> {
     let stated = match package.get("edition") {
         Some(edition) if opts_into_the_workspace(edition) => {
-            inherited.get(&WantedKey::entry("package", "edition").spelled())
+            match workspace
+                .and_then(|workspace| WantedKey::entry("package", "edition").held_in(workspace))
+            {
+                Some(held) => Some(held),
+                None => return Ok(()),
+            }
         }
         stated => stated,
     };
@@ -351,68 +424,27 @@ fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
         })
 }
 
-fn name_of(read: &Read, directory: &MemberDirectory) -> Result<PackageName, LoadRefusal> {
-    let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
-        manifest: directory.manifest(),
-        reason,
-    };
-    let package = read
-        .manifest
-        .package
-        .as_ref()
-        .ok_or_else(|| unparsable("it declares no [package]".to_owned()))?;
-    PackageName::try_from(package.name()).map_err(|refusal| unparsable(refusal.to_string()))
-}
-
 fn member_of(
     files: &impl Files,
     directory: &MemberDirectory,
-    read: &Read,
-    root: &Read,
-    resolver: Resolver,
+    parsed: &Parsed,
+    workspace: Option<(&Raw, &MemberDirectory)>,
+    binding: Binding,
 ) -> Result<Member, LoadRefusal> {
-    let manifest = directory.manifest();
-    let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
-        manifest: manifest.clone(),
-        reason,
-    };
-    let package = read.package(&manifest)?;
-    let name = name_of(read, directory)?;
-    let workspace = root.table.get("workspace").and_then(toml::Value::as_table);
-    let binding = Binding {
-        profile: root.table.get("profile").cloned(),
-        patch: root.table.get("patch").cloned(),
-        replace: root.table.get("replace").cloned(),
-        resolver,
-        inherited: inherited_by(wanted_by(&read.table), &name, workspace, &manifest)?,
-    };
-    supported_edition(package, &binding.inherited, &manifest)?;
-
-    let mut completed = read.manifest.clone();
-    let workspace_manifest = workspace.map(|_| (&root.manifest, Path::new("")));
-    completed
-        .complete_from_abstract_filesystem(
-            Beneath {
-                files,
-                directory: directory.clone(),
-            },
-            workspace_manifest,
-        )
-        .map_err(|error| unparsable(error.to_string()))?;
-
+    let completed = parsed.completed(files, directory, workspace)?;
     Ok(Member {
         targets: targets_of(
             files,
             &Package {
                 directory,
-                name: name.as_str(),
-                table: &read.table,
-                manifest: &read.manifest,
+                name: parsed.name.as_str(),
+                table: &parsed.table,
+                manifest: &parsed.manifest,
             },
         )?,
         dependencies: dependencies_of(&completed, directory, Reading::Member)?,
-        metadata: package.get("metadata").cloned(),
-        name,
+        metadata: parsed.package.get("metadata").cloned(),
+        name: parsed.name.clone(),
         directory: directory.clone(),
         binding,
     })
@@ -454,12 +486,6 @@ impl WantedKey {
 
 struct Wanted {
     keys: BTreeSet<WantedKey>,
-}
-
-impl Wanted {
-    fn first(&self) -> Option<String> {
-        self.keys.first().map(WantedKey::spelled)
-    }
 }
 
 fn wanted_by(member: &toml::Table) -> Wanted {
