@@ -26,10 +26,9 @@ commit it reports or its own `--version` could not be read. No convergence site 
 around it.
 The chain still carries this program's own sentences, and no test can tell one read failure from
 another. What a read failure is — a fact enum per reader, one shared vocabulary, or the chain kept as
-the reader's report — retypes the `ReadMachine` seam, and is owned by the dotfiles issue
-[a machine read's failure crosses into convergence as a rendered
-chain](https://github.com/RobinCombrink/dotfiles/issues/1375), as ADR 0024 leaves widening a failure
-vocabulary to the work that owns it.
+the reader's report — retypes the `ReadMachine` seam, and is left to the change that retypes it,
+since a machine read's failure crossing into convergence as a rendered chain is that seam's
+question rather than a reason's.
 
 ## Considered options
 

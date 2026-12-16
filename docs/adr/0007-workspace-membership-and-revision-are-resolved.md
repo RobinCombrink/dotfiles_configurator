@@ -11,9 +11,9 @@ that workspace rather than written down beside it.
 A declared revision is a copy of something the repository already holds — the crate's content —
 and the copy rots. Measured on 2026-08-01 against four declared crates: two named content older
 than the repository's own, and all four reported converged, because the comparison ran between
-the declared revision and the installed one and never reached the repository at all. dotfiles ADR
-0007 describes the subtree comparison that would have caught it; this decision is that comparison
-existing.
+the declared revision and the installed one and never reached the repository at all. Comparing
+the crate's content at the installed commit with the repository's, the subtree a fingerprint
+hashes, would have caught it; this decision is that comparison existing.
 
 Only a crate whose repository this configuration has cloned can be declared this way, because
 only then is its revision derivable. A third-party crate from git cannot: nothing local answers
@@ -24,11 +24,12 @@ kind, and the registry covers the ordinary way to install someone else's crate.
 ## Considered options
 
 - **One resource for the whole workspace**, reinstalling every member whenever any of them
-  changes. Simpler, and it makes a new crate need no edit at all. Rejected on cost: installing
-  from git rebuilds from a clean checkout, and dotfiles ADR 0007 measured `ci-checks` cold at
-  6m23s against `stop-gate`'s 11s, so an eleven-second change would drag six and a half minutes
-  behind it on a pull. Per-crate fingerprints keep that granularity; membership is still resolved
-  from the workspace, so adding a crate still needs no edit.
+  changes. Simpler, and it makes a new crate need no edit at all. Rejected on cost: an install
+  builds a member from a clean checkout, and one member pulling an HTTP client stack measured 6m23s
+  cold against 11s for one depending only on serde, serde_json and sha2, so an eleven-second
+  change would drag six and a half minutes behind it on a pull. Per-crate fingerprints keep that
+  granularity; membership is still resolved from the workspace, so adding a crate still needs no
+  edit.
 - **Keep the declared revision and report when it is stale.** Closes the gap between the decision
   and the code without removing the copy, so the value can still be wrong — only now it announces
   itself. Rejected as fixing the symptom.
@@ -43,8 +44,8 @@ kind, and the registry covers the ordinary way to install someone else's crate.
 
 - **Desired state is the crate's content at the tracked remote branch, not at the local commit.**
   An unpushed commit is not installable, so treating it as desired would produce drift no run
-  could close. This makes the reading of dotfiles ADR 0007's "committed and pushed" into
-  something the model enforces rather than something an author remembers.
+  could close. This makes "a member installs only what was committed and pushed" something the
+  model enforces rather than something an author remembers.
 - **A crate whose installed commit is absent from the local clone cannot be assessed.** Cargo
   records the commit it resolved; comparing content requires that commit locally. Where it is
   missing — installed elsewhere, or force-pushed away — the crate reports as unreadable rather
@@ -66,9 +67,9 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   transitive dependency counts by construction and a lockfile change reaching only other crates
   leaves this one converged. The lockfile records edges for every platform and for
   dev-dependencies without telling them apart, so the closure takes them all: over-reaching
-  rebuilds a crate a narrower reading would have spared, and never misses one it needed. Measured
-  over dotfiles' 85 lockfile-changing commits from 2026-08-29 to 2026-09-29, hashing the whole
-  lockfile would have rebuilt 2,263 crates and the closure rebuilds 268.
+  rebuilds a crate a narrower reading would have spared, and never misses one it needed. Over the
+  85 lockfile-changing commits of the workspace measured, from 2026-08-29 to 2026-09-29, hashing
+  the whole lockfile would have rebuilt 2,263 crates and the closure rebuilds 268.
 - **The workspace manifest is fingerprinted by the part that binds the crate**: what every member
   is bound by without opting in — the resolver cargo applies, profiles, `[patch]` and `[replace]`
   — and only what the crate opts into: each `[workspace.package]` field it marks
@@ -78,8 +79,8 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   written as that one resolved value whichever spelling yields it. Membership, and whatever only
   another crate inherits, say nothing about how this one is built. The part is read as TOML and
   written back with its keys sorted, so the order a manifest is written in never moves the
-  fingerprint. None of
-  dotfiles' 21 root-manifest commits in the same month changed more than membership.
+  fingerprint. None of that workspace's 21 root-manifest commits in the same month changed more
+  than membership.
 - **A workspace that cannot be read refuses the whole run.** Cloned but with no tracked remote
   branch, an unparseable manifest, a member named by a glob other than a `<dir>/*` member, a
   member inheriting what the manifest does not hold, no lockfile, or a lockfile naming a

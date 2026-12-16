@@ -24,10 +24,11 @@ stale is still installed. A member is unassessable while cargo's bin directory i
 the search path, a requirement observed under ADR 0004 like any other.
 
 Cargo's install record is a record of past runs, which the configurator's actual state is never
-read from. The binary is the machine's own answer: dotfiles ADR 0049 stamps every binary in that
-workspace with the commit it was built from, and dotfiles' workspace test holds every bin crate to
-it. Measured 2026-10-05 on Windows 11, `stop-gate --version` printed
-`stop-gate e54928664eb4222b2ea79c7ef56126c5c58c7e01`.
+read from. The binary is the machine's own answer: every binary of a workspace taking
+`build-stamp` reports the commit it was built from
+([ADR 0049](0049-every-binary-of-a-workspace-taking-build-stamp-reports-its-build.md)), and each
+such workspace holds its own bin crates to it by a test of its own. Measured 2026-10-05 on
+Windows 11, `stop-gate --version` printed `stop-gate e54928664eb4222b2ea79c7ef56126c5c58c7e01`.
 
 This supersedes ADR 0021's rule that a member drifts by a stat of each binary beside the commit
 the install record names, and ADR 0007's consequence that a member whose installed commit the
