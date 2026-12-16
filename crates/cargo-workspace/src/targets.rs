@@ -5,7 +5,7 @@ use cargo_toml::Product;
 
 use crate::MemberDirectory;
 use crate::files::{Files, Kind};
-use crate::member::{Edition, Target, TargetKind, TargetSource};
+use crate::member::{Target, TargetKind, TargetSource};
 use crate::refusal::LoadRefusal;
 
 const CARGO_BUILD_DIRECTORIES: [&str; 4] = ["deps", "examples", "build", "incremental"];
@@ -13,7 +13,6 @@ const CARGO_BUILD_DIRECTORIES: [&str; 4] = ["deps", "examples", "build", "increm
 pub(crate) struct Package<'read> {
     pub directory: &'read MemberDirectory,
     pub name: &'read str,
-    pub edition: Edition,
     pub table: &'read toml::Table,
     pub manifest: &'read cargo_toml::Manifest,
 }
@@ -24,7 +23,6 @@ struct Family {
     noun: &'static str,
     directory: &'static str,
     products: fn(&cargo_toml::Manifest) -> &[Product],
-    takes_legacy_paths: bool,
 }
 
 fn binaries(manifest: &cargo_toml::Manifest) -> &[Product] {
@@ -49,7 +47,6 @@ const BINARIES: Family = Family {
     noun: "bin",
     directory: "src/bin",
     products: binaries,
-    takes_legacy_paths: true,
 };
 
 const EXAMPLES: Family = Family {
@@ -58,7 +55,6 @@ const EXAMPLES: Family = Family {
     noun: "example",
     directory: "examples",
     products: examples,
-    takes_legacy_paths: false,
 };
 
 const TESTS: Family = Family {
@@ -67,7 +63,6 @@ const TESTS: Family = Family {
     noun: "test",
     directory: "tests",
     products: tests,
-    takes_legacy_paths: false,
 };
 
 const BENCHES: Family = Family {
@@ -76,7 +71,6 @@ const BENCHES: Family = Family {
     noun: "bench",
     directory: "benches",
     products: benches,
-    takes_legacy_paths: false,
 };
 
 struct Inferred {
@@ -90,10 +84,8 @@ pub(crate) fn targets_of(
 ) -> Result<Vec<Target>, LoadRefusal> {
     let reading = Reading { files, package };
     let mut targets = Vec::new();
-    let library = reading.library()?;
-    let has_library = library.is_some();
-    targets.extend(library);
-    for (name, source) in reading.family(&BINARIES, &reading.inferred_binaries()?, has_library)? {
+    targets.extend(reading.library()?);
+    for (name, source) in reading.family(&BINARIES, &reading.inferred_binaries()?)? {
         if CARGO_BUILD_DIRECTORIES.contains(&name.as_str()) {
             return Err(reading.unparsable(format!(
                 "the binary {name} is named for a directory cargo builds into"
@@ -113,7 +105,7 @@ pub(crate) fn targets_of(
         (&BENCHES, TargetKind::Bench),
     ] {
         let inferred = reading.rust_files_beneath(family.directory)?;
-        for (name, source) in reading.family(family, &inferred, has_library)? {
+        for (name, source) in reading.family(family, &inferred)? {
             targets.push(Target {
                 name,
                 kind: kind.clone(),
@@ -253,7 +245,6 @@ impl<F: Files> Reading<'_, F> {
         &self,
         family: &Family,
         inferred: &[Inferred],
-        has_library: bool,
     ) -> Result<Vec<(String, TargetSource)>, LoadRefusal> {
         let automatic = self
             .package_key(family.automatic)
@@ -274,14 +265,14 @@ impl<F: Files> Reading<'_, F> {
                             paths.insert(source.clone());
                             source
                         }
-                        None => self.inferred_path(family, &name, inferred, has_library)?,
+                        None => self.inferred_path(family, &name, inferred)?,
                     };
                     if !names.insert(name.clone()) {
                         return Err(self.duplicated(family, &name));
                     }
                     targets.push((name, source));
                 }
-                automatic.unwrap_or(self.package.edition != Edition::E2015)
+                automatic.unwrap_or(true)
             }
         };
         if discovers {
@@ -310,22 +301,9 @@ impl<F: Files> Reading<'_, F> {
         family: &Family,
         name: &str,
         inferred: &[Inferred],
-        has_library: bool,
     ) -> Result<TargetSource, LoadRefusal> {
         if let Some(found) = inferred.iter().find(|found| found.name == name) {
             return Ok(self.source(&found.relative));
-        }
-        if family.takes_legacy_paths && self.package.edition == Edition::E2015 {
-            let legacy = [
-                (!has_library).then(|| format!("src/{name}.rs")),
-                Some("src/main.rs".to_owned()),
-                Some("src/bin/main.rs".to_owned()),
-            ];
-            for candidate in legacy.into_iter().flatten() {
-                if self.holds_file(&candidate)? {
-                    return Ok(self.source(&candidate));
-                }
-            }
         }
         Err(self.unparsable(format!(
             "can't find `{name}` {noun} at `{directory}/{name}.rs` or `{directory}/{name}/main.rs`",

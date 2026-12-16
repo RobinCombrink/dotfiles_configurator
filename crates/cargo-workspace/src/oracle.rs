@@ -6,7 +6,7 @@ use child_answer::{Answered, CouldNotAsk, NotText, ask};
 use serde::Deserialize;
 
 use crate::directory::normalised;
-use crate::member::{DependencyKind, Member, TargetSource};
+use crate::member::{DependencyKind, EDITION, Member, TargetSource};
 use crate::{MemberDirectory, WorkingTree, Workspace};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -154,7 +154,7 @@ fn compared(
 fn view_of(member: &Member) -> View {
     View {
         manifest: member.manifest(),
-        edition: member.edition().to_string(),
+        edition: EDITION.to_owned(),
         targets: member
             .targets()
             .iter()

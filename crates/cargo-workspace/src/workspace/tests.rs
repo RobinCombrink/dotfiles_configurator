@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use seeding::Seeding;
 
-use crate::seeders::{Fixture, locked, named, package, package_in_edition};
+use crate::seeders::{Fixture, locked, named, package, package_with};
 use crate::{
-    Build, DependencyKind, Edition, Fault, LoadRefusal, LockRefusal, MemberDirectory, Reached,
+    Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, MemberDirectory, Reached,
     Resolver, TargetSource, Test, WorkingTree, Workspace,
 };
 
@@ -370,7 +370,7 @@ fn a_workspace_without_a_lock_offers_no_lock_closure() {
 }
 
 #[test]
-fn every_member_has_a_binding_holding_the_resolver_its_root_implies() {
+fn every_member_has_a_binding_holding_the_resolver_the_edition_implies() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
@@ -384,7 +384,29 @@ fn every_member_has_a_binding_holding_the_resolver_its_root_implies() {
             .expect("the gate")
             .binding()
             .resolver(),
-        Resolver::V1
+        Resolver::V3
+    );
+}
+
+#[test]
+fn a_resolver_the_root_states_binds_every_member() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\nresolver = \"2\"\n",
+        )
+        .package("tools/gate", &package(&mut seeding, "gate"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(
+        workspace
+            .member(&named("gate"))
+            .expect("the gate")
+            .binding()
+            .resolver(),
+        Resolver::V2
     );
 }
 
@@ -443,28 +465,6 @@ fn a_profile_set_at_the_root_binds_every_member() {
 }
 
 #[test]
-fn a_member_inheriting_its_edition_has_the_edition_its_workspace_holds() {
-    let fixture = Fixture::new()
-        .holding(
-            "Cargo.toml",
-            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2021\"\n",
-        )
-        .package(
-            "tools/gate",
-            "[package]\nname = \"gate\"\nedition.workspace = true\n",
-        );
-
-    assert_eq!(
-        fixture
-            .workspace()
-            .member(&named("gate"))
-            .expect("the gate")
-            .edition(),
-        Edition::E2021
-    );
-}
-
-#[test]
 fn a_member_declaring_binaries_has_them_and_the_one_its_main_file_implies() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
@@ -472,7 +472,7 @@ fn a_member_declaring_binaries_has_them_and_the_one_its_main_file_implies() {
             "",
             &format!(
                 "{}[[bin]]\nname = \"census\"\npath = \"src/bin/census.rs\"\n",
-                package_in_edition(&mut seeding, "mining", "2021")
+                package(&mut seeding, "mining")
             ),
         )
         .holding("src/main.rs", "fn main() {}")
@@ -668,13 +668,89 @@ fn a_workspace_whose_lock_lacks_a_members_entry_still_lists_the_member() {
     assert!(workspace.member(&named("gate")).is_some());
 }
 
-#[test]
-fn an_edition_cargo_does_not_have_is_unrecognised() {
-    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\nedition = \"2027\"\n");
-
-    assert!(matches!(
+fn edition_refused(fixture: &Fixture, manifest: &str, stated: Option<&str>) -> bool {
+    matches!(
         fixture.loaded(),
-        Err(LoadRefusal::EditionUnrecognised { edition, .. }) if edition == "2027"
+        Err(LoadRefusal::EditionUnsupported { manifest: refused, stated: edition })
+            if refused == manifest && edition.as_deref() == stated
+    )
+}
+
+#[test]
+fn a_package_stating_another_edition_is_refused() {
+    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\nedition = \"2021\"\n");
+
+    assert!(edition_refused(&fixture, "Cargo.toml", Some("2021")));
+}
+
+#[test]
+fn a_package_stating_no_edition_is_refused() {
+    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\n");
+
+    assert!(edition_refused(&fixture, "Cargo.toml", None));
+}
+
+#[test]
+fn a_package_inheriting_another_edition_is_refused() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2021\"\n",
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nedition.workspace = true\n",
+        );
+
+    assert!(edition_refused(
+        &fixture,
+        "tools/gate/Cargo.toml",
+        Some("2021")
+    ));
+}
+
+#[test]
+fn a_package_inheriting_the_supported_edition_loads() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"{EDITION}\"\n"
+            ),
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nedition.workspace = true\n",
+        );
+
+    assert!(fixture.workspace().member(&named("gate")).is_some());
+}
+
+#[test]
+fn an_outside_package_stating_another_edition_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"vendored\"]\n",
+        )
+        .package(
+            "gate",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[dependencies]\nouter = { path = \"../vendored/outer\" }\n",
+            ),
+        )
+        .package(
+            "vendored/outer",
+            "[package]\nname = \"outer\"\nedition = \"2018\"\n",
+        );
+
+    assert!(edition_refused(
+        &fixture,
+        "vendored/outer/Cargo.toml",
+        Some("2018")
     ));
 }
 
@@ -849,118 +925,67 @@ fn a_target_whose_file_lies_outside_the_root_is_held_as_outside() {
     );
 }
 
-fn gate_of_edition(edition: &str, rest: &str) -> String {
-    format!("[package]\nname = \"gate\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{rest}")
-}
-
-fn underscored_tables(edition: &str) -> Fixture {
-    let mut seeding = seeding::seeding!();
+fn a_gate_spelling(seeding: &mut Seeding, rest: &str) -> Fixture {
+    let gate = package_with(seeding, "gate", rest);
     Fixture::new()
-        .package(
-            "",
-            &gate_of_edition(
-                edition,
-                "\n[build_dependencies]\nshared = { path = \"shared\" }\n\n\
-                 [dev_dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
-                 [target.'cfg(unix)'.dev_dependencies]\nunixy = { path = \"unixy\" }\n",
-            ),
-        )
-        .package("shared", &package(&mut seeding, "shared"))
-        .package("fixtures", &package(&mut seeding, "fixtures"))
-        .package("unixy", &package(&mut seeding, "unixy"))
+        .package("", &gate)
+        .package("shared", &package(seeding, "shared"))
+        .package("fixtures", &package(seeding, "fixtures"))
 }
 
-#[test]
-fn dependency_tables_spelled_with_an_underscore_are_read_before_the_2024_edition() {
-    let fixture = underscored_tables("2021");
-
-    let workspace = fixture.workspace();
-
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    let gate = workspace.member(&named("gate")).expect("the gate");
-    assert_eq!(directories(&workspace.closure::<Build>(gate)), ["shared"]);
-}
-
-#[test]
-fn dependency_tables_spelled_with_an_underscore_are_refused_from_the_2024_edition() {
-    let fixture = underscored_tables("2024");
-
-    assert!(matches!(
+fn refused_as_unparsable_at_the_root(fixture: &Fixture) -> bool {
+    matches!(
         fixture.loaded(),
         Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    ));
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    )
 }
 
 #[test]
-fn an_underscored_table_is_refused_under_a_2024_edition_the_package_inherits() {
+fn a_dependency_table_spelled_with_an_underscore_is_refused() {
     let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .package(
-            "",
-            "[package]\nname = \"gate\"\nversion = \"0.1.0\"\nedition.workspace = true\n\n\
-             [workspace]\n\n[workspace.package]\nedition = \"2024\"\n\n\
-             [build_dependencies]\nshared = { path = \"shared\" }\n",
-        )
-        .package("shared", &package(&mut seeding, "shared"));
+    let fixture = a_gate_spelling(
+        &mut seeding,
+        "\n[build_dependencies]\nshared = { path = \"shared\" }\n",
+    );
 
-    assert!(matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    ));
+    assert!(refused_as_unparsable_at_the_root(&fixture));
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
 #[test]
-fn a_table_spelled_both_ways_is_read_from_its_hyphenated_spelling() {
+fn a_platform_dependency_table_spelled_with_an_underscore_is_refused() {
     let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .package(
-            "",
-            &gate_of_edition(
-                "2021",
-                "\n[dev-dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
-                 [dev_dependencies]\nother = { path = \"other\" }\n",
-            ),
-        )
-        .package("fixtures", &package(&mut seeding, "fixtures"))
-        .package("other", &package(&mut seeding, "other"));
-
-    let workspace = fixture.workspace();
-
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    assert_eq!(
-        workspace
-            .member(&named("gate"))
-            .expect("the gate")
-            .dependencies()
-            .iter()
-            .map(|dependency| dependency.package().to_string())
-            .collect::<Vec<_>>(),
-        ["fixtures"]
-    );
-}
-
-#[test]
-fn a_library_crate_type_spelled_with_an_underscore_is_read_before_the_2024_edition() {
-    let fixture = Fixture::new().package(
-        "",
-        &gate_of_edition("2021", "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n"),
+    let fixture = a_gate_spelling(
+        &mut seeding,
+        "\n[target.'cfg(unix)'.dev_dependencies]\nfixtures = { path = \"fixtures\" }\n",
     );
 
-    fixture.workspace();
-
+    assert!(refused_as_unparsable_at_the_root(&fixture));
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
 #[test]
-fn a_library_crate_type_spelled_with_an_underscore_is_refused_from_the_2024_edition() {
-    let fixture = Fixture::new().package(
-        "",
-        &gate_of_edition("2024", "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n"),
+fn a_dependency_table_spelled_both_ways_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_spelling(
+        &mut seeding,
+        "\n[dev-dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
+         [dev_dependencies]\nshared = { path = \"shared\" }\n",
     );
 
-    assert!(fixture.loaded().is_err());
+    assert!(refused_as_unparsable_at_the_root(&fixture));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_library_crate_type_spelled_with_an_underscore_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_spelling(
+        &mut seeding,
+        "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n",
+    );
+
+    assert!(refused_as_unparsable_at_the_root(&fixture));
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 

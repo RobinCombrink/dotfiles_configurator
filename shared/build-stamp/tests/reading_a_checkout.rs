@@ -50,17 +50,17 @@ fn a_workspace(seeding: &mut Seeding) -> AWorkspace {
     written(
         checkout.path(),
         &format!("{member}/Cargo.toml"),
-        "[package]\nname = \"member\"\n\n[dependencies]\nreached.workspace = true\n",
+        "[package]\nname = \"member\"\nedition = \"2024\"\n\n[dependencies]\nreached.workspace = true\n",
     );
     written(
         checkout.path(),
         &format!("{reached}/Cargo.toml"),
-        "[package]\nname = \"reached\"\n",
+        "[package]\nname = \"reached\"\nedition = \"2024\"\n",
     );
     written(
         checkout.path(),
         &format!("{unrelated}/Cargo.toml"),
-        "[package]\nname = \"unrelated\"\n",
+        "[package]\nname = \"unrelated\"\nedition = \"2024\"\n",
     );
     AWorkspace {
         checkout,
@@ -220,7 +220,7 @@ fn a_closure_reaching_a_crate_with_no_manifest_fails_naming_that_manifest() {
         workspace.path(),
         &format!("{}/Cargo.toml", workspace.member),
         &format!(
-            "[package]\nname = \"member\"\n\n[dependencies]\nabsent = {{ path = \"{absent}\" }}\n"
+            "[package]\nname = \"member\"\nedition = \"2024\"\n\n[dependencies]\nabsent = {{ path = \"{absent}\" }}\n"
         ),
     );
 
@@ -291,7 +291,7 @@ fn a_crate_naming_its_workspace_by_climbing_to_it_is_stamped() {
     let touched = a_commit(&mut seeding)
         .holding(
             &format!("{}/Cargo.toml", workspace.member),
-            "[package]\nname = \"member\"\nworkspace = \"../..\"\n\n\
+            "[package]\nname = \"member\"\nedition = \"2024\"\nworkspace = \"../..\"\n\n\
              [dependencies]\nreached.workspace = true\n",
         )
         .made_in(workspace.path());
@@ -317,7 +317,7 @@ fn a_crate_its_workspace_excludes_is_stamped_from_its_own_closure() {
     a_commit(&mut seeding)
         .holding(
             &format!("{parked}/Cargo.toml"),
-            "[package]\nname = \"parked\"\n",
+            "[package]\nname = \"parked\"\nedition = \"2024\"\n",
         )
         .made_in(workspace.path());
     let touched = a_commit(&mut seeding)

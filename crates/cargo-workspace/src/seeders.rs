@@ -4,7 +4,7 @@ use seeding::Seeding;
 use seeding::rand::RngExt;
 use tempfile::TempDir;
 
-use crate::{LoadRefusal, WorkingTree, Workspace};
+use crate::{EDITION, LoadRefusal, WorkingTree, Workspace};
 
 pub struct Fixture {
     root: TempDir,
@@ -71,18 +71,15 @@ pub fn named(name: &str) -> cargo_names::PackageName {
     cargo_names::PackageName::try_from(name).expect("a package name")
 }
 
-const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
-
 pub fn package(seeding: &mut Seeding, name: &str) -> String {
-    let edition = EDITIONS[seeding.random_range(0..EDITIONS.len())];
-    package_in_edition(seeding, name, edition)
-}
-
-pub fn package_in_edition(seeding: &mut Seeding, name: &str, edition: &str) -> String {
     format!(
-        "[package]\nname = \"{name}\"\nversion = \"{}\"\nedition = \"{edition}\"\n",
+        "[package]\nname = \"{name}\"\nversion = \"{}\"\nedition = \"{EDITION}\"\n",
         a_version(seeding)
     )
+}
+
+pub fn package_with(seeding: &mut Seeding, name: &str, rest: &str) -> String {
+    format!("{}{rest}", package(seeding, name))
 }
 
 fn a_version(seeding: &mut Seeding) -> String {

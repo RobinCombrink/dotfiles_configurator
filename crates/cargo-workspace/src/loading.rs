@@ -9,7 +9,7 @@ use crate::directory::MANIFEST;
 use crate::exclusion::{Exclusion, strings_in};
 use crate::files::{Files, Kind};
 use crate::lock::LOCK;
-use crate::member::{Binding, Dependency, DependencyKind, Edition, Member, Resolver};
+use crate::member::{Binding, Dependency, DependencyKind, EDITION, Member, Resolver};
 use crate::refusal::{Fault, LoadRefusal};
 use crate::targets::{Package, targets_of};
 
@@ -36,7 +36,6 @@ pub(crate) struct Loaded {
 struct Read {
     table: toml::Table,
     manifest: Manifest,
-    underscored: Vec<Spelling>,
 }
 
 enum Origin {
@@ -58,11 +57,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             reason: "it declares neither a [package] nor a [workspace]".to_owned(),
         });
     }
-    let root_package_named = match root_package {
-        Some(package) => Some((package, name_of(&root, &root_directory)?)),
-        None => None,
-    };
-    let resolver = resolver_of(&root.table, root_package_named.as_ref())?;
+    let resolver = resolver_of(&root.table)?;
     let lock = files
         .read(LOCK)
         .map_err(|fault| LoadRefusal::ManifestUnreadable {
@@ -165,8 +160,17 @@ fn outside_dependencies(
     read_there: &Read,
 ) -> Result<Vec<Dependency>, LoadRefusal> {
     let manifest = directory.manifest();
+    let package = read_there
+        .table
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| LoadRefusal::ManifestUnparsable {
+            manifest: manifest.clone(),
+            reason: "it declares no [package]".to_owned(),
+        })?;
     let wanted = wanted_by(&read_there.table);
     if wanted.is_nothing() {
+        supported_edition(package, &BTreeMap::new(), &manifest)?;
         return dependencies_of(
             &read_there.manifest,
             directory,
@@ -189,7 +193,8 @@ fn outside_dependencies(
         .table
         .get("workspace")
         .and_then(toml::Value::as_table);
-    inherited_by(wanted, &name, workspace, &manifest)?;
+    let inherited = inherited_by(wanted, &name, workspace, &manifest)?;
+    supported_edition(package, &inherited, &manifest)?;
     let mut completed = read_there.manifest.clone();
     completed
         .complete_from_abstract_filesystem(
@@ -283,113 +288,85 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
         reason,
     };
     let text = std::str::from_utf8(&bytes).map_err(|error| unparsable(error.to_string()))?;
-    let raw: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
-    let (table, underscored) = kebab_cased(raw);
-    for edition in stated_editions(&table) {
-        if Edition::named(edition).is_none() {
-            return Err(LoadRefusal::EditionUnrecognised {
-                manifest,
-                edition: edition.to_owned(),
-            });
-        }
+    let table: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
+    if let Some((underscore, kebab)) = underscored_in(&table) {
+        return Err(unparsable(format!(
+            "`{underscore}` is unsupported as of the {EDITION} edition; instead use `{kebab}`"
+        )));
     }
-    let manifest_read =
-        Manifest::from_str(&table.to_string()).map_err(|error| unparsable(error.to_string()))?;
+    let manifest_read = Manifest::from_str(text).map_err(|error| unparsable(error.to_string()))?;
     Ok(Some(Read {
         table,
         manifest: manifest_read,
-        underscored,
     }))
 }
 
-fn kebab_cased(mut table: toml::Table) -> (toml::Table, Vec<Spelling>) {
-    let mut underscored = Vec::new();
-    respelled(&mut table, &UNDERSCORED_TABLES, &mut underscored);
-    if let Some(targets) = table.get_mut("target").and_then(toml::Value::as_table_mut) {
-        for (_, platform) in targets.iter_mut() {
-            if let Some(platform) = platform.as_table_mut() {
-                respelled(platform, &UNDERSCORED_TABLES, &mut underscored);
-            }
+fn underscored_in(table: &toml::Table) -> Option<Spelling> {
+    let platforms = table
+        .get("target")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|targets| targets.values().filter_map(toml::Value::as_table));
+    let tables = std::iter::once(table)
+        .chain(platforms)
+        .flat_map(|sections| {
+            UNDERSCORED_TABLES
+                .into_iter()
+                .filter(|(underscore, _)| sections.contains_key(*underscore))
+        });
+    let library = table
+        .get("lib")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|library| {
+            UNDERSCORED_LIBRARY_KEYS
+                .into_iter()
+                .filter(|(underscore, _)| library.contains_key(*underscore))
+        });
+    tables.chain(library).next()
+}
+
+fn supported_edition(
+    package: &toml::Table,
+    inherited: &BTreeMap<String, toml::Value>,
+    manifest: &str,
+) -> Result<(), LoadRefusal> {
+    let stated = match package.get("edition") {
+        Some(edition) if opts_into_the_workspace(edition) => {
+            inherited.get("workspace.package.edition")
         }
-    }
-    if let Some(library) = table.get_mut("lib").and_then(toml::Value::as_table_mut) {
-        respelled(library, &UNDERSCORED_LIBRARY_KEYS, &mut underscored);
-    }
-    (table, underscored)
-}
-
-fn respelled(table: &mut toml::Table, spellings: &[Spelling], underscored: &mut Vec<Spelling>) {
-    for spelling @ (underscore, kebab) in spellings {
-        if let Some(value) = table.remove(*underscore) {
-            underscored.push(*spelling);
-            table.entry(*kebab).or_insert(value);
-        }
+        stated => stated,
+    };
+    match stated.map(toml::Value::as_str) {
+        Some(Some(EDITION)) => Ok(()),
+        Some(Some(_)) | Some(None) | None => Err(LoadRefusal::EditionUnsupported {
+            manifest: manifest.to_owned(),
+            stated: stated.map(|edition| match edition.as_str() {
+                Some(spelled) => spelled.to_owned(),
+                None => edition.to_string(),
+            }),
+        }),
     }
 }
 
-fn spelled_for(edition: Edition, read: &Read, manifest: &str) -> Result<(), LoadRefusal> {
-    match read.underscored.first() {
-        Some((underscore, kebab)) if edition >= Edition::E2024 => {
-            Err(LoadRefusal::ManifestUnparsable {
-                manifest: manifest.to_owned(),
-                reason: format!(
-                    "`{underscore}` is unsupported as of the 2024 edition; instead use `{kebab}`"
-                ),
-            })
-        }
-        Some(_) | None => Ok(()),
-    }
-}
-
-fn stated_editions(table: &toml::Table) -> impl Iterator<Item = &str> {
-    let package = table
-        .get("package")
-        .and_then(|package| package.get("edition"))
-        .and_then(toml::Value::as_str);
-    let workspace = table
-        .get("workspace")
-        .and_then(|workspace| workspace.get("package"))
-        .and_then(|package| package.get("edition"))
-        .and_then(toml::Value::as_str);
-    package.into_iter().chain(workspace)
-}
-
-fn resolver_of(
-    root: &toml::Table,
-    root_package: Option<&(&toml::Table, PackageName)>,
-) -> Result<Resolver, LoadRefusal> {
+fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
     let declared = root
         .get("workspace")
         .and_then(|workspace| workspace.get("resolver"))
-        .or_else(|| root_package.and_then(|(package, _)| package.get("resolver")));
-    if let Some(declared) = declared {
-        return declared.as_str().and_then(Resolver::named).ok_or_else(|| {
-            LoadRefusal::ManifestUnparsable {
-                manifest: MemberDirectory::root().manifest(),
-                reason: format!("the resolver {declared} is not one cargo has"),
-            }
+        .or_else(|| {
+            root.get("package")
+                .and_then(|package| package.get("resolver"))
         });
-    }
-    let Some((package, name)) = root_package else {
-        return Ok(Resolver::V1);
+    let Some(declared) = declared else {
+        return Ok(Resolver::OF_THE_EDITION);
     };
-    let edition = match package.get("edition") {
-        None => return Ok(Resolver::V1),
-        Some(edition) if opts_into_the_workspace(edition) => root
-            .get("workspace")
-            .and_then(|workspace| workspace.get("package"))
-            .and_then(|package| package.get("edition"))
-            .ok_or_else(|| LoadRefusal::InheritsUnheld {
-                manifest: MemberDirectory::root().manifest(),
-                member: name.clone(),
-                key: "workspace.package.edition".to_owned(),
-            })?,
-        Some(edition) => edition,
-    };
-    Ok(edition
+    declared
         .as_str()
-        .and_then(Edition::named)
-        .map_or(Resolver::V1, Edition::implied_resolver))
+        .and_then(Resolver::named)
+        .ok_or_else(|| LoadRefusal::ManifestUnparsable {
+            manifest: MemberDirectory::root().manifest(),
+            reason: format!("the resolver {declared} is not one cargo has"),
+        })
 }
 
 fn name_of(read: &Read, directory: &MemberDirectory) -> Result<PackageName, LoadRefusal> {
@@ -429,20 +406,7 @@ fn member_of(
         resolver,
         inherited: inherited_by(wanted_by(&read.table), &name, workspace, &manifest)?,
     };
-    let edition = match package.get("edition") {
-        None => Edition::E2015,
-        Some(edition) => {
-            let stated = match opts_into_the_workspace(edition) {
-                true => binding.inherited.get("workspace.package.edition"),
-                false => Some(edition),
-            };
-            stated
-                .and_then(toml::Value::as_str)
-                .and_then(Edition::named)
-                .ok_or_else(|| unparsable(format!("its edition {edition} is not a string")))?
-        }
-    };
-    spelled_for(edition, read, &manifest)?;
+    supported_edition(package, &binding.inherited, &manifest)?;
 
     let mut completed = read.manifest.clone();
     let workspace_manifest = workspace.map(|_| (&root.manifest, Path::new("")));
@@ -462,7 +426,6 @@ fn member_of(
             &Package {
                 directory,
                 name: name.as_str(),
-                edition,
                 table: &read.table,
                 manifest: &read.manifest,
             },
@@ -471,7 +434,6 @@ fn member_of(
         metadata: package.get("metadata").cloned(),
         name,
         directory: directory.clone(),
-        edition,
         binding,
     })
 }
