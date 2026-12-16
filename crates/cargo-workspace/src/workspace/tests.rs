@@ -949,3 +949,39 @@ fn excluding_the_root_itself_leaves_out_every_directory_a_glob_lists() {
     assert_eq!(fixture.differences_from_cargo_at(""), []);
     assert_eq!(workspace.members().count(), 0);
 }
+
+fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(path: &str) -> Fixture {
+    Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"vendored\"]\n",
+        )
+        .package(
+            "gate",
+            &format!(
+                "{}\n[dependencies]\nouter = {{ path = \"../vendored/outer\" }}\n",
+                package("gate")
+            ),
+        )
+        .package(
+            "vendored/outer",
+            &format!(
+                "{}\n[dev-dependencies]\nfixtures = {{ path = \"{path}\" }}\n",
+                package("outer")
+            ),
+        )
+}
+
+#[test]
+fn a_vendored_package_whose_dev_dependency_is_absent_loads_as_cargo_builds_it() {
+    let fixture = a_gate_reaching_a_vendored_package_whose_dev_dependency_is("../absent");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_vendored_package_whose_dev_dependency_climbs_out_loads_as_cargo_builds_it() {
+    let fixture = a_gate_reaching_a_vendored_package_whose_dev_dependency_is("../../../beyond");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
