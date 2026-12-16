@@ -38,6 +38,18 @@ struct Read {
     manifest: Manifest,
 }
 
+impl Read {
+    fn package(&self, manifest: &str) -> Result<&toml::Table, LoadRefusal> {
+        self.table
+            .get("package")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| LoadRefusal::ManifestUnparsable {
+                manifest: manifest.to_owned(),
+                reason: "it declares no [package]".to_owned(),
+            })
+    }
+}
+
 enum Origin {
     Listed,
     DependedOn { by: String, dependency: String },
@@ -160,14 +172,7 @@ fn outside_dependencies(
     read_there: &Read,
 ) -> Result<Vec<Dependency>, LoadRefusal> {
     let manifest = directory.manifest();
-    let package = read_there
-        .table
-        .get("package")
-        .and_then(toml::Value::as_table)
-        .ok_or_else(|| LoadRefusal::ManifestUnparsable {
-            manifest: manifest.clone(),
-            reason: "it declares no [package]".to_owned(),
-        })?;
+    let package = read_there.package(&manifest)?;
     let wanted = wanted_by(&read_there.table);
     let Some(first) = wanted.first() else {
         supported_edition(package, &BTreeMap::new(), &manifest)?;
@@ -364,9 +369,7 @@ fn member_of(
         manifest: manifest.clone(),
         reason,
     };
-    let Some(package) = read.table.get("package").and_then(toml::Value::as_table) else {
-        return Err(unparsable("it declares no [package]".to_owned()));
-    };
+    let package = read.package(&manifest)?;
     let name = name_of(read, directory)?;
     let workspace = root.table.get("workspace").and_then(toml::Value::as_table);
     let binding = Binding {
