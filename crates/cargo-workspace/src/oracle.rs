@@ -2,14 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use child_answer::git_environment::{unredirected, without_a_console_window};
-use child_answer::{CouldNotAsk, NotText, Refused, ask};
+use child_answer::{Answered, CouldNotAsk, NotText, ask};
 use serde::Deserialize;
 
 use crate::member::{DependencyKind, Member};
-use crate::{LoadRefusal, MemberDirectory, WorkingTree, Workspace};
+use crate::{MemberDirectory, WorkingTree, Workspace};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Difference {
+    RefusedOnlyByModel(String),
+    RefusedOnlyByCargo(String),
     MemberOnlyInModel(String),
     MemberOnlyInCargo(String),
     Manifest {
@@ -51,12 +53,8 @@ pub struct Edge {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unanswered {
-    #[error("the model did not load: {0}")]
-    Unloaded(#[from] LoadRefusal),
     #[error("cargo could not be run: {0}")]
     CouldNotAsk(#[from] CouldNotAsk),
-    #[error("cargo refused: {0}")]
-    Refused(#[from] Refused),
     #[error("cargo answered with something other than text: {0}")]
     NotText(#[from] NotText),
     #[error("cargo answered JSON this could not read: {0}")]
@@ -96,18 +94,28 @@ struct CargoTarget {
 }
 
 pub fn compare(root: &Path) -> Result<Vec<Difference>, Unanswered> {
-    let workspace = Workspace::load(WorkingTree::at(root))?;
-    let model: BTreeMap<String, View> = workspace
-        .members()
-        .map(|member| (member.name().to_string(), view_of(member)))
-        .collect();
-
+    let loaded = Workspace::load(WorkingTree::at(root));
     let mut asking = unredirected("cargo");
     without_a_console_window(&mut asking);
     asking
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(root);
-    let answered = ask(&mut asking)?.required()?;
+    match (loaded, ask(&mut asking)?.required()) {
+        (Err(_), Err(_)) => Ok(Vec::new()),
+        (Err(refusal), Ok(_)) => Ok(vec![Difference::RefusedOnlyByModel(refusal.to_string())]),
+        (Ok(_), Err(refused)) => Ok(vec![Difference::RefusedOnlyByCargo(refused.to_string())]),
+        (Ok(workspace), Ok(answered)) => compared(&workspace, &answered),
+    }
+}
+
+fn compared(
+    workspace: &Workspace<WorkingTree>,
+    answered: &Answered,
+) -> Result<Vec<Difference>, Unanswered> {
+    let model: BTreeMap<String, View> = workspace
+        .members()
+        .map(|member| (member.name().to_string(), view_of(member)))
+        .collect();
     let metadata: Metadata = serde_json::from_str(answered.said()?)?;
     let cargo = metadata
         .packages
