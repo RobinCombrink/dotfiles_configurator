@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::MemberDirectory;
-use crate::directory::MANIFEST;
+use crate::directory::{MANIFEST, normalised};
 use crate::exclusion::{Placement, placement};
 use crate::files::{Disk, Files};
-use crate::refusal::LoadRefusal;
+use crate::refusal::{Fault, LoadRefusal};
 
 mod sealed {
     pub trait Sealed {}
@@ -52,6 +52,7 @@ impl WorkingTree {
     }
 
     pub fn containing(directory: &Path) -> Result<Self, LoadRefusal> {
+        let directory = &normalised(directory);
         let no_root = || LoadRefusal::NoWorkspaceRoot {
             directory: directory.to_path_buf(),
         };
@@ -64,7 +65,7 @@ impl WorkingTree {
             let text = std::fs::read_to_string(&manifest).map_err(|error| {
                 LoadRefusal::ManifestUnreadable {
                     manifest: manifest.display().to_string(),
-                    fault: crate::refusal::Fault::Disk(error),
+                    fault: Fault::Disk(error),
                 }
             })?;
             toml::from_str(&text).map_err(|error| LoadRefusal::ManifestUnparsable {
@@ -81,12 +82,12 @@ impl WorkingTree {
             let relative = match package.strip_prefix(ancestor) {
                 Ok(relative) => MemberDirectory::of_relative(relative),
                 Err(_) => None,
-            };
-            let placed = placement(
-                &read(ancestor)?,
-                relative.as_ref(),
-                &manifest.display().to_string(),
-            )?;
+            }
+            .ok_or_else(|| LoadRefusal::ManifestUnreadable {
+                manifest: package.join(MANIFEST).display().to_string(),
+                fault: Fault::NotUtf8,
+            })?;
+            let placed = placement(&read(ancestor)?, &relative, &manifest.display().to_string())?;
             match placed {
                 Placement::Holds => return Ok(Self::at(ancestor)),
                 Placement::PassesOver => {}

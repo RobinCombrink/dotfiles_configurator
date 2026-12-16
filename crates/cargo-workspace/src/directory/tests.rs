@@ -61,30 +61,21 @@ proptest! {
     }
 
     #[test]
-    fn a_directory_relative_to_an_ancestor_joins_back_onto_it(
-        parts in proptest::collection::vec("[a-z]{1,8}", 0..4),
-        beneath in proptest::collection::vec("[a-z]{1,8}", 0..4),
-    ) {
-        let ancestor = MemberDirectory::root().joined(&parts.join("/")).expect("inside the root");
-        let directory = ancestor.joined(&beneath.join("/")).expect("beneath the ancestor");
-        let relative = directory.relative_to(&ancestor).expect("beneath the ancestor");
-
-        prop_assert_eq!(relative.as_str(), beneath.join("/"));
-        prop_assert_eq!(ancestor.joined(relative.as_str()), Some(directory));
-    }
-
-    #[test]
-    fn a_directory_is_not_relative_to_a_sibling_its_own_name_begins(
-        parts in proptest::collection::vec("[a-z]{1,8}", 1..4),
-        appended in "[a-z]{1,4}",
+    fn climbing_pairs_each_ancestor_with_the_path_that_joins_back_onto_it(
+        parts in proptest::collection::vec("[a-z]{1,8}", 0..5),
     ) {
         let directory = MemberDirectory::root().joined(&parts.join("/")).expect("inside the root");
-        let sibling = MemberDirectory::root()
-            .joined(&format!("{}{appended}", directory.as_str()))
-            .expect("inside the root");
+        let climbed: Vec<(MemberDirectory, MemberDirectory)> = directory.climbing().collect();
 
-        prop_assert_eq!(sibling.relative_to(&directory), None);
+        prop_assert_eq!(climbed.len(), parts.len() + 1);
+        prop_assert_eq!(&climbed[0].0, &directory);
+        prop_assert_eq!(&climbed[parts.len()].0, &MemberDirectory::root());
+        for (ancestor, beneath) in &climbed {
+            prop_assert_eq!(ancestor.joined(beneath.as_str()), Some(directory.clone()));
+            prop_assert!(ancestor.contains(directory.as_str()));
+        }
     }
+
 }
 
 #[test]

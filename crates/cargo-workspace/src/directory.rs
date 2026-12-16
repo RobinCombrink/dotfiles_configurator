@@ -52,10 +52,14 @@ impl MemberDirectory {
         self.beneath_self(path).is_some()
     }
 
-    pub(crate) fn relative_to(&self, ancestor: &Self) -> Option<Self> {
-        ancestor
-            .beneath_self(&self.0)
-            .map(|beneath| Self(beneath.to_owned()))
+    pub(crate) fn climbing(&self) -> impl Iterator<Item = (Self, Self)> + '_ {
+        let parts: Vec<&str> = self.0.split('/').filter(|part| !part.is_empty()).collect();
+        (0..=parts.len()).rev().map(move |depth| {
+            (
+                Self(parts[..depth].join("/")),
+                Self(parts[depth..].join("/")),
+            )
+        })
     }
 
     fn beneath_self<'path>(&self, path: &'path str) -> Option<&'path str> {
