@@ -300,7 +300,7 @@ fn own_workspace_of(
 ) -> Result<Option<(MemberDirectory, Raw)>, LoadRefusal> {
     for (at, beneath) in directory.climbing() {
         if let Some(raw) = read(files, &at)? {
-            match placement(&raw.table, &beneath, &at.manifest())? {
+            match placement(&raw.table, || Ok(beneath), &at.manifest())? {
                 Placement::Holds => return Ok(Some((at, raw))),
                 Placement::PassesOver => {}
             }
