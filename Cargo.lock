@@ -909,6 +909,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "estates"
+version = "0.1.0"
+dependencies = [
+ "child-answer",
+ "dunce",
+ "github-owner",
+ "machine-manifest-document",
+ "persisted-file",
+ "platform",
+ "proptest",
+ "schemars",
+ "secrecy",
+ "seeding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "faster-hex"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

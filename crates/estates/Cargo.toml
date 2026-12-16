@@ -1,0 +1,28 @@
+[package]
+name = "estates"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Chooses the GitHub credential every access on the machine takes: each estate's owners and account read from its estate.json, an estate's root derived from the repositories root, the account an owner or a directory is reached as for a read or a write, and gh, the one credential store, asked for that account's token."
+
+[features]
+schema = ["dep:schemars", "github-owner/schema", "machine-manifest-document/schema"]
+
+[dependencies]
+child-answer = { path = "../../shared/child-answer" }
+dunce = "1.0.5"
+github-owner = { path = "../github-owner" }
+machine-manifest-document = { path = "../machine-manifest-document" }
+persisted-file = { path = "../../shared/persisted-file" }
+platform = { path = "../../shared/platform" }
+schemars = { version = "1.0.4", optional = true }
+secrecy = "0.10.3"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.142"
+thiserror = "2.0.12"
+
+[dev-dependencies]
+proptest = "1.12.0"
+seeding = { path = "../../shared/seeding" }
+tempfile = "3.20.0"

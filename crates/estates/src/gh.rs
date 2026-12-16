@@ -1,0 +1,385 @@
+mod processes;
+
+use std::{
+    marker::PhantomData,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use secrecy::SecretString;
+
+use crate::{Access, Account, Reach, Reached, Read};
+
+pub(crate) use processes::Processes;
+
+const GITHUB_HOST: &str = "github.com";
+const UNAUTHORISED: &str = "(HTTP 401)";
+const CREDENTIAL_URLS: [&str; 2] = ["https://github.com", "https://gist.github.com"];
+const GIT_CONFIG_KEY_UNSET: i32 = 1;
+
+/// A token gh's keyring holds for an account reached for an access. A token reached for a read
+/// is never handed to a write:
+///
+/// ```compile_fail
+/// fn writing(_token: &estates::Token<estates::Write>) {}
+///
+/// fn handing(read: estates::Token<estates::Read>) {
+///     writing(&read);
+/// }
+/// ```
+///
+/// where one reached for a write is:
+///
+/// ```
+/// fn writing(_token: &estates::Token<estates::Write>) {}
+///
+/// fn handing(write: estates::Token<estates::Write>) {
+///     writing(&write);
+/// }
+/// ```
+///
+/// An account signed in through gh is reached for reads alone, so its token never reaches a
+/// write:
+///
+/// ```compile_fail
+/// use std::time::Duration;
+///
+/// fn writing(_token: &estates::Token<estates::Write>) {}
+///
+/// fn signing_in(gh: &estates::Gh, account: &estates::Account) {
+///     let reached = gh.sign_in(account, Duration::from_secs(600)).unwrap();
+///     writing(&gh.token(&reached).unwrap());
+/// }
+/// ```
+///
+/// where an account an estate reaches for a write does:
+///
+/// ```
+/// use estates::{Directory, Estates, Gh, Subject, Write, WriteAnswer};
+///
+/// fn writing(_token: &estates::Token<Write>) {}
+///
+/// fn reaching(gh: &Gh, estates: &Estates, subject: Subject, directory: &Directory) {
+///     if let WriteAnswer::As(reached) = estates.credential_for::<Write>(subject, directory) {
+///         writing(&gh.token(&reached).unwrap());
+///     }
+/// }
+/// ```
+#[derive(Debug)]
+pub struct Token<A> {
+    secret: SecretString,
+    access: PhantomData<A>,
+}
+
+impl<A: Access> Token<A> {
+    pub fn secret(&self) -> &SecretString {
+        &self.secret
+    }
+}
+
+#[derive(Debug)]
+pub enum Assessment {
+    Held(Reached<Read>),
+    Expired,
+    Absent,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TokenRefused {
+    #[error("gh holds no sign-in for {account}: {complaint}")]
+    NoLogin { account: Account, complaint: String },
+    #[error("gh could not be run for {account}: {cause}")]
+    NotRun { account: Account, cause: String },
+    #[error("gh answered otherwise for {account}: {detail}")]
+    AnsweredOtherwise { account: Account, detail: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SignInRefused {
+    #[error("gh could not be run to sign in {account}: {cause}")]
+    NotRun { account: Account, cause: String },
+    #[error("signing in {account} did not finish within {} seconds", .within.as_secs())]
+    OutOfTime { account: Account, within: Duration },
+    #[error("gh did not sign in {account}: its sign-in ended unsuccessfully")]
+    NotSignedIn { account: Account },
+    #[error("the sign-in for {account} signed in {login} instead")]
+    SignedInAsAnother { account: Account, login: String },
+    #[error("the login gh signed in for {account} could not be read: {detail}")]
+    LoginUnread { account: Account, detail: String },
+    #[error("git's credential helper for {url} could not be kept across the sign-in: {cause}")]
+    HelperUnkept { url: &'static str, cause: String },
+}
+
+pub(crate) struct Said {
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: String,
+}
+
+impl Said {
+    fn succeeded(&self) -> bool {
+        self.code == Some(0)
+    }
+}
+
+pub(crate) enum Attended {
+    Finished { succeeded: bool },
+    OutOfTime,
+}
+
+pub(crate) trait Runs: Send + Sync {
+    fn gh(
+        &self,
+        program: &Path,
+        arguments: &[&str],
+        token: Option<&SecretString>,
+    ) -> Result<Said, String>;
+
+    fn gh_attended(
+        &self,
+        program: &Path,
+        arguments: &[&str],
+        within: Duration,
+    ) -> Result<Attended, String>;
+
+    fn git(&self, arguments: &[&str]) -> Result<Said, String>;
+}
+
+pub struct Gh {
+    program: PathBuf,
+    runs: Box<dyn Runs>,
+}
+
+impl Gh {
+    pub fn at(program: PathBuf) -> Self {
+        Self::running_through(program, Processes)
+    }
+
+    pub(crate) fn running_through(program: PathBuf, runs: impl Runs + 'static) -> Self {
+        Self {
+            program,
+            runs: Box::new(runs),
+        }
+    }
+
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    pub fn token<A: Access>(&self, reached: &Reached<A>) -> Result<Token<A>, TokenRefused> {
+        let account = reached.account();
+        let said = self.token_said(account)?;
+        if !said.succeeded() {
+            return Err(TokenRefused::NoLogin {
+                account: account.clone(),
+                complaint: said.stderr.trim().to_owned(),
+            });
+        }
+        token_in(&said.stdout, account)
+    }
+
+    pub fn assess(&self, account: &Account) -> Result<Assessment, TokenRefused> {
+        let said = self.token_said(account)?;
+        if !said.succeeded() {
+            return Ok(Assessment::Absent);
+        }
+        let token = token_in::<Read>(&said.stdout, account)?;
+        let login = self
+            .runs
+            .gh(&self.program, &login_arguments(), Some(token.secret()))
+            .map_err(|cause| TokenRefused::NotRun {
+                account: account.clone(),
+                cause,
+            })?;
+        if !login.succeeded() {
+            if login.stderr.contains(UNAUTHORISED) {
+                return Ok(Assessment::Expired);
+            }
+            return Err(TokenRefused::AnsweredOtherwise {
+                account: account.clone(),
+                detail: login.stderr.trim().to_owned(),
+            });
+        }
+        match login_in(&login.stdout) {
+            Some(held) if held == *account => Ok(Assessment::Held(Reached::new(
+                account.clone(),
+                Reach::SignedIn,
+            ))),
+            _ => Err(TokenRefused::AnsweredOtherwise {
+                account: account.clone(),
+                detail: format!(
+                    "the token it holds for {account} answers as {}",
+                    String::from_utf8_lossy(&login.stdout).trim()
+                ),
+            }),
+        }
+    }
+
+    pub fn sign_in(
+        &self,
+        account: &Account,
+        within: Duration,
+    ) -> Result<Reached<Read>, SignInRefused> {
+        let helpers = self.helpers()?;
+        let attended = self.runs.gh_attended(
+            &self.program,
+            &["auth", "login", "--hostname", GITHUB_HOST, "--web"],
+            within,
+        );
+        self.restore(&helpers)?;
+        match attended.map_err(|cause| SignInRefused::NotRun {
+            account: account.clone(),
+            cause,
+        })? {
+            Attended::OutOfTime => {
+                return Err(SignInRefused::OutOfTime {
+                    account: account.clone(),
+                    within,
+                });
+            }
+            Attended::Finished { succeeded: false } => {
+                return Err(SignInRefused::NotSignedIn {
+                    account: account.clone(),
+                });
+            }
+            Attended::Finished { succeeded: true } => {}
+        }
+        let unread = |detail: String| SignInRefused::LoginUnread {
+            account: account.clone(),
+            detail,
+        };
+        let said = self
+            .runs
+            .gh(&self.program, &login_arguments(), None)
+            .map_err(unread)?;
+        if !said.succeeded() {
+            return Err(unread(said.stderr.trim().to_owned()));
+        }
+        let Some(login) = login_in(&said.stdout) else {
+            return Err(unread(format!(
+                "{:?} is not a GitHub login",
+                String::from_utf8_lossy(&said.stdout).trim()
+            )));
+        };
+        if login != *account {
+            return Err(SignInRefused::SignedInAsAnother {
+                account: account.clone(),
+                login: login.to_string(),
+            });
+        }
+        Ok(Reached::new(account.clone(), Reach::SignedIn))
+    }
+
+    fn token_said(&self, account: &Account) -> Result<Said, TokenRefused> {
+        self.runs
+            .gh(
+                &self.program,
+                &[
+                    "auth",
+                    "token",
+                    "--hostname",
+                    GITHUB_HOST,
+                    "--user",
+                    account.as_declared(),
+                ],
+                None,
+            )
+            .map_err(|cause| TokenRefused::NotRun {
+                account: account.clone(),
+                cause,
+            })
+    }
+
+    fn helpers(&self) -> Result<Vec<(&'static str, Vec<String>)>, SignInRefused> {
+        CREDENTIAL_URLS
+            .into_iter()
+            .map(|url| {
+                let key = helper_key(url);
+                let said = self
+                    .runs
+                    .git(&["config", "--global", "--get-all", &key])
+                    .map_err(|cause| SignInRefused::HelperUnkept { url, cause })?;
+                if said.code == Some(GIT_CONFIG_KEY_UNSET) {
+                    return Ok((url, Vec::new()));
+                }
+                if !said.succeeded() {
+                    return Err(SignInRefused::HelperUnkept {
+                        url,
+                        cause: said.stderr.trim().to_owned(),
+                    });
+                }
+                let helpers = String::from_utf8_lossy(&said.stdout)
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                Ok((url, helpers))
+            })
+            .collect()
+    }
+
+    fn restore(&self, before: &[(&'static str, Vec<String>)]) -> Result<(), SignInRefused> {
+        let after = self.helpers()?;
+        for ((url, kept), (_, now)) in before.iter().zip(&after) {
+            if kept == now {
+                continue;
+            }
+            let key = helper_key(url);
+            if !now.is_empty() {
+                self.git_required(url, &["config", "--global", "--unset-all", &key])?;
+            }
+            for helper in kept {
+                self.git_required(url, &["config", "--global", "--add", &key, helper])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn git_required(&self, url: &'static str, arguments: &[&str]) -> Result<(), SignInRefused> {
+        let said = self
+            .runs
+            .git(arguments)
+            .map_err(|cause| SignInRefused::HelperUnkept { url, cause })?;
+        if said.succeeded() {
+            return Ok(());
+        }
+        Err(SignInRefused::HelperUnkept {
+            url,
+            cause: said.stderr.trim().to_owned(),
+        })
+    }
+}
+
+fn helper_key(url: &str) -> String {
+    format!("credential.{url}.helper")
+}
+
+fn login_arguments() -> [&'static str; 6] {
+    ["api", "user", "--hostname", GITHUB_HOST, "--jq", ".login"]
+}
+
+fn single_word_in(said: &[u8]) -> Option<&str> {
+    let word = std::str::from_utf8(said).ok()?.trim();
+    if word.is_empty() || word.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(word)
+}
+
+fn token_in<A: Access>(said: &[u8], account: &Account) -> Result<Token<A>, TokenRefused> {
+    single_word_in(said)
+        .map(|token| Token {
+            secret: SecretString::from(token.to_owned()),
+            access: PhantomData,
+        })
+        .ok_or_else(|| TokenRefused::AnsweredOtherwise {
+            account: account.clone(),
+            detail: "its answer is not one token".to_owned(),
+        })
+}
+
+fn login_in(said: &[u8]) -> Option<Account> {
+    single_word_in(said).and_then(|login| Account::try_from(login).ok())
+}
+
+#[cfg(test)]
+mod tests;

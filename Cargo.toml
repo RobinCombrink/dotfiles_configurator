@@ -9,6 +9,7 @@ edition = "2024"
 members = [
     "crates/cargo-names",
     "crates/cargo-workspace",
+    "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
