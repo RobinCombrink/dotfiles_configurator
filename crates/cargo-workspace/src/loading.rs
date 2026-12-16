@@ -340,7 +340,10 @@ fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
                 .and_then(|package| package.get("resolver"))
         });
     let Some(declared) = declared else {
-        return Ok(Resolver::OF_THE_EDITION);
+        return Ok(match root.contains_key("package") {
+            true => Resolver::OF_THE_EDITION,
+            false => Resolver::OF_A_VIRTUAL_ROOT,
+        });
     };
     declared
         .as_str()
