@@ -734,7 +734,8 @@ impl<C: Clock> Presentation<C> {
 }
 
 fn newest_text(line: &str) -> Option<String> {
-    line.split('\r')
+    console::strip_ansi_codes(line)
+        .split('\r')
         .map(|part| {
             part.chars()
                 .filter(|character| !character.is_control())

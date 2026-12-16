@@ -542,7 +542,23 @@ fn a_line_of_nothing_but_carriage_returns_shows_no_text() {
 fn control_characters_are_left_out_of_the_shown_text() {
     assert_eq!(
         newest_text("\u{1b}[1mCompiling\u{7}\tserde"),
-        Some("[1mCompilingserde".to_owned())
+        Some("Compilingserde".to_owned())
+    );
+}
+
+#[test]
+fn an_escape_sequence_is_left_out_of_the_shown_text_whole() {
+    assert_eq!(
+        newest_text("\u{1b}[33;1mWARNING: careful\u{1b}[0m"),
+        Some("WARNING: careful".to_owned())
+    );
+}
+
+#[test]
+fn a_part_holding_only_a_reset_code_leaves_the_text_before_it_shown() {
+    assert_eq!(
+        newest_text("\u{1b}[33;1mWARNING: careful\r\u{1b}[0m"),
+        Some("WARNING: careful".to_owned())
     );
 }
 
