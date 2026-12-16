@@ -160,7 +160,8 @@ impl<F: Files> Reading<'_, F> {
             .get("lib")
             .and_then(toml::Value::as_table);
         if library.is_some_and(|library| {
-            library.contains_key("proc-macro") && library.contains_key("crate-type")
+            library.get("proc-macro") == Some(&toml::Value::Boolean(true))
+                && library.contains_key("crate-type")
         }) {
             return Some(UnsupportedLayout::MacroWithCrateType);
         }

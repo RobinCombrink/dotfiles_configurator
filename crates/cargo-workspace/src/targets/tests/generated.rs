@@ -76,10 +76,11 @@ fn a_library(seeding: &mut Seeding, drawn: &mut Drawn) {
     if seeding.random_bool(0.95) {
         drawn.holding("src/lib.rs".to_owned(), "");
     }
-    let declared = match seeding.random_range(0..5) {
+    let declared = match seeding.random_range(0..6) {
         0 => return,
         1 => String::new(),
         2 => "proc-macro = true\n".to_owned(),
+        5 => "proc-macro = false\ncrate-type = [\"cdylib\", \"rlib\"]\n".to_owned(),
         3 => format!(
             "crate-type = [\"{}\"]\n",
             one_of(seeding, &["rlib", "lib", "cdylib"])
