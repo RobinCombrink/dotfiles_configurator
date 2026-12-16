@@ -4,6 +4,7 @@ use seeding::Seeding;
 use seeding::rand::RngExt;
 use seeding::rand::seq::IndexedRandom;
 
+use crate::EDITION;
 use crate::oracle::Difference;
 use crate::seeders::{Fixture, package_with};
 
@@ -156,11 +157,11 @@ fn a_family(seeding: &mut Seeding, drawn: &mut Drawn, family: &Family) {
     }
 }
 
-fn a_package(seeding: &mut Seeding, name: &str) -> Drawn {
+fn a_package(seeding: &mut Seeding, name: &str, dependencies: &str) -> Drawn {
     let mut drawn = Drawn {
         files: Vec::new(),
         keys: String::new(),
-        tables: String::new(),
+        tables: dependencies.to_owned(),
     };
     a_library(seeding, &mut drawn);
     a_build_script(seeding, &mut drawn);
@@ -174,6 +175,20 @@ fn a_package(seeding: &mut Seeding, name: &str) -> Drawn {
     drawn
 }
 
+fn an_outside_workspace_of_another_edition(fixture: Fixture) -> Fixture {
+    fixture
+        .package(
+            "vendor",
+            &format!(
+                "[package]\nname = \"vendor\"\nedition = \"2021\"\n\n[workspace]\nmembers = [\"inner\"]\n\n[workspace.package]\nedition = \"{EDITION}\"\n"
+            ),
+        )
+        .package(
+            "vendor/inner",
+            "[package]\nname = \"inner\"\nedition.workspace = true\n",
+        )
+}
+
 fn a_workspace(seeding: &mut Seeding) -> Fixture {
     let placed = |directory: &str, drawn: Drawn, fixture: Fixture| {
         drawn
@@ -183,19 +198,33 @@ fn a_workspace(seeding: &mut Seeding) -> Fixture {
                 fixture.holding(&format!("{directory}{path}"), content)
             })
     };
+    let (fixture, reached) = match seeding.random_bool(0.3) {
+        true => (
+            an_outside_workspace_of_another_edition(Fixture::new()),
+            Some("vendor/inner"),
+        ),
+        false => (Fixture::new(), None),
+    };
+    let depending = |climb: &str| match reached {
+        Some(reached) => format!("\n[dependencies]\ninner = {{ path = \"{climb}{reached}\" }}\n"),
+        None => String::new(),
+    };
     match seeding.random_bool(0.5) {
-        true => placed("", a_package(seeding, "gate"), Fixture::new()),
+        true => placed("", a_package(seeding, "gate", &depending("")), fixture),
         false => {
             let resolver = match seeding.random_range(0..4) {
                 0 => String::new(),
                 stated => format!("resolver = \"{stated}\"\n"),
             };
-            let fixture = Fixture::new().holding(
+            let fixture = fixture.holding(
                 "Cargo.toml",
-                &format!("[workspace]\nmembers = [\"crates/*\"]\n{resolver}"),
+                &format!(
+                    "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"vendor\"]\n{resolver}"
+                ),
             );
-            let fixture = placed("crates/gate/", a_package(seeding, "gate"), fixture);
-            placed("crates/keeper/", a_package(seeding, "keeper"), fixture)
+            let gate = a_package(seeding, "gate", &depending("../../"));
+            let fixture = placed("crates/gate/", gate, fixture);
+            placed("crates/keeper/", a_package(seeding, "keeper", ""), fixture)
         }
     }
 }
@@ -219,6 +248,7 @@ fn manifests_of(fixture: &Fixture) -> String {
         "Cargo.toml",
         "crates/gate/Cargo.toml",
         "crates/keeper/Cargo.toml",
+        "vendor/Cargo.toml",
     ]
     .iter()
     .filter_map(

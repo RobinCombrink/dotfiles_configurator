@@ -817,6 +817,69 @@ fn a_package_inheriting_the_supported_edition_loads() {
 }
 
 #[test]
+fn a_package_inheriting_an_edition_cargo_does_not_know_is_refused_as_unsupported() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2077\"\n",
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nedition.workspace = true\n",
+        );
+
+    assert!(edition_refused(
+        &fixture,
+        "tools/gate/Cargo.toml",
+        Some("2077")
+    ));
+}
+
+#[test]
+fn a_package_inheriting_another_edition_spelling_a_table_with_an_underscore_is_refused_as_unsupported()
+ {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2021\"\n",
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nedition.workspace = true\n\n[dev_dependencies]\n",
+        );
+
+    assert!(edition_refused(
+        &fixture,
+        "tools/gate/Cargo.toml",
+        Some("2021")
+    ));
+}
+
+#[test]
+fn an_outside_package_inheriting_from_a_workspace_whose_own_package_is_of_another_edition_loads() {
+    let fixture = Fixture::new()
+        .package(
+            "",
+            &format!(
+                "[package]\nname = \"gate\"\nedition = \"{EDITION}\"\n\n[workspace]\nexclude = [\"suite\"]\n\n[dependencies]\ninner = {{ path = \"suite/inner\" }}\n"
+            ),
+        )
+        .package(
+            "suite",
+            &format!(
+                "[package]\nname = \"suite\"\nedition = \"2021\"\n\n[workspace]\nmembers = [\"inner\"]\n\n[workspace.package]\nedition = \"{EDITION}\"\n"
+            ),
+        )
+        .package(
+            "suite/inner",
+            "[package]\nname = \"inner\"\nedition.workspace = true\n",
+        );
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert!(fixture.workspace().member(&named("gate")).is_some());
+}
+
+#[test]
 fn an_outside_package_stating_another_edition_is_refused() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
