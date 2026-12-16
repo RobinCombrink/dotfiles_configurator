@@ -654,13 +654,14 @@ impl Presentation {
                 let _ = writeln!(output, "{state_line}");
             }
             Screen::Terminal => {
-                let drawn = self
-                    .table
-                    .iter()
-                    .rposition(|(drawn, row)| drawn == entry && !row.is_finished())
-                    .or_else(|| self.table.iter().rposition(|(drawn, _)| drawn == entry));
+                let drawn = self.running_on_the_table(entry).cloned().or_else(|| {
+                    self.table
+                        .iter()
+                        .rfind(|(drawn, _)| drawn == entry)
+                        .map(|(_, row)| row.clone())
+                });
                 let row = match drawn {
-                    Some(position) => self.table[position].1.clone(),
+                    Some(row) => row,
                     None => {
                         let row = self.progress.add(ProgressBar::new_spinner());
                         self.table.push((entry.clone(), row.clone()));
