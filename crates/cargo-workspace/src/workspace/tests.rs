@@ -146,8 +146,7 @@ fn a_path_beneath_no_member_of_a_virtual_workspace_has_no_owner() {
     );
 }
 
-fn a_gate_depending_on_each_kind() -> Fixture {
-    let mut seeding = seeding::seeding!();
+fn a_gate_depending_on_each_kind(seeding: &mut Seeding) -> Fixture {
     Fixture::new()
         .holding(
             "Cargo.toml",
@@ -160,30 +159,31 @@ fn a_gate_depending_on_each_kind() -> Fixture {
                 "{}[dependencies]\nshared.workspace = true\n\n\
                  [build-dependencies]\nvendored = {{ path = \"../vendored\" }}\n\n\
                  [dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
         .package(
             "tools/shared",
             &format!(
                 "{}[dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
-                package(&mut seeding, "shared")
+                package(seeding, "shared")
             ),
         )
-        .package("tools/fixtures", &package(&mut seeding, "fixtures"))
+        .package("tools/fixtures", &package(seeding, "fixtures"))
         .package(
             "tools/vendored",
             &format!(
                 "{}[dependencies]\nunder = {{ path = \"under\" }}\n",
-                package(&mut seeding, "vendored")
+                package(seeding, "vendored")
             ),
         )
-        .package("tools/vendored/under", &package(&mut seeding, "under"))
+        .package("tools/vendored/under", &package(seeding, "under"))
 }
 
 #[test]
 fn a_build_closure_reaches_normal_and_build_dependencies_but_no_dev_dependency() {
-    let fixture = a_gate_depending_on_each_kind();
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_depending_on_each_kind(&mut seeding);
     let workspace = fixture.workspace();
     let gate = workspace.member(&named("gate")).expect("the gate");
 
@@ -195,7 +195,8 @@ fn a_build_closure_reaches_normal_and_build_dependencies_but_no_dev_dependency()
 
 #[test]
 fn a_test_closure_adds_the_members_own_dev_dependencies() {
-    let fixture = a_gate_depending_on_each_kind();
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_depending_on_each_kind(&mut seeding);
     let workspace = fixture.workspace();
     let gate = workspace.member(&named("gate")).expect("the gate");
 
@@ -240,7 +241,8 @@ fn a_test_closure_leaves_out_the_dev_dependencies_of_what_it_reaches() {
 
 #[test]
 fn an_excluded_directory_a_closure_reaches_is_reached_outside_the_workspace() {
-    let fixture = a_gate_depending_on_each_kind();
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_depending_on_each_kind(&mut seeding);
     let workspace = fixture.workspace();
     let gate = workspace.member(&named("gate")).expect("the gate");
 
@@ -291,10 +293,11 @@ fn a_locked_gate(seeding: &mut Seeding) -> Fixture {
     a_gate_locked_as(&gate, &a_gate_lock(seeding, "1.0.20"))
 }
 
-fn a_locked_gate_before_and_after_its_dev_dependency_moves() -> (Fixture, Fixture) {
-    let mut seeding = seeding::seeding!();
-    let gate = package(&mut seeding, "gate");
-    let before = a_gate_lock(&mut seeding, "1.0.20");
+fn a_locked_gate_before_and_after_its_dev_dependency_moves(
+    seeding: &mut Seeding,
+) -> (Fixture, Fixture) {
+    let gate = package(seeding, "gate");
+    let before = a_gate_lock(seeding, "1.0.20");
     let after = before.replace(
         "name = \"ryu\"\nversion = \"1.0.20\"",
         "name = \"ryu\"\nversion = \"1.0.21\"",
@@ -308,7 +311,8 @@ fn a_locked_gate_before_and_after_its_dev_dependency_moves() -> (Fixture, Fixtur
 
 #[test]
 fn a_change_to_a_dev_dependency_alone_leaves_the_build_lock_closure_equal() {
-    let (before, after) = a_locked_gate_before_and_after_its_dev_dependency_moves();
+    let mut seeding = seeding::seeding!();
+    let (before, after) = a_locked_gate_before_and_after_its_dev_dependency_moves(&mut seeding);
     let (before, after) = (before.workspace(), after.workspace());
     let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
         workspace
@@ -323,7 +327,8 @@ fn a_change_to_a_dev_dependency_alone_leaves_the_build_lock_closure_equal() {
 
 #[test]
 fn a_change_to_a_dev_dependency_alone_changes_the_test_lock_closure() {
-    let (before, after) = a_locked_gate_before_and_after_its_dev_dependency_moves();
+    let mut seeding = seeding::seeding!();
+    let (before, after) = a_locked_gate_before_and_after_its_dev_dependency_moves(&mut seeding);
     let (before, after) = (before.workspace(), after.workspace());
     let closure = |workspace: &crate::Workspace<crate::WorkingTree>| {
         workspace
@@ -626,13 +631,12 @@ fn a_listed_member_holding_no_manifest_is_unreadable() {
     ));
 }
 
-fn a_gate_locked_without_its_entry() -> Fixture {
-    let mut seeding = seeding::seeding!();
+fn a_gate_locked_without_its_entry(seeding: &mut Seeding) -> Fixture {
     Fixture::new()
-        .package("", &package(&mut seeding, "gate"))
+        .package("", &package(seeding, "gate"))
         .holding(
             "Cargo.lock",
-            &locked(&mut seeding, &[("other", "0.1.0", false, &[])]),
+            &locked(seeding, &[("other", "0.1.0", false, &[])]),
         )
 }
 
@@ -652,7 +656,8 @@ fn a_lock_that_does_not_parse_is_refused_by_the_lock_alone() {
 
 #[test]
 fn a_lock_holding_no_entry_for_a_member_is_refused_naming_it() {
-    let fixture = a_gate_locked_without_its_entry();
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_locked_without_its_entry(&mut seeding);
     let workspace = fixture.workspace();
 
     assert!(matches!(
@@ -663,7 +668,8 @@ fn a_lock_holding_no_entry_for_a_member_is_refused_naming_it() {
 
 #[test]
 fn a_workspace_whose_lock_lacks_a_members_entry_still_lists_the_member() {
-    let fixture = a_gate_locked_without_its_entry();
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_locked_without_its_entry(&mut seeding);
 
     let workspace = fixture.loaded().expect("the lock is not read at load");
 
@@ -1081,8 +1087,10 @@ fn excluding_the_root_itself_leaves_out_every_directory_a_glob_lists() {
     assert_eq!(workspace.members().count(), 0);
 }
 
-fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(path: &str) -> Fixture {
-    let mut seeding = seeding::seeding!();
+fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(
+    seeding: &mut Seeding,
+    path: &str,
+) -> Fixture {
     Fixture::new()
         .holding(
             "Cargo.toml",
@@ -1092,34 +1100,40 @@ fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(path: &str) -> Fix
             "gate",
             &format!(
                 "{}\n[dependencies]\nouter = {{ path = \"../vendored/outer\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
         .package(
             "vendored/outer",
             &format!(
                 "{}\n[dev-dependencies]\nfixtures = {{ path = \"{path}\" }}\n",
-                package(&mut seeding, "outer")
+                package(seeding, "outer")
             ),
         )
 }
 
 #[test]
 fn a_vendored_package_whose_dev_dependency_is_absent_loads_as_cargo_builds_it() {
-    let fixture = a_gate_reaching_a_vendored_package_whose_dev_dependency_is("../absent");
+    let mut seeding = seeding::seeding!();
+    let fixture =
+        a_gate_reaching_a_vendored_package_whose_dev_dependency_is(&mut seeding, "../absent");
 
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
 #[test]
 fn a_vendored_package_whose_dev_dependency_climbs_out_loads_as_cargo_builds_it() {
-    let fixture = a_gate_reaching_a_vendored_package_whose_dev_dependency_is("../../../beyond");
+    let mut seeding = seeding::seeding!();
+    let fixture =
+        a_gate_reaching_a_vendored_package_whose_dev_dependency_is(&mut seeding, "../../../beyond");
 
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
-fn a_gate_reaching_a_nested_package_inheriting(nested_workspace: Option<&str>) -> Fixture {
-    let mut seeding = seeding::seeding!();
+fn a_gate_reaching_a_nested_package_inheriting(
+    seeding: &mut Seeding,
+    nested_workspace: Option<&str>,
+) -> Fixture {
     let fixture = Fixture::new()
         .holding(
             "Cargo.toml",
@@ -1129,17 +1143,17 @@ fn a_gate_reaching_a_nested_package_inheriting(nested_workspace: Option<&str>) -
             "gate",
             &format!(
                 "{}\n[dependencies]\na = {{ path = \"../nested/crates/a\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
         .package(
             "nested/crates/a",
             &format!(
                 "{}\n[dependencies]\nb.workspace = true\n",
-                package(&mut seeding, "a")
+                package(seeding, "a")
             ),
         )
-        .package("nested/crates/b", &package(&mut seeding, "b"));
+        .package("nested/crates/b", &package(seeding, "b"));
     match nested_workspace {
         Some(manifest) => fixture.holding("nested/Cargo.toml", manifest),
         None => fixture,
@@ -1148,10 +1162,14 @@ fn a_gate_reaching_a_nested_package_inheriting(nested_workspace: Option<&str>) -
 
 #[test]
 fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
-    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
-        "[workspace]\nmembers = [\"crates/a\"]\n\n\
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_reaching_a_nested_package_inheriting(
+        &mut seeding,
+        Some(
+            "[workspace]\nmembers = [\"crates/a\"]\n\n\
          [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
-    ));
+        ),
+    );
     let workspace = fixture.workspace();
 
     let reached = workspace.closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
@@ -1164,17 +1182,22 @@ fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
 
 #[test]
 fn an_outside_package_inheriting_from_its_own_workspace_loads_as_cargo_reads_it() {
-    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
-        "[workspace]\nmembers = [\"crates/a\"]\n\n\
-         [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
-    ));
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_reaching_a_nested_package_inheriting(
+        &mut seeding,
+        Some(
+            "[workspace]\nmembers = [\"crates/a\"]\n\n\
+             [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
+        ),
+    );
 
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
 #[test]
 fn an_outside_package_inheriting_from_no_workspace_is_refused() {
-    let fixture = a_gate_reaching_a_nested_package_inheriting(None);
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_reaching_a_nested_package_inheriting(&mut seeding, None);
 
     let refusal = fixture
         .loaded()
@@ -1188,10 +1211,14 @@ fn an_outside_package_inheriting_from_no_workspace_is_refused() {
 
 #[test]
 fn an_outside_package_its_own_workspace_excludes_inherits_from_none() {
-    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
-        "[workspace]\nexclude = [\"crates/a\"]\n\n\
+    let mut seeding = seeding::seeding!();
+    let fixture = a_gate_reaching_a_nested_package_inheriting(
+        &mut seeding,
+        Some(
+            "[workspace]\nexclude = [\"crates/a\"]\n\n\
          [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
-    ));
+        ),
+    );
 
     let refusal = fixture
         .loaded()
@@ -1206,7 +1233,7 @@ fn an_outside_package_its_own_workspace_excludes_inherits_from_none() {
 #[test]
 fn an_outside_package_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     let mut seeding = seeding::seeding!();
-    let fixture = a_gate_reaching_a_nested_package_inheriting(None).holding(
+    let fixture = a_gate_reaching_a_nested_package_inheriting(&mut seeding, None).holding(
         "nested/crates/a/Cargo.toml",
         &package_with(&mut seeding, "a", "workspace = \"../../elsewhere\"\n"),
     );
