@@ -3,6 +3,7 @@ use {
     crate::configuration::{
         CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
     },
+    indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
 };
 
@@ -47,6 +48,7 @@ fn written_without_a_terminal(transcript: &Transcript, began: Instant) -> Presen
         Screen::Lines(Box::new(transcript.clone())),
         MultiProgress::with_draw_target(ProgressDrawTarget::hidden()),
         began,
+        Arc::new(move || began),
     )
 }
 
@@ -264,6 +266,91 @@ fn a_duration_is_written_in_the_largest_units_it_reaches() {
     assert_eq!(Elapsed(Duration::from_secs(41)).to_string(), "41s");
     assert_eq!(Elapsed(Duration::from_secs(100)).to_string(), "1m40s");
     assert_eq!(Elapsed(Duration::from_secs(3_605)).to_string(), "1h0m5s");
+}
+
+const WIDE_ENOUGH: u16 = 200;
+
+fn drawn_on(terminal: &InMemoryTerm, began: Instant, now: Instant) -> Presentation {
+    Presentation::new(
+        Screen::Terminal,
+        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(terminal.clone()))),
+        began,
+        Arc::new(move || now),
+    )
+}
+
+fn screen_after_the_spinner(presentation: &Presentation, terminal: &InMemoryTerm) -> String {
+    for (_, row) in &presentation.table {
+        row.force_draw();
+    }
+    terminal
+        .contents()
+        .split_once(' ')
+        .map(|(_, after)| after.to_owned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(72));
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    presentation.spoke(&stop_gate, "Compiling serde v1.0.219");
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} installing… 1m12s  Compiling serde v1.0.219",
+            stop_gate.on_the_table()
+        )
+    );
+}
+
+#[test]
+fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    presentation.spoke(&stop_gate, "Compiling serde v1.0.219");
+    presentation.spoke(&stop_gate, "Compiling stop-gate v0.1.0");
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} installing… 0s  Compiling stop-gate v0.1.0",
+            stop_gate.on_the_table()
+        )
+    );
+}
+
+#[test]
+fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
+    let width = 120;
+    let terminal = InMemoryTerm::new(4, width);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+    let line = format!("Compiling {}", "a".repeat(usize::from(width)));
+
+    presentation.started(&stop_gate, began);
+    presentation.spoke(&stop_gate, &line);
+
+    let before_the_line = format!("{} installing… 0s  ", stop_gate.on_the_table());
+    let spinner_and_space = 2;
+    let room = usize::from(width) - spinner_and_space - before_the_line.chars().count();
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{before_the_line}{}",
+            line.chars().take(room).collect::<String>()
+        )
+    );
 }
 
 #[test]
