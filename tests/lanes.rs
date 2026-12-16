@@ -10,6 +10,7 @@ use {
         Reporting, declaring, dotfiles_repository, named_repository,
         reporting_its_version_in_the_second_word,
     },
+    dotfiles_configurator::prerequisite::{Prerequisites, SignIn, SignInStanding, SignInsDue},
     dotfiles_configurator::{
         configuration::{
             Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
@@ -18,7 +19,7 @@ use {
             Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
             Variable, VariableName, VariableValue, WingetPackage,
         },
-        confirmation::Operator,
+        confirmation::{Asking, Operator},
         convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
@@ -31,7 +32,8 @@ use {
         reporting::RunKind,
         version::Version,
     },
-    fake_machine::{FakeMachine, Step, dotfiles_repository_path},
+    fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
+    machine_manifest_document::EstateName,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -154,6 +156,14 @@ async fn applying(machine: &FakeMachine) -> ApplyOutcome {
 }
 
 async fn applying_also(machine: &FakeMachine, also_declared: Vec<Resource>) -> ApplyOutcome {
+    applying_with(machine, also_declared, &SignInsDue::none()).await
+}
+
+async fn applying_with(
+    machine: &FakeMachine,
+    also_declared: Vec<Resource>,
+    sign_ins: &SignInsDue,
+) -> ApplyOutcome {
     let reporting = Reporting::opening(RunKind::Apply);
     let mut declared = one_entry_of_every_kind();
     declared.extend(also_declared);
@@ -169,6 +179,7 @@ async fn applying_also(machine: &FakeMachine, also_declared: Vec<Resource>) -> A
         machine,
         reporting.report(),
         &Operator::AnsweredInAdvance,
+        sign_ins,
         &SelfReplacement::Available,
     )
     .await
@@ -239,6 +250,64 @@ impl Journal {
 async fn journal_of_applying(machine: &FakeMachine) -> Journal {
     applying(machine).await;
     Journal(machine.journal())
+}
+
+#[tokio::test]
+async fn an_estates_sign_in_converges_before_any_entry_begins() {
+    let machine = machine_lacking_every_entry();
+    let account = estates::Account::try_from("sample-account").unwrap();
+    machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
+    let sign_ins = SignInsDue::of(
+        &Prerequisites::Ready {
+            gh: PathBuf::from("gh"),
+            sign_ins: vec![SignIn {
+                estate: EstateName::try_from("work").unwrap(),
+                account: account.clone(),
+                standing: SignInStanding::Absent,
+            }],
+        },
+        Asking::Possible,
+    );
+
+    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+    let journal = Journal(machine.journal());
+
+    let signed_in = journal.ended(&format!("sign in {account}"));
+    let others: Vec<&str> = journal
+        .work()
+        .into_iter()
+        .filter(|work| !work.starts_with("sign in "))
+        .collect();
+    assert!(!others.is_empty());
+    assert!(
+        others.iter().all(|work| journal.began(work) > signed_in),
+        "{:#?}",
+        journal.0
+    );
+    assert!(outcome.unsigned.is_empty());
+}
+
+#[tokio::test]
+async fn an_estates_sign_in_left_unconverged_leaves_the_run_unconverged() {
+    let machine = machine_lacking_every_entry();
+    machine.signs_in(ScriptedSignIn::OutOfTime);
+    let sign_ins = SignInsDue::of(
+        &Prerequisites::Ready {
+            gh: PathBuf::from("gh"),
+            sign_ins: vec![SignIn {
+                estate: EstateName::try_from("work").unwrap(),
+                account: estates::Account::try_from("sample-account").unwrap(),
+                standing: SignInStanding::Expired,
+            }],
+        },
+        Asking::Possible,
+    );
+
+    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+
+    assert_eq!(outcome.unsigned.len(), 1);
+    assert!(!outcome.is_converged());
+    assert!(!outcome.converged.is_empty());
 }
 
 #[tokio::test]

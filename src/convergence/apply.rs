@@ -15,6 +15,7 @@ use {
             ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, HeldReason, Placement,
             PrivilegeRefusal, ReadMachine, WriteInvocation, WriteMachine,
         },
+        prerequisite::{SignInsDue, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport},
     },
     anyhow::anyhow,
@@ -55,6 +56,7 @@ pub struct ApplyOutcome {
     pub unremoved: Vec<Withdrawal>,
     pub notices: Vec<Notice>,
     pub migrated: Vec<Migration>,
+    pub unsigned: Vec<UnsignedIn>,
     pub passes: usize,
 }
 
@@ -66,6 +68,7 @@ impl ApplyOutcome {
             && self.uncloned.is_empty()
             && self.unverified.is_empty()
             && self.unremoved.is_empty()
+            && self.unsigned.is_empty()
     }
 }
 
@@ -73,7 +76,7 @@ impl ApplyOutcome {
     fn closing(&self) -> Closing {
         Closing {
             converged: self.converged.len(),
-            failed: self.failed.len() + self.unremoved.len(),
+            failed: self.failed.len() + self.unremoved.len() + self.unsigned.len(),
             held: self.held.len(),
             removed: self.removed.len(),
             blocked: self
@@ -93,7 +96,12 @@ impl ApplyOutcome {
                 })
                 .collect(),
             migrated: self.migrated.iter().map(ToString::to_string).collect(),
-            notices: self.notices.iter().map(ToString::to_string).collect(),
+            notices: self
+                .notices
+                .iter()
+                .map(ToString::to_string)
+                .chain(self.unsigned.iter().map(ToString::to_string))
+                .collect(),
             passes: self.passes,
         }
     }
@@ -114,6 +122,7 @@ pub async fn apply(
     machine: &(impl WriteMachine + WriteSource),
     report: &RunReport,
     operator: &impl Confirm,
+    sign_ins: &SignInsDue,
     self_replacement: &SelfReplacement,
 ) -> anyhow::Result<Enactment> {
     {
@@ -131,6 +140,8 @@ pub async fn apply(
             return Ok(Enactment::Declined);
         }
     }
+
+    let unsigned = sign_ins.converged(machine, &mut |line| report.announce(line));
 
     let mut converged: Vec<ChangeSetResource> = Vec::new();
     let mut failed: Vec<Failure> = Vec::new();
@@ -183,6 +194,7 @@ pub async fn apply(
                 unremoved: Vec::new(),
                 notices: Vec::new(),
                 migrated: desired_state.migrations.clone(),
+                unsigned,
                 passes,
             };
             report.conclude(handed_over.closing());
@@ -227,6 +239,7 @@ pub async fn apply(
         unremoved: change_set.withdrawals,
         notices,
         migrated: desired_state.migrations.clone(),
+        unsigned,
         passes,
     };
     report.conclude(outcome.closing());

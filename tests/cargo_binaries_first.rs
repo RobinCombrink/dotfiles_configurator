@@ -8,6 +8,7 @@ mod fake_machine;
 
 use {
     declarations::{Reporting, declaring, dotfiles_repository},
+    dotfiles_configurator::prerequisite::SignInsDue,
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, EnvironmentVariable,
@@ -223,6 +224,7 @@ async fn applied(machine: &FakeMachine) -> ApplyOutcome {
         machine,
         Reporting::opening(RunKind::Apply).report(),
         &Operator::AnsweredInAdvance,
+        &SignInsDue::none(),
         &SelfReplacement::Available,
     )
     .await

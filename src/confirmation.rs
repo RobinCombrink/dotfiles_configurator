@@ -70,14 +70,14 @@ impl Display for NoOneToAsk {
 const ANSWER_SHAPE: &str = "[y/N]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asking {
+pub enum Asking {
     Possible,
     Impossible,
 }
 
 impl Asking {
     // ADR 0013
-    fn of_this_process() -> Self {
+    pub fn of_this_process() -> Self {
         match std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
             true => Asking::Possible,
             false => Asking::Impossible,

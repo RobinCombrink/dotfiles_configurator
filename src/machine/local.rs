@@ -1251,6 +1251,17 @@ impl WriteMachine for LocalMachine<'_, '_> {
         Ok(Downloaded::fetched(binary.clone(), archive_path))
     }
 
+    fn sign_in(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+        within: std::time::Duration,
+    ) -> Result<(), estates::SignInRefused> {
+        estates::Gh::at(gh.to_path_buf())
+            .sign_in(account, within)
+            .map(|_| ())
+    }
+
     async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
         let archive_path = self.download_directory.join(&asset.name);
         self.download(&asset.download_url, &archive_path).await?;
