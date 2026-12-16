@@ -313,12 +313,6 @@ the checkout it was read out of where its source is a local directory. The secon
 which is why a symlink waits for one only in the first case.
 _Avoid_: source directory, base path, repo root
 
-**Repositories directory**:
-The directory a repository's clone lands in: the **estate root** of the estate keying its owner,
-else of the estate its configuration declares. Neither a **selector** nor a **machine class**
-chooses it.
-_Avoid_: clone directory, workspace, projects directory
-
 **Machine manifest**:
 The document this program writes for programs it does not own, naming the machine's **labels**,
 the **repositories root**, the names of the estates the machine carries, its slots per bank and
@@ -380,13 +374,14 @@ _Avoid_: route, routing, mapping
 **Repositories root**:
 The per-platform directory every estate root sits in, `C:/Repositories` on Windows and
 `<home>/Repositories` on Linux, recorded in the machine manifest. A fact about the machine.
-_Avoid_: repositories directory, base directory
+_Avoid_: base directory
 
 **Estate root**:
 The directory an estate's repositories clone into: the repositories root joined with the estate's
-name, derived when asked and never stored. A directory at or beneath it reaches an owner in no
-estate as that estate's account.
-_Avoid_: tree, leaf, work root
+name, derived when asked and never stored. Which estate root a clone lands in is
+[ADR 0025](docs/adr/0025-a-resources-location-is-derived-never-declared.md)'s. A directory at or
+beneath it reaches an owner in no estate as that estate's account.
+_Avoid_: repositories directory, tree, leaf, work root
 
 **Sign-in**:
 An estate's account held in gh's keyring, a resource assessed as held, expired or absent and
