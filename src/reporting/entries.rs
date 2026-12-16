@@ -738,6 +738,10 @@ fn newest_text(line: &str) -> Option<String> {
         .split('\r')
         .map(|part| {
             part.chars()
+                .map(|character| match character {
+                    '\t' => ' ',
+                    other => other,
+                })
                 .filter(|character| !character.is_control())
                 .collect::<String>()
         })
