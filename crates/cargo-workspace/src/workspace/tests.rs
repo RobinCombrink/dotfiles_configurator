@@ -985,3 +985,110 @@ fn a_vendored_package_whose_dev_dependency_climbs_out_loads_as_cargo_builds_it()
 
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
+
+fn a_gate_reaching_a_nested_package_inheriting(nested_workspace: Option<&str>) -> Fixture {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"nested\"]\n",
+        )
+        .package(
+            "gate",
+            &format!(
+                "{}\n[dependencies]\na = {{ path = \"../nested/crates/a\" }}\n",
+                package("gate")
+            ),
+        )
+        .package(
+            "nested/crates/a",
+            &format!("{}\n[dependencies]\nb.workspace = true\n", package("a")),
+        )
+        .package("nested/crates/b", &package("b"));
+    match nested_workspace {
+        Some(manifest) => fixture.holding("nested/Cargo.toml", manifest),
+        None => fixture,
+    }
+}
+
+#[test]
+fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
+    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
+        "[workspace]\nmembers = [\"crates/a\"]\n\n\
+         [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
+    ));
+    let workspace = fixture.workspace();
+
+    let reached = workspace.closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
+
+    assert_eq!(
+        directories(&reached),
+        ["nested/crates/a", "nested/crates/b"]
+    );
+}
+
+#[test]
+fn an_outside_package_inheriting_from_its_own_workspace_loads_as_cargo_reads_it() {
+    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
+        "[workspace]\nmembers = [\"crates/a\"]\n\n\
+         [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
+    ));
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn an_outside_package_inheriting_from_no_workspace_is_refused() {
+    let fixture = a_gate_reaching_a_nested_package_inheriting(None);
+
+    let refusal = fixture
+        .loaded()
+        .expect_err("cargo finds no workspace root for it");
+
+    assert!(
+        matches!(refusal, LoadRefusal::InheritsUnheld { ref key, .. } if key == "workspace.dependencies.b"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn an_outside_package_its_own_workspace_excludes_inherits_from_none() {
+    let fixture = a_gate_reaching_a_nested_package_inheriting(Some(
+        "[workspace]\nexclude = [\"crates/a\"]\n\n\
+         [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
+    ));
+
+    let refusal = fixture
+        .loaded()
+        .expect_err("cargo finds no workspace root for it");
+
+    assert!(
+        matches!(refusal, LoadRefusal::InheritsUnheld { ref key, .. } if key == "workspace.dependencies.b"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_closure_reaches_what_an_outside_package_inherits_from_the_workspace_it_names() {
+    let fixture = a_gate_reaching_a_nested_package_inheriting(None)
+        .holding(
+            "nested/crates/a/Cargo.toml",
+            &format!(
+                "{}workspace = \"../../elsewhere\"\n\n[dependencies]\nb.workspace = true\n",
+                package("a")
+            ),
+        )
+        .holding(
+            "nested/elsewhere/Cargo.toml",
+            "[workspace]\nmembers = [\"../crates/a\"]\n\n\
+             [workspace.dependencies]\nb = { path = \"../crates/b\" }\n",
+        );
+    let workspace = fixture.workspace();
+
+    let reached = workspace.closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
+
+    assert_eq!(
+        directories(&reached),
+        ["nested/crates/a", "nested/crates/b"]
+    );
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}

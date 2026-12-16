@@ -136,7 +136,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             continue;
         }
         let read_there = read(files, &directory)?.ok_or_else(|| missing(&directory, origin))?;
-        let dependencies = dependencies_of(&read_there.manifest, &directory, Reading::Outside)?;
+        let dependencies = outside_dependencies(files, &directory, &read_there)?;
         for dependency in &dependencies {
             if let Some(path) = &dependency.path {
                 beyond.push((
@@ -169,6 +169,93 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
         outside,
         lock,
     })
+}
+
+fn outside_dependencies(
+    files: &impl Files,
+    directory: &MemberDirectory,
+    read_there: &Read,
+) -> Result<Vec<Dependency>, LoadRefusal> {
+    let manifest = directory.manifest();
+    let found = match inherited_by(&read_there.table, None, &manifest) {
+        Ok(_) => None,
+        Err(_) => own_workspace_of(files, directory, &read_there.table)?,
+    };
+    let workspace = found
+        .as_ref()
+        .and_then(|(_, read)| read.table.get("workspace"))
+        .and_then(toml::Value::as_table);
+    inherited_by(&read_there.table, workspace, &manifest)?;
+    let Some((inherited_from, workspace_read)) = found else {
+        return dependencies_of(
+            &read_there.manifest,
+            directory,
+            Reading::Outside {
+                inherited_from: directory.clone(),
+            },
+        );
+    };
+    let mut completed = read_there.manifest.clone();
+    completed
+        .complete_from_abstract_filesystem(
+            Beneath {
+                files,
+                directory: directory.clone(),
+            },
+            Some((&workspace_read.manifest, Path::new(""))),
+        )
+        .map_err(|error| LoadRefusal::ManifestUnparsable {
+            manifest: manifest.clone(),
+            reason: error.to_string(),
+        })?;
+    dependencies_of(&completed, directory, Reading::Outside { inherited_from })
+}
+
+fn own_workspace_of(
+    files: &impl Files,
+    directory: &MemberDirectory,
+    table: &toml::Table,
+) -> Result<Option<(MemberDirectory, Read)>, LoadRefusal> {
+    let named = table
+        .get("package")
+        .and_then(|package| package.get("workspace"))
+        .and_then(toml::Value::as_str);
+    if let Some(named) = named {
+        let root = directory
+            .joined(named)
+            .ok_or_else(|| LoadRefusal::PathClimbsOut {
+                manifest: directory.manifest(),
+                path: named.to_owned(),
+            })?;
+        return Ok(read(files, &root)?.map(|read| (root, read)));
+    }
+    let mut ancestor = Some(directory.clone());
+    while let Some(at) = ancestor {
+        if let Some(read) = read(files, &at)? {
+            let excluded = match read.table.get("workspace").and_then(toml::Value::as_table) {
+                None => true,
+                Some(workspace) => relative_to(directory, &at)
+                    .is_none_or(|relative| Exclusion::of(workspace).excludes(&relative)),
+            };
+            if !excluded {
+                return Ok(Some((at, read)));
+            }
+        }
+        ancestor = at.parent();
+    }
+    Ok(None)
+}
+
+fn relative_to(directory: &MemberDirectory, ancestor: &MemberDirectory) -> Option<MemberDirectory> {
+    let beneath = match ancestor.is_root() {
+        true => Some(directory.as_str()),
+        false if directory == ancestor => Some(""),
+        false => directory
+            .as_str()
+            .strip_prefix(ancestor.as_str())
+            .and_then(|rest| rest.strip_prefix('/')),
+    };
+    beneath.and_then(|beneath| MemberDirectory::root().joined(beneath))
 }
 
 fn missing(directory: &MemberDirectory, origin: Origin) -> LoadRefusal {
@@ -449,24 +536,23 @@ fn opted_in_keys(table: &toml::Table) -> impl Iterator<Item = &str> {
         .map(|(key, _)| key.as_str())
 }
 
-#[derive(Clone, Copy)]
 enum Reading {
     Member,
-    Outside,
+    Outside { inherited_from: MemberDirectory },
 }
 
 impl Reading {
-    fn reads(self, kind: DependencyKind) -> bool {
+    fn reads(&self, kind: DependencyKind) -> bool {
         match (self, kind) {
-            (Reading::Outside, DependencyKind::Development) => false,
-            (Reading::Member, _) | (Reading::Outside, _) => true,
+            (Reading::Outside { .. }, DependencyKind::Development) => false,
+            (Reading::Member, _) | (Reading::Outside { .. }, _) => true,
         }
     }
 
-    fn follows_inherited(self) -> bool {
+    fn inherited_from(&self) -> MemberDirectory {
         match self {
-            Reading::Member => true,
-            Reading::Outside => false,
+            Reading::Member => MemberDirectory::root(),
+            Reading::Outside { inherited_from } => inherited_from.clone(),
         }
     }
 }
@@ -523,9 +609,6 @@ fn dependencies_of(
             continue;
         }
         let detail = dependency.detail();
-        if detail.is_some_and(|detail| detail.inherited) && !reading.follows_inherited() {
-            continue;
-        }
         let package = detail
             .and_then(|detail| detail.package.as_deref())
             .unwrap_or(key);
@@ -540,7 +623,7 @@ fn dependencies_of(
             None => None,
             Some((path, inherited)) => {
                 let base = match inherited {
-                    true => MemberDirectory::root(),
+                    true => reading.inherited_from(),
                     false => directory.clone(),
                 };
                 Some(
