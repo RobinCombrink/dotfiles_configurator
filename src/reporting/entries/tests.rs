@@ -290,6 +290,10 @@ fn screen_after_the_spinner(presentation: &Presentation, terminal: &InMemoryTerm
         .unwrap_or_default()
 }
 
+fn link(name: &str) -> Entry {
+    Entry::resource(Lane::Instant, ResourceKind::Symlink, name.to_owned())
+}
+
 #[test]
 fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
@@ -350,6 +354,98 @@ fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
             "{before_the_line}{}",
             line.chars().take(room).collect::<String>()
         )
+    );
+}
+
+#[test]
+fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_child_line() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let gitconfig = link(".gitconfig");
+
+    presentation.started(&gitconfig, began);
+    presentation.spoke(&gitconfig, "A required privilege is not held by the client");
+    presentation.awaiting_elevation(&gitconfig);
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!("{} waiting for elevation", gitconfig.on_the_table())
+    );
+}
+
+#[test]
+fn a_row_waiting_for_its_lane_reads_waiting_for_its_lane_with_no_timer_or_child_line() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&neovim, began);
+    presentation.spoke(&neovim, "Downloaded nvim-win64.msi");
+    presentation.awaiting_its_lane(&neovim);
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!("{} waiting for its lane", neovim.on_the_table())
+    );
+}
+
+#[test]
+fn a_row_its_lane_has_reached_shows_its_timer_again() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let began = Instant::now();
+    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&neovim, began);
+    presentation.awaiting_its_lane(&neovim);
+    presentation.resumed(&neovim);
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!("{} installing… 3m20s", neovim.on_the_table())
+    );
+}
+
+#[test]
+fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevation() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let at = |seconds: u64| began + Duration::from_secs(seconds);
+    let mut presentation = written_without_a_terminal(&transcript, began);
+    let gitconfig = link(".gitconfig");
+
+    presentation.started(&gitconfig, at(10));
+    presentation.awaiting_elevation(&gitconfig);
+    presentation.finished(&gitconfig, EntryOutcome::Converged, at(100));
+
+    assert_eq!(
+        presentation.status_of(&gitconfig, at(100)),
+        Some(EntryStatus::Converged {
+            took: Duration::from_secs(90)
+        })
+    );
+}
+
+#[test]
+fn without_a_terminal_a_wait_writes_no_line() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let mut presentation = written_without_a_terminal(&transcript, began);
+    let gitconfig = link(".gitconfig");
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&gitconfig, began);
+    presentation.awaiting_elevation(&gitconfig);
+    presentation.started(&neovim, began);
+    presentation.awaiting_its_lane(&neovim);
+    presentation.resumed(&neovim);
+
+    assert_eq!(
+        transcript.text(),
+        "[instant] .gitconfig: linking\n\
+         [install] Neovim.Neovim: installing\n"
     );
 }
 
