@@ -775,6 +775,26 @@ fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
 }
 
 #[test]
+fn inheriting_lints_the_workspace_does_not_hold_refuses_the_whole_load() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package(
+            "tools/gate",
+            &format!(
+                "{}[lints]\nworkspace = true\n",
+                package(&mut seeding, "gate")
+            ),
+        );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::InheritsUnheld { member, key, .. })
+            if member == named("gate") && key == "workspace.lints"
+    ));
+}
+
+#[test]
 fn a_path_dependency_on_a_directory_holding_no_manifest_is_missing() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
