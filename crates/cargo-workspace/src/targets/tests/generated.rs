@@ -2,6 +2,7 @@ use child_answer::ask;
 use child_answer::git_environment::unredirected;
 use seeding::Seeding;
 use seeding::rand::RngExt;
+use seeding::rand::seq::IndexedRandom;
 
 use crate::oracle::Difference;
 use crate::seeders::{Fixture, package_with};
@@ -56,10 +57,6 @@ impl Drawn {
     }
 }
 
-fn one_of<'item>(seeding: &mut Seeding, items: &[&'item str]) -> &'item str {
-    items[seeding.random_range(0..items.len())]
-}
-
 fn an_automatic_key(seeding: &mut Seeding, key: &str) -> String {
     match seeding.random_range(0..3) {
         0 => String::new(),
@@ -83,7 +80,9 @@ fn a_library(seeding: &mut Seeding, drawn: &mut Drawn) {
         5 => "proc-macro = false\ncrate-type = [\"cdylib\", \"rlib\"]\n".to_owned(),
         3 => format!(
             "crate-type = [\"{}\"]\n",
-            one_of(seeding, &["rlib", "lib", "cdylib"])
+            *["rlib", "lib", "cdylib"]
+                .choose(seeding)
+                .expect("a crate type")
         ),
         _ => {
             drawn.holding("src/core.rs".to_owned(), "");
@@ -139,8 +138,8 @@ fn a_family(seeding: &mut Seeding, drawn: &mut Drawn, family: &Family) {
     };
     for _ in 0..declared {
         let name = match found.is_empty() || seeding.random_bool(0.1) {
-            true => one_of(seeding, &["x", "y", "z", "gate"]),
-            false => one_of(seeding, &found),
+            true => *["x", "y", "z", "gate"].choose(seeding).expect("a name"),
+            false => *found.choose(seeding).expect("a name"),
         };
         let path = match seeding.random_bool(0.5) {
             true => String::new(),
