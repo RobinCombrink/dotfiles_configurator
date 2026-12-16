@@ -7,9 +7,10 @@ use crate::{AtCommit, LoadRefusal, MemberDirectory, WorkingTree, Workspace};
 
 #[test]
 fn the_root_containing_a_member_is_the_nearest_manifest_declaring_a_workspace() {
+    let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package("tools/gate", &package("gate"));
+        .package("tools/gate", &package(&mut seeding, "gate"));
 
     let found =
         WorkingTree::containing(&fixture.path().join("tools/gate/src")).expect("a root is found");
@@ -60,13 +61,14 @@ fn the_root_a_package_names_by_climbing_is_named_without_the_climb() {
 
 #[test]
 fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
+    let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"gate\"]\nexclude = [\"alone\"]\n",
         )
-        .package("gate", &package("gate"))
-        .package("alone", &package("alone"));
+        .package("gate", &package(&mut seeding, "gate"))
+        .package("alone", &package(&mut seeding, "alone"));
 
     let found = WorkingTree::containing(&fixture.path().join("alone/src")).expect("a root");
 
@@ -79,13 +81,14 @@ fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
 
 #[test]
 fn a_package_a_globbing_workspace_excludes_is_its_own_root() {
+    let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/parked\"]\n",
         )
-        .package("tools/gate", &package("gate"))
-        .package("tools/parked", &package("parked"));
+        .package("tools/gate", &package(&mut seeding, "gate"))
+        .package("tools/parked", &package(&mut seeding, "parked"));
 
     let found = WorkingTree::containing(&fixture.path().join("tools/parked")).expect("a root");
 
@@ -98,6 +101,7 @@ fn a_package_a_globbing_workspace_excludes_is_its_own_root() {
 
 #[test]
 fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusion_covers_it() {
+    let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding(
             "Cargo.toml",
@@ -107,10 +111,10 @@ fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusio
             "vendor/gate",
             &format!(
                 "{}[dependencies]\nmacros = {{ path = \"macros\" }}\n",
-                package("gate")
+                package(&mut seeding, "gate")
             ),
         )
-        .package("vendor/gate/macros", &package("macros"));
+        .package("vendor/gate/macros", &package(&mut seeding, "macros"));
 
     let found =
         WorkingTree::containing(&fixture.path().join("vendor/gate/macros")).expect("a root");
@@ -124,7 +128,8 @@ fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusio
 
 #[test]
 fn a_package_beneath_no_workspace_is_its_own_root() {
-    let fixture = Fixture::new().package("gate", &package("gate"));
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new().package("gate", &package(&mut seeding, "gate"));
 
     let found = WorkingTree::containing(&fixture.path().join("gate/src")).expect("a root");
 
@@ -160,10 +165,14 @@ fn a_workspace_at_a_commit_is_read_from_its_tree_not_the_working_tree() {
     let repository = git_seeding::a_committed_repository(&mut seeding);
     let top = repository.path();
     written(top, "Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n");
-    written(top, "tools/gate/Cargo.toml", &package("gate"));
+    written(top, "tools/gate/Cargo.toml", &package(&mut seeding, "gate"));
     written(top, "tools/gate/src/lib.rs", "");
     let (opened, head) = committed(top);
-    written(top, "tools/ledger/Cargo.toml", &package("ledger"));
+    written(
+        top,
+        "tools/ledger/Cargo.toml",
+        &package(&mut seeding, "ledger"),
+    );
     written(top, "tools/ledger/src/lib.rs", "");
     let tree = opened.tree(&head).expect("it reads").expect("a tree");
 
@@ -184,7 +193,7 @@ fn a_member_directorys_subtree_hash_is_the_tree_id_git_names_for_it() {
     let repository = git_seeding::a_committed_repository(&mut seeding);
     let top = repository.path();
     written(top, "Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n");
-    written(top, "tools/gate/Cargo.toml", &package("gate"));
+    written(top, "tools/gate/Cargo.toml", &package(&mut seeding, "gate"));
     written(top, "tools/gate/src/lib.rs", "");
     let (opened, head) = committed(top);
     let tree = opened.tree(&head).expect("it reads").expect("a tree");
@@ -203,7 +212,7 @@ fn the_roots_subtree_hash_is_the_commits_own_tree() {
     let mut seeding = seeding::seeding!();
     let repository = git_seeding::a_committed_repository(&mut seeding);
     let top = repository.path();
-    written(top, "Cargo.toml", &package("gate"));
+    written(top, "Cargo.toml", &package(&mut seeding, "gate"));
     written(top, "src/lib.rs", "");
     let (opened, head) = committed(top);
     let tree = opened.tree(&head).expect("it reads").expect("a tree");

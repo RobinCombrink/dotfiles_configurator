@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use seeding::Seeding;
+use seeding::rand::RngExt;
 use tempfile::TempDir;
 
 use crate::{LoadRefusal, WorkingTree, Workspace};
@@ -69,21 +71,47 @@ pub fn named(name: &str) -> cargo_names::PackageName {
     cargo_names::PackageName::try_from(name).expect("a package name")
 }
 
-pub fn package(name: &str) -> String {
-    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
+
+pub fn package(seeding: &mut Seeding, name: &str) -> String {
+    let edition = EDITIONS[seeding.random_range(0..EDITIONS.len())];
+    package_in_edition(seeding, name, edition)
 }
 
-pub fn locked(entries: &[(&str, &str, bool, &[&str])]) -> String {
+pub fn package_in_edition(seeding: &mut Seeding, name: &str, edition: &str) -> String {
+    format!(
+        "[package]\nname = \"{name}\"\nversion = \"{}\"\nedition = \"{edition}\"\n",
+        a_version(seeding)
+    )
+}
+
+fn a_version(seeding: &mut Seeding) -> String {
+    format!(
+        "{}.{}.{}",
+        seeding.random_range(0..10_u8),
+        seeding.random_range(0..30_u8),
+        seeding.random_range(0..60_u8)
+    )
+}
+
+fn a_checksum(seeding: &mut Seeding) -> String {
+    (0..64)
+        .map(|_| char::from_digit(seeding.random_range(0..16), 16).expect("a hex digit"))
+        .collect()
+}
+
+pub fn locked(seeding: &mut Seeding, entries: &[(&str, &str, bool, &[&str])]) -> String {
     let mut lock = String::from("version = 4\n");
     for (name, version, registry, dependencies) in entries {
         lock.push_str(&format!(
             "\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n"
         ));
         if *registry {
-            lock.push_str(
+            lock.push_str(&format!(
                 "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
-                 checksum = \"4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c\"\n",
-            );
+                 checksum = \"{}\"\n",
+                a_checksum(seeding)
+            ));
         }
         if !dependencies.is_empty() {
             lock.push_str("dependencies = [\n");
