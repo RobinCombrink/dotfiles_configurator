@@ -835,6 +835,27 @@ fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
 }
 
 #[test]
+fn a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold_refuses_the_load() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package(
+            "tools/gate",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[target.'cfg(windows)'.dependencies]\nwindows.workspace = true\n",
+            ),
+        );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::InheritsUnheld { member, key, .. })
+            if member == named("gate") && key == "workspace.dependencies.windows"
+    ));
+}
+
+#[test]
 fn inheriting_lints_the_workspace_does_not_hold_refuses_the_whole_load() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
