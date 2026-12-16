@@ -136,7 +136,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             continue;
         }
         let read_there = read(files, &directory)?.ok_or_else(|| missing(&directory, origin))?;
-        let dependencies = dependencies_of(&read_there.manifest, &directory, false)?;
+        let dependencies = dependencies_of(&read_there.manifest, &directory, Reading::Outside)?;
         for dependency in &dependencies {
             if let Some(path) = &dependency.path {
                 beyond.push((
@@ -377,7 +377,7 @@ fn member_of(
                 manifest: &read.manifest,
             },
         )?,
-        dependencies: dependencies_of(&completed, directory, true)?,
+        dependencies: dependencies_of(&completed, directory, Reading::Member)?,
         metadata: package.get("metadata").cloned(),
         name,
         directory: directory.clone(),
@@ -449,6 +449,28 @@ fn opted_in_keys(table: &toml::Table) -> impl Iterator<Item = &str> {
         .map(|(key, _)| key.as_str())
 }
 
+#[derive(Clone, Copy)]
+enum Reading {
+    Member,
+    Outside,
+}
+
+impl Reading {
+    fn reads(self, kind: DependencyKind) -> bool {
+        match (self, kind) {
+            (Reading::Outside, DependencyKind::Development) => false,
+            (Reading::Member, _) | (Reading::Outside, _) => true,
+        }
+    }
+
+    fn follows_inherited(self) -> bool {
+        match self {
+            Reading::Member => true,
+            Reading::Outside => false,
+        }
+    }
+}
+
 type Declared<'manifest> = (
     Option<String>,
     DependencyKind,
@@ -478,7 +500,7 @@ fn tables<'manifest>(
 fn dependencies_of(
     manifest: &Manifest,
     directory: &MemberDirectory,
-    follows_inherited: bool,
+    reading: Reading,
 ) -> Result<Vec<Dependency>, LoadRefusal> {
     let mut declared = tables(
         None,
@@ -497,8 +519,11 @@ fn dependencies_of(
 
     let mut dependencies = Vec::new();
     for (platform, kind, key, dependency) in declared {
+        if !reading.reads(kind) {
+            continue;
+        }
         let detail = dependency.detail();
-        if detail.is_some_and(|detail| detail.inherited) && !follows_inherited {
+        if detail.is_some_and(|detail| detail.inherited) && !reading.follows_inherited() {
             continue;
         }
         let package = detail
