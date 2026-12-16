@@ -21,8 +21,7 @@ its name, so neither is stored here.
 This program writes the manifest as a resource no configuration declares, so no document can name
 it, and only an apply writes it. A reader reads generation 1 through a frozen generation 1 shape,
 forward to generation 2: the host `workstation`, the repositories root the parent of the
-repositories directory, and two slots per bank where none was recorded. Every reader reads either
-generation before any apply writes generation 2.
+repositories directory, and two slots per bank where none was recorded.
 
 ## Considered options
 
