@@ -216,7 +216,7 @@ fn own_workspace_of(
     let mut ancestor = Some(directory.clone());
     while let Some(at) = ancestor {
         if let Some(read) = read(files, &at)? {
-            let relative = relative_to(directory, &at);
+            let relative = directory.relative_to(&at);
             match placement(&read.table, relative.as_ref(), &at.manifest())? {
                 Placement::Holds => return Ok(Some((at, read))),
                 Placement::PassesOver => {}
@@ -225,18 +225,6 @@ fn own_workspace_of(
         ancestor = at.parent();
     }
     Ok(None)
-}
-
-fn relative_to(directory: &MemberDirectory, ancestor: &MemberDirectory) -> Option<MemberDirectory> {
-    let beneath = match ancestor.is_root() {
-        true => Some(directory.as_str()),
-        false if directory == ancestor => Some(""),
-        false => directory
-            .as_str()
-            .strip_prefix(ancestor.as_str())
-            .and_then(|rest| rest.strip_prefix('/')),
-    };
-    beneath.and_then(|beneath| MemberDirectory::root().joined(beneath))
 }
 
 fn missing(directory: &MemberDirectory, origin: Origin) -> LoadRefusal {
