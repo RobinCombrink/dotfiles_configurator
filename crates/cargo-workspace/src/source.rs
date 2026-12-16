@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::directory::MANIFEST;
 use crate::files::{Disk, Files};
 use crate::refusal::LoadRefusal;
 
@@ -87,8 +88,6 @@ impl WorkingTree {
     }
 }
 
-const MANIFEST: &str = "Cargo.toml";
-
 impl sealed::Sealed for WorkingTree {}
 
 impl Source for WorkingTree {}
@@ -137,7 +136,7 @@ mod at_commit {
 
         fn opened(self) -> Result<Self::Files, LoadRefusal> {
             Listed::of(self).map_err(|fault| LoadRefusal::ManifestUnreadable {
-                manifest: "Cargo.toml".to_owned(),
+                manifest: MemberDirectory::root().manifest(),
                 fault,
             })
         }
