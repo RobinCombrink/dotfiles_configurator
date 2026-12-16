@@ -312,13 +312,15 @@ impl<F: Files> Reading<'_, F> {
             }
         };
         if discovers {
+            let declared = names.clone();
             for found in inferred {
                 let source = self.source(&found.relative);
-                if names.contains(&found.name) || paths.contains(&source) {
+                if declared.contains(&found.name) || paths.contains(&source) {
                     continue;
                 }
-                names.insert(found.name.clone());
-                paths.insert(source.clone());
+                if !names.insert(found.name.clone()) {
+                    return Err(self.duplicated(family, &found.name));
+                }
                 targets.push((found.name.clone(), source));
             }
         }
@@ -338,8 +340,18 @@ impl<F: Files> Reading<'_, F> {
         name: &str,
         inferred: &[Inferred],
     ) -> Result<TargetSource, LoadRefusal> {
-        if let Some(found) = inferred.iter().find(|found| found.name == name) {
-            return Ok(self.source(&found.relative));
+        let mut matching = inferred.iter().filter(|found| found.name == name);
+        match (matching.next(), matching.next()) {
+            (Some(found), None) => return Ok(self.source(&found.relative)),
+            (Some(first), Some(second)) => {
+                return Err(self.unparsable(format!(
+                    "cannot infer path for `{name}` {noun}, both `{}` and `{}` match it",
+                    first.relative,
+                    second.relative,
+                    noun = family.noun,
+                )));
+            }
+            (None, _) => {}
         }
         Err(self.unparsable(format!(
             "can't find `{name}` {noun} at `{directory}/{name}.rs` or `{directory}/{name}/main.rs`",
