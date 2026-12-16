@@ -1,5 +1,4 @@
 use std::{
-    path::Path,
     process::{Child, Command},
     time::Duration,
 };
@@ -12,7 +11,7 @@ use child_answer::{
 use clock::{Clock, Deadline};
 use secrecy::{ExposeSecret, SecretString};
 
-use super::{Attended, Runs, Said};
+use super::{Attended, Runs, Said, Started};
 
 const TOKEN_VARIABLES: [&str; 4] = [
     "GH_TOKEN",
@@ -67,11 +66,12 @@ pub(crate) fn attended_within(
     }
 }
 
-fn gh_command(program: &Path, arguments: &[&str]) -> Command {
-    let mut command = unredirected(program);
+fn gh_command(started: &Started, arguments: &[&str]) -> Command {
+    let mut command = unredirected(&started.program);
     for variable in TOKEN_VARIABLES {
         command.env_remove(variable);
     }
+    command.envs(started.variables.iter().map(|(name, value)| (name, value)));
     command.args(arguments);
     command
 }
@@ -88,11 +88,11 @@ fn said_by(command: &mut Command) -> Result<Said, String> {
 impl<C: Clock> Runs for Processes<C> {
     fn gh(
         &self,
-        program: &Path,
+        started: &Started,
         arguments: &[&str],
         token: Option<&SecretString>,
     ) -> Result<Said, String> {
-        let mut command = gh_command(program, arguments);
+        let mut command = gh_command(started, arguments);
         without_a_console_window(&mut command);
         if let Some(token) = token {
             command.env(HANDED_TOKEN, token.expose_secret());
@@ -102,11 +102,11 @@ impl<C: Clock> Runs for Processes<C> {
 
     fn gh_attended(
         &self,
-        program: &Path,
+        started: &Started,
         arguments: &[&str],
         within: Duration,
     ) -> Result<Attended, String> {
-        let mut child = spawn_attached(&mut gh_command(program, arguments))
+        let mut child = spawn_attached(&mut gh_command(started, arguments))
             .map_err(|could_not_ask| could_not_ask.to_string())?;
         attended_within(&mut child, &self.clock, within)
     }

@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    ffi::OsString,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -22,6 +23,7 @@ struct State {
     helpers: BTreeMap<String, Vec<String>>,
     handed: Vec<Option<String>>,
     asked: Vec<Vec<String>>,
+    started_with: Vec<Vec<(OsString, OsString)>>,
     within: Option<Duration>,
 }
 
@@ -84,11 +86,12 @@ fn said(code: i32, stdout: &str, stderr: &str) -> Said {
 impl Runs for Keyring {
     fn gh(
         &self,
-        _program: &Path,
+        started: &Started,
         arguments: &[&str],
         token: Option<&SecretString>,
     ) -> Result<Said, String> {
         let mut state = self.state();
+        state.started_with.push(started.variables.clone());
         state.asked.push(
             arguments
                 .iter()
@@ -126,7 +129,7 @@ impl Runs for Keyring {
 
     fn gh_attended(
         &self,
-        _program: &Path,
+        _started: &Started,
         arguments: &[&str],
         within: Duration,
     ) -> Result<Attended, String> {
@@ -220,6 +223,29 @@ fn a_reached_accounts_token_is_the_one_gh_holds_for_that_account() {
             "--user".to_owned(),
             reaching.as_declared().to_owned(),
         ]]
+    );
+}
+
+#[test]
+fn a_gh_asked_for_a_token_carries_every_variable_its_caller_set() {
+    let mut seeding = seeding::seeding!();
+    let reaching = account(&mut seeding);
+    let held = token(&mut seeding);
+    let keyring = Keyring::default().holding(&reaching, &held, true);
+    let mark = letters(&mut seeding, 12);
+
+    keyring
+        .gh()
+        .setting("A_CALLERS_MARK", &mark)
+        .token(&reached_for_a_write(&reaching))
+        .expect("a held token");
+
+    assert_eq!(
+        keyring.state().started_with,
+        [vec![(
+            OsString::from("A_CALLERS_MARK"),
+            OsString::from(mark)
+        )]]
     );
 }
 
