@@ -187,9 +187,9 @@ impl schemars::JsonSchema for Account {
         schemars::json_schema!({
             "type": "string",
             "pattern": format!("^{}$", github_owner::OWNER_PATTERN),
-            "description": "The GitHub login an estate acts as, spelled as the configuration \
-                            declaring the estate spells it. It answers for the estate's owners \
-                            and need not be one of them.",
+            "description": "The GitHub account an estate's owners are reached as on every \
+                            machine holding the estate, spelled as GitHub spells the login. It \
+                            need not be one of the owners.",
         })
     }
 }
