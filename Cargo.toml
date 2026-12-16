@@ -7,6 +7,7 @@ edition = "2024"
 
 [workspace]
 members = [
+    "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
@@ -27,6 +28,7 @@ members = [
 ]
 default-members = [
     ".",
+    "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
