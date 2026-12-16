@@ -51,7 +51,9 @@ dependency pin, restamps every crate.
 
 A closure that cannot be derived fails the build with the model's own load refusal, which names
 the manifest or directory it could not read: no workspace root above the crate, or a manifest that
-is absent, unreadable or unparsable. A lock that is out of date or does not parse fails no build,
+is absent, unreadable or unparsable. A manifest stating an edition other than the one
+`cargo-workspace` supports, or using a layout it does not support, fails the build the same way,
+naming that manifest. A lock that is out of date or does not parse fails no build,
 since the closure does not read it. A crate the workspace does not hold as a member, or a
 workspace rooted above the checkout git reads, fails the same way.
 There is no fallback to the repository's `HEAD`.
