@@ -25,6 +25,7 @@ use {
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
+        prerequisite::SignInStanding,
         reporting::{Advancing, Entry, RunReport, entry_of_this_task},
         version::Version,
     },
@@ -958,51 +959,37 @@ impl ReadMachine for LocalMachine<'_, '_> {
         repository: &GitHubRepository,
         account: &GitHubAccount,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-        let owner = repository.owner.as_ref();
-        let name = repository.repository.as_ref();
-        let asked = self
+        let authenticated = self
             .github
             .account(account)
-            .map_err(|failure| ReleaseReadFailure::AccountUnavailable(Arc::new(failure)))?
-            .client()
-            .repos(owner, name)
-            .releases()
-            .get_latest()
-            .await;
+            .map_err(|failure| ReleaseReadFailure::AccountUnavailable(Arc::new(failure)))?;
+        latest_release_through(authenticated.client(), repository).await
+    }
 
-        let release = match asked {
-            Ok(release) => release,
-            Err(octocrab::Error::GitHub { source, .. })
-                if source.status_code.as_u16() == NOTHING_PUBLISHED =>
-            {
-                return Ok(None);
-            }
-            Err(error) => {
-                return Err(ReleaseReadFailure::Unasked {
+    async fn latest_release_anonymously(
+        &self,
+        repository: &GitHubRepository,
+    ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+        let client =
+            octocrab::Octocrab::builder()
+                .build()
+                .map_err(|error| ReleaseReadFailure::Unasked {
                     repository: repository.clone(),
                     error: Arc::new(error),
-                });
-            }
-        };
+                })?;
+        latest_release_through(&client, repository).await
+    }
 
-        let Ok(version) = Version::try_from(release.tag_name.as_str()) else {
-            return Err(ReleaseReadFailure::TaggedAnUnreadableVersion {
-                repository: repository.clone(),
-                tag: release.tag_name,
-            });
-        };
-
-        Ok(Some(ReleaseReading {
-            version,
-            assets: release
-                .assets
-                .into_iter()
-                .map(|asset| ReleaseAsset {
-                    name: asset.name,
-                    download_url: asset.browser_download_url,
-                })
-                .collect(),
-        }))
+    fn sign_in_standing(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+    ) -> Result<SignInStanding, estates::TokenRefused> {
+        Ok(match estates::Gh::at(gh.to_path_buf()).assess(account)? {
+            estates::Assessment::Held(_) => SignInStanding::Held,
+            estates::Assessment::Expired => SignInStanding::Expired,
+            estates::Assessment::Absent => SignInStanding::Absent,
+        })
     }
 
     async fn newest_published_crate(
@@ -1262,6 +1249,17 @@ impl WriteMachine for LocalMachine<'_, '_> {
         let archive_path = self.download_directory.join(&asset.name);
         self.download(&asset.download_url, &archive_path).await?;
         Ok(Downloaded::fetched(binary.clone(), archive_path))
+    }
+
+    async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
+        let archive_path = self.download_directory.join(&asset.name);
+        self.download(&asset.download_url, &archive_path).await?;
+        let contents = gh_out_of(&archive_path)?;
+        if let Some(directory) = destination.parent() {
+            fs::create_dir_all(directory)
+                .with_context(|| format!("Could not create {}", directory.display()))?;
+        }
+        place_executable(destination, &contents)
     }
 
     fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {
@@ -1569,6 +1567,85 @@ fn replace_existing_link(link_path: &Path) -> Result<()> {
         false => fs::remove_file(link_path),
     }
     .with_context(|| format!("Could not remove the link at {}", link_path.display()))
+}
+
+async fn latest_release_through(
+    client: &octocrab::Octocrab,
+    repository: &GitHubRepository,
+) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+    let owner = repository.owner.as_ref();
+    let name = repository.repository.as_ref();
+    let asked = client.repos(owner, name).releases().get_latest().await;
+
+    let release = match asked {
+        Ok(release) => release,
+        Err(octocrab::Error::GitHub { source, .. })
+            if source.status_code.as_u16() == NOTHING_PUBLISHED =>
+        {
+            return Ok(None);
+        }
+        Err(error) => {
+            return Err(ReleaseReadFailure::Unasked {
+                repository: repository.clone(),
+                error: Arc::new(error),
+            });
+        }
+    };
+
+    let Ok(version) = Version::try_from(release.tag_name.as_str()) else {
+        return Err(ReleaseReadFailure::TaggedAnUnreadableVersion {
+            repository: repository.clone(),
+            tag: release.tag_name,
+        });
+    };
+
+    Ok(Some(ReleaseReading {
+        version,
+        assets: release
+            .assets
+            .into_iter()
+            .map(|asset| ReleaseAsset {
+                name: asset.name,
+                download_url: asset.browser_download_url,
+            })
+            .collect(),
+    }))
+}
+
+fn is_gh_entry(name: &str) -> bool {
+    let name = name.replace('\\', "/");
+    name.ends_with("/bin/gh") || name.ends_with("/bin/gh.exe")
+}
+
+fn gh_out_of(archive_path: &Path) -> Result<Vec<u8>> {
+    let file = fs::File::open(archive_path)
+        .with_context(|| format!("Could not open {}", archive_path.display()))?;
+    let unheld = || anyhow!("{} holds no bin/gh", archive_path.display());
+    if archive_path.to_string_lossy().ends_with(".tar.gz") {
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        for entry in archive
+            .entries()
+            .with_context(|| format!("Could not read {} as a tarball", archive_path.display()))?
+        {
+            let mut entry = entry?;
+            if is_gh_entry(&entry.path()?.to_string_lossy()) {
+                let mut contents = Vec::new();
+                entry.read_to_end(&mut contents)?;
+                return Ok(contents);
+            }
+        }
+        return Err(unheld());
+    }
+    let mut archive = zip::ZipArchive::new(file)
+        .with_context(|| format!("Could not read {} as a zip archive", archive_path.display()))?;
+    let name = archive
+        .file_names()
+        .find(|name| is_gh_entry(name))
+        .map(str::to_owned)
+        .ok_or_else(unheld)?;
+    let mut contents = Vec::new();
+    archive.by_name(&name)?.read_to_end(&mut contents)?;
+    Ok(contents)
 }
 
 fn read_archive_entry(archive_path: &Path, entry: &ArchiveEntry) -> Result<Vec<u8>> {

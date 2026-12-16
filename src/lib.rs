@@ -12,6 +12,7 @@ pub mod github;
 pub mod machine;
 pub mod newer_build;
 pub mod planned_run;
+pub mod prerequisite;
 pub mod reporting;
 mod tool_directory;
 pub mod version;

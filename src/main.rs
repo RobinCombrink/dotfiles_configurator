@@ -18,6 +18,7 @@ use {
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         planned_run::{PlannedRun, ResolvingRun},
+        prerequisite::{self, Prerequisites},
         reporting::{RunKind, RunReport},
         tool_directory_within,
     },
@@ -65,6 +66,12 @@ async fn run(task: Task) -> Result<Ending> {
                 arguments.sources,
                 &machine,
             )?;
+            let prerequisites = prerequisite::assessed(&machine)?;
+            print!("{prerequisites}");
+            if let Prerequisites::GhAbsent { .. } = prerequisites {
+                println!();
+                return Ok(Ending::Concluded(Conclusion::of(false)));
+            }
             let desired_state = load_desired_state(
                 &planned.sources,
                 planned.machine,
@@ -94,6 +101,13 @@ async fn run(task: Task) -> Result<Ending> {
             )?;
             #[cfg(target_family = "windows")]
             machine.note_the_privileges_it_holds();
+            match prerequisite::installed(&machine).await {
+                Ok(prerequisites) => report.announce(prerequisites.to_string().trim_end()),
+                Err(unmet) => {
+                    report.announce(&format!("Nothing was applied: {unmet}"));
+                    return Ok(Ending::Concluded(Conclusion::DidNothing));
+                }
+            }
             let desired_state = match load_after_updating_if_it_must(
                 arguments.replaced.as_ref(),
                 &applied,
