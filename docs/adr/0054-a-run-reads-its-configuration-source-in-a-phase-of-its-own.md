@@ -23,10 +23,12 @@ one of three:
   repository. An account that cannot read it is reported, left in gh, and the question is asked
   again.
 
-The source phase's credential is the account reached for a read, `Reached<Read>`, built only by
-parsing the source and by gh's sign-in. The estated phase that follows holds the run's own
-`Estates`, built from what the source phase read, and reaches GitHub only through
-`Estates::credential_for`. Neither phase reads the machine manifest for a credential.
+The source phase's only credential is the `Reached<Read>` its source reader holds, for an account
+gh holds or the person signs in with; what builds one is
+[ADR 0052](0052-an-estate-json-holds-its-owners-and-account-and-estates-choose-every-credential.md)'s.
+The source reader is built only by parsing the source and by gh. The estated phase that follows
+holds the run's own `Estates`, built from what the source phase read, and reaches GitHub only
+through `Estates::credential_for`. Neither phase reads the machine manifest for a credential.
 
 ## Considered options
 
