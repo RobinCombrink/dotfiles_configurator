@@ -45,10 +45,7 @@ impl MemberDirectory {
     }
 
     pub fn on_disk_under(&self, root: &Path) -> PathBuf {
-        self.0
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .fold(root.to_path_buf(), |path, part| path.join(part))
+        placed_under(root, &self.0)
     }
 
     pub fn contains(&self, path: &str) -> bool {
@@ -100,6 +97,13 @@ impl MemberDirectory {
                 .map_or_else(String::new, |(parent, _)| parent.to_owned()),
         ))
     }
+}
+
+pub(crate) fn placed_under(root: &Path, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
 impl fmt::Display for MemberDirectory {
