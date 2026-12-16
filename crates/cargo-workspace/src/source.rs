@@ -29,7 +29,11 @@ pub trait Readable: sealed::Sealed {
 /// let root = tempfile::tempdir().expect("a directory");
 /// std::fs::create_dir_all(root.path().join("src")).expect("src");
 /// std::fs::write(root.path().join("src/main.rs"), "fn main() {}").expect("main.rs");
-/// std::fs::write(root.path().join("Cargo.toml"), "[package]\nname = \"gate\"\n").expect("a manifest");
+/// std::fs::write(
+///     root.path().join("Cargo.toml"),
+///     "[package]\nname = \"gate\"\nedition = \"2024\"\n",
+/// )
+/// .expect("a manifest");
 ///
 /// let workspace = Workspace::load(WorkingTree::at(root.path())).expect("it loads");
 ///

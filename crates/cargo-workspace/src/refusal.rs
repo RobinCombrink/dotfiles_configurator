@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use cargo_names::PackageName;
 
 use crate::MemberDirectory;
+use crate::member::EDITION;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadRefusal {
@@ -15,8 +16,14 @@ pub enum LoadRefusal {
         #[source]
         fault: Fault,
     },
-    #[error("{manifest} names the edition {edition:?}, which is not one cargo has")]
-    EditionUnrecognised { manifest: String, edition: String },
+    #[error(
+        "{manifest} {}, where the one edition supported is {EDITION}",
+        stating(.stated)
+    )]
+    EditionUnsupported {
+        manifest: String,
+        stated: Option<String>,
+    },
     #[error("{manifest}, the member {member}, inherits {key}, which its workspace does not hold")]
     InheritsUnheld {
         manifest: String,
@@ -33,6 +40,13 @@ pub enum LoadRefusal {
     PathClimbsOut { manifest: String, path: String },
     #[error("no Cargo.toml is at or above {}", directory.display())]
     NoWorkspaceRoot { directory: PathBuf },
+}
+
+fn stating(stated: &Option<String>) -> String {
+    match stated {
+        Some(edition) => format!("states the edition {edition:?}"),
+        None => "states no edition".to_owned(),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

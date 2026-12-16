@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 use cargo_names::{BinaryName, PackageName};
@@ -9,11 +8,12 @@ use crate::MemberDirectory;
 use crate::directory::normalised;
 use crate::refusal::MetadataUnreadable;
 
+pub const EDITION: &str = "2024";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Member {
     pub(crate) name: PackageName,
     pub(crate) directory: MemberDirectory,
-    pub(crate) edition: Edition,
     pub(crate) targets: Vec<Target>,
     pub(crate) dependencies: Vec<Dependency>,
     pub(crate) binding: Binding,
@@ -31,10 +31,6 @@ impl Member {
 
     pub fn manifest(&self) -> String {
         self.directory.manifest()
-    }
-
-    pub fn edition(&self) -> Edition {
-        self.edition
     }
 
     pub fn targets(&self) -> &[Target] {
@@ -75,45 +71,6 @@ impl Member {
                 member: self.name.clone(),
                 cause,
             })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Edition {
-    E2015,
-    E2018,
-    E2021,
-    E2024,
-}
-
-impl Edition {
-    pub(crate) fn named(spelled: &str) -> Option<Self> {
-        match spelled {
-            "2015" => Some(Self::E2015),
-            "2018" => Some(Self::E2018),
-            "2021" => Some(Self::E2021),
-            "2024" => Some(Self::E2024),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn implied_resolver(self) -> Resolver {
-        match self {
-            Edition::E2015 | Edition::E2018 => Resolver::V1,
-            Edition::E2021 => Resolver::V2,
-            Edition::E2024 => Resolver::V3,
-        }
-    }
-}
-
-impl fmt::Display for Edition {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Edition::E2015 => "2015",
-            Edition::E2018 => "2018",
-            Edition::E2021 => "2021",
-            Edition::E2024 => "2024",
-        })
     }
 }
 
@@ -258,6 +215,8 @@ pub enum Resolver {
 }
 
 impl Resolver {
+    pub(crate) const OF_THE_EDITION: Self = Self::V3;
+
     pub(crate) fn named(spelled: &str) -> Option<Self> {
         match spelled {
             "1" => Some(Self::V1),

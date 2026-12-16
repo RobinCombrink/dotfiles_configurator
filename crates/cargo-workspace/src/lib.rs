@@ -20,7 +20,7 @@ pub use closure::{Build, Kind, Reached, Test};
 pub use directory::MemberDirectory;
 pub use lock::{LockClosure, Locked, LockedDependency, LockedPackage};
 pub use member::{
-    Binding, Dependency, DependencyKind, Edition, Member, Resolver, Target, TargetKind,
+    Binding, Dependency, DependencyKind, EDITION, Member, Resolver, Target, TargetKind,
     TargetSource,
 };
 pub use refusal::{Fault, LoadRefusal, LockRefusal, MetadataUnreadable};
