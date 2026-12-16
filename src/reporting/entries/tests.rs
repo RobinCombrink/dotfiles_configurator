@@ -288,6 +288,10 @@ pub(in crate::reporting) fn status_of<C: Clock>(
 
 const WIDE_ENOUGH: u16 = 200;
 
+fn prefix(lane: &str, kind: &str, name: &str) -> String {
+    format!("{lane:<12} {kind:<20} {name:<32}")
+}
+
 struct Drawn {
     presentation: Presentation<FakeClock>,
     time: TimeControl,
@@ -347,7 +351,7 @@ fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
         screen_after_the_spinner(&presentation, &terminal),
         format!(
             "{} installing… 1m12s  Compiling serde v1.0.219",
-            stop_gate.on_the_table()
+            prefix("cargo", "package", "stop-gate")
         )
     );
 }
@@ -370,8 +374,11 @@ fn a_running_rows_timer_moves_on_as_time_passes_between_two_draws() {
     assert_eq!(
         (first, second),
         (
-            format!("{} installing… 0s", stop_gate.on_the_table()),
-            format!("{} installing… 41s", stop_gate.on_the_table())
+            format!("{} installing… 0s", prefix("cargo", "package", "stop-gate")),
+            format!(
+                "{} installing… 41s",
+                prefix("cargo", "package", "stop-gate")
+            )
         )
     );
 }
@@ -394,7 +401,7 @@ fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
         screen_after_the_spinner(&presentation, &terminal),
         format!(
             "{} installing… 0s  Compiling stop-gate v0.1.0",
-            stop_gate.on_the_table()
+            prefix("cargo", "package", "stop-gate")
         )
     );
 }
@@ -414,7 +421,10 @@ fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
     presentation.started(&stop_gate, began);
     presentation.spoke(&stop_gate, &line);
 
-    let before_the_line = format!("{} installing… 0s  ", stop_gate.on_the_table());
+    let before_the_line = format!(
+        "{} installing… 0s  ",
+        prefix("cargo", "package", "stop-gate")
+    );
     let spinner_and_space = 2;
     let room = usize::from(width) - spinner_and_space - before_the_line.chars().count();
     assert_eq!(
@@ -443,7 +453,10 @@ fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_chil
 
     assert_eq!(
         screen_after_the_spinner(&presentation, &terminal),
-        format!("{} waiting for elevation", gitconfig.on_the_table())
+        format!(
+            "{} waiting for elevation",
+            prefix("instant", "symlink", ".gitconfig")
+        )
     );
 }
 
@@ -464,7 +477,10 @@ fn a_row_waiting_for_its_lane_reads_waiting_for_its_lane_with_no_timer_or_child_
 
     assert_eq!(
         screen_after_the_spinner(&presentation, &terminal),
-        format!("{} waiting for its lane", neovim.on_the_table())
+        format!(
+            "{} waiting for its lane",
+            prefix("install", "package", "Neovim.Neovim")
+        )
     );
 }
 
@@ -485,7 +501,10 @@ fn a_row_its_lane_has_reached_shows_its_timer_again() {
 
     assert_eq!(
         screen_after_the_spinner(&presentation, &terminal),
-        format!("{} installing… 3m20s", neovim.on_the_table())
+        format!(
+            "{} installing… 3m20s",
+            prefix("install", "package", "Neovim.Neovim")
+        )
     );
 }
 
