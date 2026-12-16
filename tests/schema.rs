@@ -49,7 +49,7 @@ fn the_committed_machine_schema_is_the_one_the_manifest_it_writes_renders() {
     let committed = fs::read_to_string(&path).expect("the committed machine schema is readable");
 
     assert!(
-        committed == rendered::<machine_manifest_document::Document>(),
+        committed == rendered::<machine_manifest_document::v1::Document>(),
         "{} differs from what the machine manifest renders",
         path.display()
     );

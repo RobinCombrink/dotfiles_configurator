@@ -296,6 +296,10 @@ impl Estates {
         self.0.get(estate).map(|held| &held.owners)
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &EstateName> {
+        self.0.keys()
+    }
+
     pub fn machines_owners(&self) -> impl Iterator<Item = &Owner> {
         self.0.values().flat_map(|held| &held.owners)
     }

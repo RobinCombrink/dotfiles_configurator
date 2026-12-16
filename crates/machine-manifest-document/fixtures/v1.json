@@ -1,0 +1,23 @@
+{
+  "machine": {
+    "repositories_directory_path": "/repositories/Personal",
+    "estates": {
+      "personal": {
+        "owners": [
+          "RobinCombrink"
+        ],
+        "account": "RobinCombrink"
+      },
+      "open-source": {
+        "owners": [
+          "sample-foundation"
+        ],
+        "account": "RobinCombrink"
+      }
+    },
+    "class": "personal",
+    "configuration_sources": [
+      "github:sample-person/machine-configuration/config"
+    ]
+  }
+}

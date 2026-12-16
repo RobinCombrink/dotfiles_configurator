@@ -2538,6 +2538,7 @@ name = "machine-manifest-document"
 version = "0.1.0"
 dependencies = [
  "github-owner",
+ "proptest",
  "schemars",
  "serde",
  "serde_json",

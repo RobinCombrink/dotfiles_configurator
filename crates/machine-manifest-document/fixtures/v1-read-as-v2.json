@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "labels": {
+    "class": "personal",
+    "host": "workstation"
+  },
+  "configuration_sources": [
+    "github:sample-person/machine-configuration/config"
+  ],
+  "repositories_root": "/repositories",
+  "estates": [
+    "open-source",
+    "personal"
+  ],
+  "slots_per_bank": 2
+}
