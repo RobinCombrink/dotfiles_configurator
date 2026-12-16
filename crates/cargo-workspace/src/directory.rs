@@ -102,17 +102,6 @@ impl MemberDirectory {
         }
         Some(Self(parts.join("/")))
     }
-
-    pub fn parent(&self) -> Option<Self> {
-        if self.is_root() {
-            return None;
-        }
-        Some(Self(
-            self.0
-                .rsplit_once('/')
-                .map_or_else(String::new, |(parent, _)| parent.to_owned()),
-        ))
-    }
 }
 
 pub(crate) fn normalised(path: &Path) -> PathBuf {
