@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use cargo_names::{BinaryName, PackageName};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::MemberDirectory;
@@ -79,6 +80,7 @@ pub struct Target {
     pub(crate) name: String,
     pub(crate) kind: TargetKind,
     pub(crate) source: TargetSource,
+    pub(crate) harness: bool,
 }
 
 impl Target {
@@ -92,6 +94,10 @@ impl Target {
 
     pub fn source(&self) -> &TargetSource {
         &self.source
+    }
+
+    pub fn harness(&self) -> bool {
+        self.harness
     }
 }
 
@@ -207,7 +213,7 @@ pub enum DependencyKind {
     Build,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Resolver {
     V1,
     V2,
@@ -227,7 +233,7 @@ impl Resolver {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Binding {
     pub(crate) profile: Option<toml::Value>,
     pub(crate) patch: Option<toml::Value>,

@@ -342,6 +342,58 @@ fn a_change_to_a_dev_dependency_alone_changes_the_test_lock_closure() {
 }
 
 #[test]
+fn a_lock_closure_serialises_each_package_with_the_dependencies_it_locks() {
+    let fixture = a_locked_gate(&mut seeding::seeding!());
+    let workspace = fixture.workspace();
+
+    let closure = workspace
+        .locked()
+        .expect("the lock reads")
+        .expect("a lock")
+        .lock_closure::<Test>(workspace.member(&named("gate")).expect("the gate"));
+    let serialised = serde_json::to_value(&closure).expect("it serialises");
+
+    assert_eq!(serialised[0]["name"], "gate");
+    assert_eq!(serialised[0]["version"], "0.1.0");
+    assert_eq!(
+        serialised[0]["dependencies"],
+        serde_json::json!([
+            { "name": "itoa", "version": "1.0.15" },
+            { "name": "ryu", "version": "1.0.20" },
+        ])
+    );
+}
+
+#[test]
+fn a_binding_serialises_its_resolver_and_what_its_member_inherits() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/gate\"]\n\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n",
+        )
+        .package(
+            "tools/gate",
+            &package_with(&mut seeding, "gate", "\n[lints]\nworkspace = true\n"),
+        );
+    let workspace = fixture.workspace();
+
+    let serialised = serde_json::to_value(
+        workspace
+            .member(&named("gate"))
+            .expect("the gate")
+            .binding(),
+    )
+    .expect("it serialises");
+
+    assert_eq!(serialised["resolver"], "V3");
+    assert_eq!(
+        serialised["inherited"]["workspace.lints"],
+        serde_json::json!({ "rust": { "unsafe_code": "forbid" } })
+    );
+}
+
+#[test]
 fn a_build_lock_closure_follows_a_renamed_dependency_by_the_package_it_names() {
     let fixture = a_locked_gate(&mut seeding::seeding!());
     let workspace = fixture.workspace();

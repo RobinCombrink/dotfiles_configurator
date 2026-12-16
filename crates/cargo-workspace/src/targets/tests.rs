@@ -417,4 +417,64 @@ fn a_package_holding_only_an_example_loads() {
     assert_eq!(targets(&fixture).len(), 1);
 }
 
+fn harnesses(fixture: &Fixture) -> BTreeSet<(String, bool)> {
+    fixture
+        .workspace()
+        .members()
+        .flat_map(|member| member.targets().to_vec())
+        .map(|target| (target.name().to_owned(), target.harness()))
+        .collect()
+}
+
+#[test]
+fn a_test_turning_off_its_harness_has_none() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[[test]]\nname = \"checks\"\nharness = false\n\n\
+                 [[bench]]\nname = \"speed\"\nharness = false\n",
+            ),
+        )
+        .holding("src/lib.rs", "")
+        .holding("tests/checks.rs", "fn main() {}")
+        .holding("benches/speed.rs", "fn main() {}");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(
+        harnesses(&fixture),
+        BTreeSet::from([
+            ("gate".to_owned(), true),
+            ("checks".to_owned(), false),
+            ("speed".to_owned(), false),
+        ])
+    );
+}
+
+#[test]
+fn a_target_saying_nothing_of_its_harness_has_one() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "\n[[test]]\nname = \"checks\"\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("tests/checks.rs", "")
+        .holding("benches/speed.rs", "");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(
+        harnesses(&fixture),
+        BTreeSet::from([
+            ("gate".to_owned(), true),
+            ("checks".to_owned(), true),
+            ("speed".to_owned(), true),
+        ])
+    );
+}
+
 mod generated;

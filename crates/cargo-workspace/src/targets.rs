@@ -86,7 +86,7 @@ pub(crate) fn targets_of(
     }
     let mut targets = Vec::new();
     targets.extend(reading.library()?);
-    for (name, source) in reading.family(&BINARIES, &reading.inferred_binaries()?)? {
+    for (name, source, harness) in reading.family(&BINARIES, &reading.inferred_binaries()?)? {
         if CARGO_BUILD_DIRECTORIES.contains(&name.as_str()) {
             return Err(reading.unparsable(format!(
                 "the binary {name} is named for a directory cargo builds into"
@@ -98,6 +98,7 @@ pub(crate) fn targets_of(
             name,
             kind: TargetKind::Binary(binary),
             source,
+            harness,
         });
     }
     for (family, kind) in [
@@ -106,11 +107,12 @@ pub(crate) fn targets_of(
         (&BENCHES, TargetKind::Bench),
     ] {
         let inferred = reading.rust_files_beneath(family.directory)?;
-        for (name, source) in reading.family(family, &inferred)? {
+        for (name, source, harness) in reading.family(family, &inferred)? {
             targets.push(Target {
                 name,
                 kind: kind.clone(),
                 source,
+                harness,
             });
         }
     }
@@ -272,6 +274,7 @@ impl<F: Files> Reading<'_, F> {
             name,
             kind: TargetKind::Library { crate_types },
             source,
+            harness: declared.is_none_or(|library| library.harness),
         }))
     }
 
@@ -286,11 +289,11 @@ impl<F: Files> Reading<'_, F> {
         &self,
         family: &Family,
         inferred: &[Inferred],
-    ) -> Result<Vec<(String, TargetSource)>, LoadRefusal> {
+    ) -> Result<Vec<(String, TargetSource, bool)>, LoadRefusal> {
         let automatic = self
             .package_key(family.automatic)
             .and_then(toml::Value::as_bool);
-        let mut targets: Vec<(String, TargetSource)> = Vec::new();
+        let mut targets: Vec<(String, TargetSource, bool)> = Vec::new();
         let mut names: BTreeSet<String> = BTreeSet::new();
         let mut paths: BTreeSet<TargetSource> = BTreeSet::new();
         let discovers = match self.declared(family) {
@@ -311,7 +314,7 @@ impl<F: Files> Reading<'_, F> {
                     if !names.insert(name.clone()) {
                         return Err(self.duplicated(family, &name));
                     }
-                    targets.push((name, source));
+                    targets.push((name, source, product.harness));
                 }
                 automatic.unwrap_or(true)
             }
@@ -326,7 +329,7 @@ impl<F: Files> Reading<'_, F> {
                 if !names.insert(found.name.clone()) {
                     return Err(self.duplicated(family, &found.name));
                 }
-                targets.push((found.name.clone(), source));
+                targets.push((found.name.clone(), source, true));
             }
         }
         Ok(targets)
@@ -375,6 +378,7 @@ impl<F: Files> Reading<'_, F> {
             name: format!("build-script-{}", stem_of(&script)),
             kind: TargetKind::BuildScript,
             source: self.source(&script),
+            harness: true,
         }))
     }
 }
