@@ -55,7 +55,7 @@ is no fallback to the repository's `HEAD`.
 The commit is reachable under `cargo install --git`, not only from a working tree. Measured
 2026-08-09: `git rev-parse HEAD`, run from the crate subdirectory a build script
 runs in inside a cargo git checkout
-(`~/.cargo/git/checkouts/dotfiles-7476800c28361a7e/b1e0c67/tools/session-mining`), returns
+(`~/.cargo/git/checkouts/<repository>-7476800c28361a7e/b1e0c67/<crate directory>`), returns
 `b1e0c6787928148c87dbdd0ce9855b5a60d8d532`, and `.git` there is a directory rather than a gitlink.
 
 Git is asked through `child-answer`, which clears the repository-redirecting variables and says

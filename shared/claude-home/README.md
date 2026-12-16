@@ -24,8 +24,7 @@ agent worktrees, relative to it. `child_answer::main_checkout::MainCheckout::wor
 onto the repository's main checkout, so the session daemon's slots, a workflow's lane trees and
 the reaper's census name one directory from whichever checkout asks.
 
-[GitHub issue #522](https://github.com/RobinCombrink/dotfiles/issues/522) records the review
-that found the drift this crate closes: the root was derived by two different formulas, one
+A review found the drift this crate closes: the root was derived by two different formulas, one
 reading `home_dir()` and one reading `USERPROFILE` then `HOME`, so the same machine could
 resolve two different roots depending on which binary asked.
 

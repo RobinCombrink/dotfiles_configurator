@@ -3,7 +3,6 @@
 Reads a git repository inside the asking process through
 [gix](https://github.com/GitoxideLabs/gitoxide), without spawning git. It has no method that
 writes, and it is the one crate of the workspace that opens a repository through gix.
-[GitHub issue #2210](https://github.com/RobinCombrink/dotfiles/issues/2210) records the decision.
 
 ```rust
 use git_names::Revision;

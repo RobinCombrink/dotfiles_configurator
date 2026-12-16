@@ -3,11 +3,9 @@
 What a child process gave back, owned by one crate because every caller in the perimeter was
 spelling it for itself — and five of them spelled "I could not ask" as a value a happy path
 also produces, so an empty string, an empty vector or a `None` reached a decision as a
-determined fact. **Child answer** is defined in the `GLOSSARY.md` beside this README and **Query
-semantics** in `tools/ci-checks/GLOSSARY.md`; the decisions are
-`docs/adr/0006-ci-check-state-reader.md` §4 and
-`docs/adr/0013-refusing-to-work-from-incomplete-information.md` (all in the dotfiles repo
-root).
+determined fact. **Child answer** is defined in the `GLOSSARY.md` beside this README; the
+decision it carries is that a caller refuses to work from an answer it could not get rather than
+read that answer as an empty one.
 
 `ask` takes a built `Command`, waits, and captures. It yields an `Answered` — the bytes the child
 said, the bytes it complained on, and the status it exited with — or a `CouldNotAsk`, which carries
@@ -80,14 +78,12 @@ caller captures what git says, so none of them loses anything by the window neve
 ## Launching a child nobody waits for
 
 A child answer exists only where the parent waited and captured. Launching something nobody waits
-for is a different act and carries no answer, and `spawn_detached` is the one launch for it,
-decided in the dotfiles repository's ADR 0107, "A child nobody waits for is launched by
-child-answer". On Windows it
-clears the inherit flag on this process's three standard handles and nulls them across the spawn,
-restoring both, so a descendant never holds the pipe a hook's harness reads to end of file; and it
-creates the child with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, so a Ctrl+C in the spawner's
-console never reaches it. The caller's `Stdio`, environment and arguments are left as given.
-Elsewhere it is `Command::spawn`.
+for is a different act and carries no answer, and `spawn_detached` is the one launch for it. On
+Windows it clears the inherit flag on this process's three standard handles and nulls them across
+the spawn, restoring both, so a descendant never holds the pipe a hook's harness reads to end of
+file; and it creates the child with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, so a Ctrl+C in
+the spawner's console never reaches it. The caller's `Stdio`, environment and arguments are left as
+given. Elsewhere it is `Command::spawn`.
 
 ## Every child starts here
 
