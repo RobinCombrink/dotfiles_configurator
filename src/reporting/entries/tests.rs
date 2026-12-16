@@ -542,8 +542,13 @@ fn a_line_of_nothing_but_carriage_returns_shows_no_text() {
 fn control_characters_are_left_out_of_the_shown_text() {
     assert_eq!(
         newest_text("\u{1b}[1mCompiling\u{7}\tserde"),
-        Some("Compilingserde".to_owned())
+        Some("Compiling serde".to_owned())
     );
+}
+
+#[test]
+fn a_tab_is_shown_as_one_space() {
+    assert_eq!(newest_text("name\t1.2.3"), Some("name 1.2.3".to_owned()));
 }
 
 #[test]
