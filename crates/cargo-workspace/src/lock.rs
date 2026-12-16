@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cargo_names::PackageName;
 use semver::Version;
+use serde::Serialize;
 
 use crate::closure::Kind;
 use crate::member::Member;
@@ -11,7 +12,7 @@ use crate::workspace::Workspace;
 
 pub(crate) const LOCK: &str = "Cargo.lock";
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct LockedPackage {
     pub name: PackageName,
     pub version: Version,
@@ -20,13 +21,13 @@ pub struct LockedPackage {
     pub dependencies: BTreeSet<LockedDependency>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct LockedDependency {
     pub name: PackageName,
     pub version: Version,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LockClosure(BTreeSet<LockedPackage>);
 
 impl LockClosure {
