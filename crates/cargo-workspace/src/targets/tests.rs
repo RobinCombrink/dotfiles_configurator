@@ -312,3 +312,58 @@ fn a_file_or_folder_named_with_a_leading_dot_is_never_a_target() {
         )])
     );
 }
+
+#[test]
+fn two_discovered_binaries_of_one_name_are_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", &package_with(&mut seeding, "gate", ""))
+        .holding("src/main.rs", "fn main() {}")
+        .holding("src/bin/tool.rs", "fn main() {}")
+        .holding("src/bin/tool/main.rs", "fn main() {}");
+
+    assert!(refused_as_unparsable(&fixture));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_discovered_binary_named_as_the_package_beside_its_main_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", &package_with(&mut seeding, "gate", ""))
+        .holding("src/main.rs", "fn main() {}")
+        .holding("src/bin/gate.rs", "fn main() {}");
+
+    assert!(refused_as_unparsable(&fixture));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_declared_test_whose_name_matches_two_files_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "\n[[test]]\nname = \"checks\"\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("tests/checks.rs", "")
+        .holding("tests/checks/main.rs", "");
+
+    assert!(refused_as_unparsable(&fixture));
+}
+
+#[test]
+fn a_declared_binary_whose_name_matches_two_files_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "\n[[bin]]\nname = \"tool\"\n"),
+        )
+        .holding("src/bin/tool.rs", "fn main() {}")
+        .holding("src/bin/tool/main.rs", "fn main() {}");
+
+    assert!(refused_as_unparsable(&fixture));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
