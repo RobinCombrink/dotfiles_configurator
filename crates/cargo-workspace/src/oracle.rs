@@ -5,7 +5,8 @@ use child_answer::git_environment::{unredirected, without_a_console_window};
 use child_answer::{Answered, CouldNotAsk, NotText, ask};
 use serde::Deserialize;
 
-use crate::member::{DependencyKind, Member};
+use crate::directory::normalised;
+use crate::member::{DependencyKind, Member, TargetSource};
 use crate::{MemberDirectory, WorkingTree, Workspace};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,7 +135,10 @@ fn compared(
                             Ok(TargetView {
                                 name: target.name,
                                 kinds: target.kind,
-                                source: relative(&target.src_path)?,
+                                source: source_relative_to(
+                                    &target.src_path,
+                                    &metadata.workspace_root,
+                                ),
                             })
                         })
                         .collect::<Result<_, Unanswered>>()?,
@@ -157,7 +161,7 @@ fn view_of(member: &Member) -> View {
             .map(|target| TargetView {
                 name: target.name().to_owned(),
                 kinds: target.kind().kinds(),
-                source: target.source().to_owned(),
+                source: spelled(target.source()),
             })
             .collect(),
         dependencies: member
@@ -237,6 +241,18 @@ fn differences(model: &BTreeMap<String, View>, cargo: &BTreeMap<String, View>) -
     }
     found.sort();
     found
+}
+
+fn spelled(source: &TargetSource) -> String {
+    match source {
+        TargetSource::Beneath(beneath) => beneath.clone(),
+        TargetSource::Outside(outside) => outside.to_string_lossy().replace('\\', "/"),
+    }
+}
+
+fn source_relative_to(path: &Path, root: &Path) -> String {
+    let placed = path.strip_prefix(root).unwrap_or(path);
+    normalised(placed).to_string_lossy().replace('\\', "/")
 }
 
 fn relative_to(path: &Path, root: &Path) -> Result<String, Unanswered> {

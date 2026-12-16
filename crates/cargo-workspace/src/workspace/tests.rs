@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use seeding::Seeding;
 use seeding::rand::RngExt;
 
 use crate::seeders::{Fixture, locked, named, package};
 use crate::{
-    Build, DependencyKind, Edition, Fault, LoadRefusal, MemberDirectory, Reached, Resolver, Test,
+    Build, DependencyKind, Edition, Fault, LoadRefusal, MemberDirectory, Reached, Resolver,
+    TargetSource, Test, WorkingTree, Workspace,
 };
 
 fn a_name(seeding: &mut Seeding) -> String {
@@ -744,5 +745,35 @@ fn a_file_a_member_glob_walks_whose_name_does_not_decode_is_passed_over() {
             .map(|member| member.name().to_string())
             .collect::<Vec<_>>(),
         ["ledger"]
+    );
+}
+
+#[test]
+fn a_target_whose_file_lies_outside_the_root_is_held_as_outside() {
+    let fixture = Fixture::new()
+        .holding("ws/Cargo.toml", "[workspace]\nmembers = [\"gate\"]\n")
+        .package(
+            "ws/gate",
+            &format!(
+                "{}build = \"../../shared/build.rs\"\n\n[lib]\npath = \"../../shared/lib.rs\"\n",
+                package("gate")
+            ),
+        )
+        .holding("shared/lib.rs", "")
+        .holding("shared/build.rs", "fn main() {}");
+
+    let workspace = Workspace::load(WorkingTree::at(&fixture.path().join("ws"))).expect("it loads");
+
+    assert_eq!(fixture.differences_from_cargo_at("ws"), []);
+    let gate = workspace.member(&named("gate")).expect("the gate");
+    assert_eq!(
+        gate.targets()
+            .iter()
+            .map(|target| target.source().clone())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            TargetSource::Outside(PathBuf::from("../shared/lib.rs")),
+            TargetSource::Outside(PathBuf::from("../shared/build.rs")),
+        ])
     );
 }
