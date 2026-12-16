@@ -8,6 +8,7 @@ edition = "2024"
 [workspace]
 members = [
     "crates/cargo-names",
+    "crates/cargo-workspace",
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
@@ -29,6 +30,7 @@ members = [
 default-members = [
     ".",
     "crates/cargo-names",
+    "crates/cargo-workspace",
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
