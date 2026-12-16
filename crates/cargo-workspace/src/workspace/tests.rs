@@ -2,20 +2,12 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use seeding::Seeding;
-use seeding::rand::RngExt;
 
 use crate::seeders::{Fixture, locked, named, package, package_in_edition};
 use crate::{
     Build, DependencyKind, Edition, Fault, LoadRefusal, MemberDirectory, Reached, Resolver,
     TargetSource, Test, WorkingTree, Workspace,
 };
-
-fn a_name(seeding: &mut Seeding) -> String {
-    let length = seeding.random_range(3..=10);
-    (0..length)
-        .map(|_| char::from(seeding.random_range(b'a'..=b'z')))
-        .collect()
-}
 
 fn directories(reached: &[Reached<'_>]) -> Vec<String> {
     reached
@@ -27,7 +19,7 @@ fn directories(reached: &[Reached<'_>]) -> Vec<String> {
 #[test]
 fn a_lone_package_loads_as_a_workspace_of_one() {
     let mut seeding = seeding::seeding!();
-    let name = a_name(&mut seeding);
+    let name = seeding::a_file_name(&mut seeding);
     let fixture = Fixture::new().package("", &package(&mut seeding, &name));
 
     let workspace = fixture.workspace();
