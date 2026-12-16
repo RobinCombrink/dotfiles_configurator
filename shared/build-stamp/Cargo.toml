@@ -16,7 +16,6 @@ child-answer = { path = "../child-answer" }
 git-names = { path = "../git-names" }
 
 [dev-dependencies]
-cargo-workspace = { path = "../../crates/cargo-workspace" }
 git-seeding = { path = "../git-seeding" }
 seeding = { path = "../seeding" }
 tempfile = "3.27"
