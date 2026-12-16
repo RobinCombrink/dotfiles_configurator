@@ -6,7 +6,7 @@ use seeding::rand::RngExt;
 
 use crate::seeders::{Fixture, locked, named, package};
 use crate::{
-    Build, DependencyKind, Edition, LoadRefusal, MemberDirectory, Reached, Resolver, Test,
+    Build, DependencyKind, Edition, Fault, LoadRefusal, MemberDirectory, Reached, Resolver, Test,
 };
 
 fn a_name(seeding: &mut Seeding) -> String {
@@ -687,4 +687,62 @@ fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
         fixture.loaded(),
         Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
     ));
+}
+
+#[cfg(unix)]
+fn with_an_undecodable_entry(fixture: Fixture, beneath: &str, holds_manifest: bool) -> Fixture {
+    use std::os::unix::ffi::OsStrExt;
+
+    let undecodable = fixture
+        .path()
+        .join(beneath)
+        .join(std::ffi::OsStr::from_bytes(b"gat\xffe"));
+    match holds_manifest {
+        true => {
+            std::fs::create_dir_all(&undecodable).expect("an undecodable directory");
+            std::fs::write(undecodable.join("Cargo.toml"), package("undecodable"))
+                .expect("its manifest");
+        }
+        false => std::fs::write(&undecodable, "").expect("an undecodable file"),
+    }
+    fixture
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crate_directory_a_member_glob_walks_whose_name_does_not_decode_is_unreadable() {
+    let fixture = with_an_undecodable_entry(
+        Fixture::new()
+            .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+            .package("tools/ledger", &package("ledger")),
+        "tools",
+        true,
+    );
+
+    assert!(matches!(
+        fixture.loaded(),
+        Err(LoadRefusal::ManifestUnreadable { fault: Fault::NotUtf8, manifest })
+            if manifest.starts_with("tools/") && manifest.ends_with("/Cargo.toml")
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_a_member_glob_walks_whose_name_does_not_decode_is_passed_over() {
+    let fixture = with_an_undecodable_entry(
+        Fixture::new()
+            .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+            .package("tools/ledger", &package("ledger")),
+        "tools",
+        false,
+    );
+
+    assert_eq!(
+        fixture
+            .workspace()
+            .members()
+            .map(|member| member.name().to_string())
+            .collect::<Vec<_>>(),
+        ["ledger"]
+    );
 }
