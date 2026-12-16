@@ -1,10 +1,10 @@
 use {
     crate::{
         configuration::{
-            Application, CargoWorkspace, Configuration, ConfigurationName, Context, CrateName,
+            Application, CargoWorkspace, Configuration, ConfigurationName, CrateName,
             DeclaredNotice, EnvironmentVariable, GitHubAccount, GitHubRepository, Identity,
             LinkSource, Migration, NotRooted, Notice, Registration, RenderedManifest, Requirement,
-            Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Tool,
+            Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
         },
         configuration_source::AbsoluteDirectory,
         currency,
@@ -351,7 +351,7 @@ impl Display for ChangeSetResource {
 pub struct ResolvedConfiguration {
     name: ConfigurationName,
     origin: Origin,
-    context: Context,
+    selector: Selector,
     workspaces: Vec<CargoWorkspace>,
     resources: Vec<Resource>,
     notices: Vec<DeclaredNotice>,
@@ -381,7 +381,7 @@ impl ResolvedConfiguration {
                 files_root,
                 repositories_directory,
             },
-            context: configuration.applies_to,
+            selector: configuration.applies_to,
             workspaces: configuration.workspaces,
             resources: configuration
                 .resources
@@ -401,8 +401,8 @@ impl ResolvedConfiguration {
         &self.name
     }
 
-    pub fn context(&self) -> Context {
-        self.context
+    pub fn selector(&self) -> Selector {
+        self.selector
     }
 
     fn pair<T>(&self, value: T) -> Resolved<T> {
@@ -644,7 +644,7 @@ fn the_configuration_for_every_machine(
 ) -> Result<&ResolvedConfiguration, Irreconcilable> {
     configurations
         .iter()
-        .find(|configuration| configuration.context() == Context::Everywhere)
+        .find(|configuration| configuration.selector().selects_every_machine())
         .ok_or(Irreconcilable::NoConfigurationForEveryMachine)
 }
 
@@ -653,7 +653,7 @@ fn refuse_a_set_holding_nothing_for_this_class(
 ) -> Result<(), Irreconcilable> {
     match configurations
         .iter()
-        .any(|configuration| configuration.context() != Context::Everywhere)
+        .any(|configuration| !configuration.selector().selects_every_machine())
     {
         true => Ok(()),
         false => Err(Irreconcilable::NoConfigurationForThisClass),

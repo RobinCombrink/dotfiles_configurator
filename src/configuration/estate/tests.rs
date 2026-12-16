@@ -1,14 +1,14 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, CargoWorkspace, Context, GitHubRepository, RepositoryName,
+        BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryName, Selector,
     },
 };
 
 fn configuration(account: &str) -> Configuration {
     Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Everywhere,
+        applies_to: Selector::default(),
         github_account: GitHubAccount::from(account),
         estate: None,
         slots_per_bank: None,

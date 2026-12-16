@@ -9,10 +9,10 @@ use {
     dotfiles_configurator::{
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoWorkspace, Configuration,
-            ConfigurationName, Context, DeclaredNotice, Estates, GitHubAccount, GitHubRepository,
+            ConfigurationName, DeclaredNotice, Estates, GitHubAccount, GitHubRepository,
             MachineClass, MachineManifest, RecordedRun, RecordedSource, ReleasedBinary,
             RenderedManifest, RepositoriesDirectory, RepositoryName, RepositoryOwner, Resource,
-            VersionWord,
+            Selector, VersionWord,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
@@ -129,7 +129,7 @@ pub const RECORDED_SOURCE: &str = "github:Alice/dotfiles/config";
 pub fn manifest_for(machine: MachineClass) -> MachineManifest {
     MachineManifest {
         repositories_directory_path: RepositoriesDirectory::try_from(
-            repositories_root_path().join(Context::from(machine).repositories_leaf()),
+            repositories_root_path().join(Selector::of_class(machine).repositories_leaf()),
         )
         .expect("a rooted directory"),
         estates: Estates::default(),
@@ -218,7 +218,7 @@ pub fn read_as_two_accounts(
 ) -> DesiredState {
     let everywhere = Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Everywhere,
+        applies_to: Selector::default(),
         github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
@@ -228,7 +228,7 @@ pub fn read_as_two_accounts(
     };
     let work = Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Work,
+        applies_to: Selector::of_class(MachineClass::Work),
         github_account: GitHubAccount::from(employers_repository().owner.as_ref()),
         estate: None,
         slots_per_bank: None,
@@ -266,7 +266,7 @@ fn read_from(
 ) -> DesiredState {
     let everywhere = Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Everywhere,
+        applies_to: Selector::default(),
         github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
@@ -276,7 +276,7 @@ fn read_from(
     };
     let personal = Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Personal,
+        applies_to: Selector::of_class(MachineClass::Personal),
         github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,

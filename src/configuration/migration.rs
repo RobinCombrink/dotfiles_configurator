@@ -1,16 +1,16 @@
 use {
     super::{
         Configuration,
-        context::Context,
         estate::EstateDeclaration,
         generation::{BUILD_GENERATION, Generation},
         names::GitHubAccount,
         resource::Resource,
+        selector::Selector,
         workspace::CargoWorkspace,
     },
     crate::configuration::DeclaredNotice,
     anyhow::{Context as _, Result},
-    machine_manifest_document::SlotsPerBank,
+    machine_manifest_document::{MachineClass, SlotsPerBank},
     serde::Deserialize,
     serde_json::ser::PrettyFormatter,
     std::{
@@ -23,7 +23,7 @@ use {
 #[derive(Debug, Deserialize)]
 pub struct OutgoingConfiguration {
     version: Generation,
-    applies_to: Context,
+    applies_to: OutgoingAppliesTo,
     github_account: GitHubAccount,
     #[serde(default)]
     estate: Option<EstateDeclaration>,
@@ -37,12 +37,31 @@ pub struct OutgoingConfiguration {
     notices: Vec<DeclaredNotice>,
 }
 
+// ADR 0026
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OutgoingAppliesTo {
+    Everywhere,
+    Personal,
+    Work,
+}
+
+impl OutgoingAppliesTo {
+    fn migrated(self) -> Selector {
+        match self {
+            OutgoingAppliesTo::Everywhere => Selector::default(),
+            OutgoingAppliesTo::Personal => Selector::of_class(MachineClass::Personal),
+            OutgoingAppliesTo::Work => Selector::of_class(MachineClass::Work),
+        }
+    }
+}
+
 impl OutgoingConfiguration {
     pub fn migrated(self) -> (Configuration, Generation) {
         (
             Configuration {
                 version: BUILD_GENERATION,
-                applies_to: self.applies_to,
+                applies_to: self.applies_to.migrated(),
                 github_account: self.github_account,
                 estate: self.estate,
                 slots_per_bank: self.slots_per_bank,
@@ -101,3 +120,7 @@ fn as_written(configuration: &Configuration) -> Result<String> {
 
     String::from_utf8(written).context("The migrated configuration is not valid UTF-8")
 }
+
+#[cfg(test)]
+#[path = "migration/tests.rs"]
+mod tests;

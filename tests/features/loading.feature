@@ -45,7 +45,7 @@ Feature: Loading a configuration
     When Alice loads her configurations for a personal machine
     Then loading is refused
     And the refusal mentions "two trees"
-    And the refusal mentions "and one for work, which clones under Work"
+    And the refusal mentions "and one for machines of class work, which clones under Work"
 
   Scenario: A file that is not a configuration is left where it lies
     Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"

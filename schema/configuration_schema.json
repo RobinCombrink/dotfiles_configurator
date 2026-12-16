@@ -5,8 +5,8 @@
   "type": "object",
   "properties": {
     "applies_to": {
-      "description": "Which machines this configuration is for. One declaring \"everywhere\" applies to every machine; any other applies only to a machine an invocation names as being that.",
-      "$ref": "#/$defs/Context"
+      "description": "Which machines this configuration is for, by their class and host labels: an omitted label matches any machine, so {} applies to every machine.",
+      "$ref": "#/$defs/Selector"
     },
     "estate": {
       "anyOf": [
@@ -347,14 +347,6 @@
         "args"
       ]
     },
-    "Context": {
-      "type": "string",
-      "enum": [
-        "everywhere",
-        "personal",
-        "work"
-      ]
-    },
     "CrateName": {
       "description": "The name Cargo knows a crate by.",
       "type": "string"
@@ -532,6 +524,14 @@
       "description": "The URL of a git repository, compared as written with the URL pub records for it.",
       "type": "string"
     },
+    "Host": {
+      "description": "Where the machine runs: a person's workstation or a cloud container.",
+      "type": "string",
+      "enum": [
+        "workstation",
+        "cloud"
+      ]
+    },
     "Installer": {
       "type": "object",
       "properties": {
@@ -549,6 +549,14 @@
         "name",
         "source",
         "presence_check"
+      ]
+    },
+    "MachineClass": {
+      "description": "The class of machine the run that wrote this manifest applied.",
+      "type": "string",
+      "enum": [
+        "personal",
+        "work"
       ]
     },
     "McpScope": {
@@ -956,6 +964,21 @@
       "required": [
         "directory"
       ]
+    },
+    "Selector": {
+      "description": "Which machines a configuration is for, by their labels. An omitted axis matches any machine, so {} selects every machine; the axes named must all match.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class of machine selected.",
+          "$ref": "#/$defs/MachineClass"
+        },
+        "host": {
+          "description": "The host the selected machines run on.",
+          "$ref": "#/$defs/Host"
+        }
+      },
+      "additionalProperties": false
     },
     "Shell": {
       "type": "string",

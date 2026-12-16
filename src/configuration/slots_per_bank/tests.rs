@@ -1,12 +1,12 @@
 use {
     super::*,
-    crate::configuration::{BUILD_GENERATION, Context, GitHubAccount},
+    crate::configuration::{BUILD_GENERATION, GitHubAccount, Selector},
 };
 
 fn configuration(slots_per_bank: Option<SlotsPerBank>) -> Configuration {
     Configuration {
         version: BUILD_GENERATION,
-        applies_to: Context::Everywhere,
+        applies_to: Selector::default(),
         github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank,

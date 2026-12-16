@@ -26,7 +26,7 @@ pub struct RunArguments {
         long = "machine",
         value_name = "MACHINE",
         help = "Which class of machine this is — `personal` or `work`. A configuration applies \
-                when it declares this class, or `everywhere`. Named nowhere, the class the last \
+                when its selector names this class or no class at all. Named nowhere, the class the last \
                 apply recorded in the machine manifest is used."
     )]
     pub machine: Option<MachineClass>,

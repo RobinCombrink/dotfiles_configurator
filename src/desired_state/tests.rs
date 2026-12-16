@@ -20,8 +20,9 @@ fn document(applies_to: &str, body: &str) -> Configuration {
 }
 
 fn document_acting_as(account: &str, applies_to: &str, body: &str) -> Configuration {
+    let applies_to = selector_written(applies_to);
     let written = format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": "{applies_to}",
+        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {applies_to},
                "github_account": "{account}", {body} }}"#
     );
     crate::configuration::parse_configuration(
@@ -70,7 +71,7 @@ fn merged(configurations: Vec<ResolvedConfiguration>) -> Result<DesiredState, Ir
         RenderedManifest::try_from(crate::configuration::MachineManifest {
             repositories_directory_path: crate::configuration::RepositoriesDirectory::try_from(
                 Path::new(REPOSITORIES_ROOT)
-                    .join(Context::from(MachineClass::Personal).repositories_leaf()),
+                    .join(Selector::of_class(MachineClass::Personal).repositories_leaf()),
             )
             .expect("a rooted directory"),
             estates: crate::configuration::Estates::default(),
@@ -142,7 +143,7 @@ fn the_machine_manifest_names_the_repositories_directory_of_the_class_the_run_is
         vec![format!(
             "registration machine manifest naming {}",
             Path::new(REPOSITORIES_ROOT)
-                .join(Context::from(MachineClass::Personal).repositories_leaf())
+                .join(Selector::of_class(MachineClass::Personal).repositories_leaf())
                 .display()
         )]
     );
@@ -436,4 +437,11 @@ fn a_resource_acts_as_the_account_of_the_configuration_that_declared_it() {
         .expect("the work configuration declared a symlink");
 
     assert_eq!(*symlink.account(), GitHubAccount::from("Employer"));
+}
+
+fn selector_written(applies_to: &str) -> String {
+    match applies_to {
+        "everywhere" => "{}".to_owned(),
+        class => format!(r#"{{ "class": "{class}" }}"#),
+    }
 }

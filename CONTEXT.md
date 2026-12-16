@@ -285,7 +285,7 @@ _Avoid_: platform, environment, machine type, runner
 **Configuration source**:
 Where configurations are read from — a local directory, or a directory in a GitHub repository. Every
 `*.dotconfig.json` directly in it is read and subdirectories are not descended into. It does not
-decide which configurations apply, which each one's context decides; it does decide where their
+decide which configurations apply, which each one's selector decides; it does decide where their
 files come from, a configuration's dotfiles being held by the repository it was written in.
 _Avoid_: config location, provider, backend
 
