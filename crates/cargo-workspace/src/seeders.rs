@@ -39,6 +39,11 @@ impl Fixture {
         Workspace::load(WorkingTree::at(self.path()))
     }
 
+    pub fn differences_from_cargo_at(&self, root: &str) -> Vec<crate::oracle::Difference> {
+        crate::oracle::compare(&self.path().join(root))
+            .unwrap_or_else(|unanswered| panic!("cargo or the model did not answer: {unanswered}"))
+    }
+
     pub fn workspace(&self) -> Workspace<WorkingTree> {
         self.loaded()
             .unwrap_or_else(|refusal| panic!("the fixture does not load: {refusal}"))

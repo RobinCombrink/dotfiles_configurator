@@ -10,6 +10,7 @@ use crate::files::{Files, Kind};
 use crate::lock::{LOCK, Lock};
 use crate::member::{
     Binding, Dependency, DependencyKind, Edition, Member, Resolver, Target, TargetKind,
+    TargetSource,
 };
 use crate::refusal::{Fault, LoadRefusal};
 
@@ -403,13 +404,11 @@ fn targets_of(
         manifest: directory.manifest(),
         reason,
     };
-    let source_of = |product: &Product| -> Option<String> {
-        product.path.as_deref().map(|path| {
-            directory.joined(path).map_or_else(
-                || path.replace('\\', "/"),
-                |joined| joined.as_str().to_owned(),
-            )
-        })
+    let source_of = |product: &Product| -> Option<TargetSource> {
+        product
+            .path
+            .as_deref()
+            .map(|path| TargetSource::declared_in(directory, path))
     };
     let named = |product: &Product, what: &str| -> Result<String, LoadRefusal> {
         product
@@ -470,10 +469,7 @@ fn targets_of(
         targets.push(Target {
             name: "build-script-build".to_owned(),
             kind: TargetKind::BuildScript,
-            source: directory.joined(&script).map_or_else(
-                || script.replace('\\', "/"),
-                |joined| joined.as_str().to_owned(),
-            ),
+            source: TargetSource::declared_in(directory, &script),
         });
     }
     Ok(targets)

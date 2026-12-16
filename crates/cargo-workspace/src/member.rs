@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 use cargo_names::{BinaryName, PackageName};
 use serde::de::DeserializeOwned;
 
 use crate::MemberDirectory;
+use crate::directory::normalised;
 use crate::refusal::MetadataUnreadable;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +121,7 @@ impl fmt::Display for Edition {
 pub struct Target {
     pub(crate) name: String,
     pub(crate) kind: TargetKind,
-    pub(crate) source: String,
+    pub(crate) source: TargetSource,
 }
 
 impl Target {
@@ -131,8 +133,44 @@ impl Target {
         &self.kind
     }
 
-    pub fn source(&self) -> &str {
+    pub fn source(&self) -> &TargetSource {
         &self.source
+    }
+}
+
+/// Where a target's root file is. Cargo builds a target from a file outside the workspace root as
+/// readily as one beneath it, so a path outside is held apart rather than refused.
+///
+/// ```
+/// use std::path::PathBuf;
+///
+/// use cargo_workspace::{MemberDirectory, TargetSource};
+///
+/// let gate = MemberDirectory::root().joined("tools/gate").expect("beneath the root");
+///
+/// assert_eq!(
+///     TargetSource::declared_in(&gate, "src/main.rs"),
+///     TargetSource::Beneath("tools/gate/src/main.rs".to_owned())
+/// );
+/// assert_eq!(
+///     TargetSource::declared_in(&gate, "../../../shared/lib.rs"),
+///     TargetSource::Outside(PathBuf::from("../shared/lib.rs"))
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TargetSource {
+    Beneath(String),
+    Outside(PathBuf),
+}
+
+impl TargetSource {
+    pub fn declared_in(directory: &MemberDirectory, declared: &str) -> Self {
+        match directory.joined(declared) {
+            Some(beneath) => Self::Beneath(beneath.as_str().to_owned()),
+            None => Self::Outside(normalised(
+                &Path::new(directory.as_str()).join(declared.replace('\\', "/")),
+            )),
+        }
     }
 }
 

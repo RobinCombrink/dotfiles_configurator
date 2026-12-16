@@ -99,6 +99,21 @@ impl MemberDirectory {
     }
 }
 
+pub(crate) fn normalised(path: &Path) -> PathBuf {
+    let mut parts: Vec<Component<'_>> = Vec::new();
+    for component in path.components() {
+        match (component, parts.last()) {
+            (Component::CurDir, _) => {}
+            (Component::ParentDir, Some(Component::Normal(_))) => {
+                parts.pop();
+            }
+            (Component::ParentDir, Some(Component::RootDir | Component::Prefix(_))) => {}
+            (component, _) => parts.push(component),
+        }
+    }
+    parts.iter().collect()
+}
+
 pub(crate) fn placed_under(root: &Path, relative: &str) -> PathBuf {
     relative
         .split('/')
