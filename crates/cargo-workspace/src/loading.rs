@@ -169,7 +169,7 @@ fn outside_dependencies(
             reason: "it declares no [package]".to_owned(),
         })?;
     let wanted = wanted_by(&read_there.table);
-    if wanted.is_nothing() {
+    let Some(first) = wanted.first() else {
         supported_edition(package, &BTreeMap::new(), &manifest)?;
         return dependencies_of(
             &read_there.manifest,
@@ -178,13 +178,13 @@ fn outside_dependencies(
                 inherited_from: directory.clone(),
             },
         );
-    }
+    };
     let name = name_of(read_there, directory)?;
     let Some((inherited_from, workspace_read)) = own_workspace_of(files, directory)? else {
         return Err(LoadRefusal::InheritsUnheld {
             manifest,
             member: name,
-            key: wanted.first(),
+            key: first,
         });
     };
     let workspace = workspace_read
@@ -303,7 +303,7 @@ fn supported_edition(
 ) -> Result<(), LoadRefusal> {
     let stated = match package.get("edition") {
         Some(edition) if opts_into_the_workspace(edition) => {
-            inherited.get("workspace.package.edition")
+            inherited.get(&WantedKey::entry("package", "edition").spelled())
         }
         stated => stated,
     };
@@ -408,28 +408,54 @@ fn member_of(
     })
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum WantedKey {
+    Entry { section: String, key: String },
+    Lints,
+}
+
+impl WantedKey {
+    fn entry(section: &str, key: &str) -> Self {
+        Self::Entry {
+            section: section.to_owned(),
+            key: key.to_owned(),
+        }
+    }
+
+    fn spelled(&self) -> String {
+        match self {
+            Self::Entry { section, key } => format!("workspace.{section}.{key}"),
+            Self::Lints => "workspace.lints".to_owned(),
+        }
+    }
+
+    fn held_in<'workspace>(
+        &self,
+        workspace: &'workspace toml::Table,
+    ) -> Option<&'workspace toml::Value> {
+        match self {
+            Self::Entry { section, key } => {
+                workspace.get(section).and_then(|section| section.get(key))
+            }
+            Self::Lints => workspace.get("lints"),
+        }
+    }
+}
+
 struct Wanted {
-    keys: BTreeSet<(String, String)>,
-    lints: bool,
+    keys: BTreeSet<WantedKey>,
 }
 
 impl Wanted {
-    fn is_nothing(&self) -> bool {
-        self.keys.is_empty() && !self.lints
-    }
-
-    fn first(&self) -> String {
-        self.keys.first().map_or_else(
-            || "workspace.lints".to_owned(),
-            |(section, key)| format!("workspace.{section}.{key}"),
-        )
+    fn first(&self) -> Option<String> {
+        self.keys.first().map(WantedKey::spelled)
     }
 }
 
 fn wanted_by(member: &toml::Table) -> Wanted {
-    let mut wanted: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut wanted: BTreeSet<WantedKey> = BTreeSet::new();
     if let Some(package) = member.get("package").and_then(toml::Value::as_table) {
-        wanted.extend(opted_in_keys(package).map(|key| ("package".to_owned(), key.to_owned())));
+        wanted.extend(opted_in_keys(package).map(|key| WantedKey::entry("package", key)));
     }
     let per_target = member
         .get("target")
@@ -440,17 +466,16 @@ fn wanted_by(member: &toml::Table) -> Wanted {
         for table in DEPENDENCY_TABLES {
             if let Some(dependencies) = sections.get(table).and_then(toml::Value::as_table) {
                 wanted.extend(
-                    opted_in_keys(dependencies)
-                        .map(|key| ("dependencies".to_owned(), key.to_owned())),
+                    opted_in_keys(dependencies).map(|key| WantedKey::entry("dependencies", key)),
                 );
             }
         }
     }
 
-    Wanted {
-        keys: wanted,
-        lints: member.get("lints").is_some_and(opts_into_the_workspace),
+    if member.get("lints").is_some_and(opts_into_the_workspace) {
+        wanted.insert(WantedKey::Lints);
     }
+    Wanted { keys: wanted }
 }
 
 fn inherited_by(
@@ -465,19 +490,11 @@ fn inherited_by(
         key,
     };
     let mut inherited = BTreeMap::new();
-    for (section, key) in wanted.keys {
-        let path = format!("workspace.{section}.{key}");
+    for key in wanted.keys {
         let held = workspace
-            .and_then(|workspace| workspace.get(&section))
-            .and_then(|section| section.get(&key))
-            .ok_or_else(|| unheld(path.clone()))?;
-        inherited.insert(path, held.clone());
-    }
-    if wanted.lints {
-        let lints = workspace
-            .and_then(|workspace| workspace.get("lints"))
-            .ok_or_else(|| unheld("workspace.lints".to_owned()))?;
-        inherited.insert("workspace.lints".to_owned(), lints.clone());
+            .and_then(|workspace| key.held_in(workspace))
+            .ok_or_else(|| unheld(key.spelled()))?;
+        inherited.insert(key.spelled(), held.clone());
     }
     Ok(inherited)
 }
