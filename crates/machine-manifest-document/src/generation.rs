@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{Host, Labels, MachineManifest, RepositoriesRoot, SlotsPerBank, VERSION, v1};
@@ -97,17 +97,22 @@ impl Generation {
     }
 }
 
+fn decoded<Generation: DeserializeOwned, Refusal: serde::de::Error>(
+    document: Value,
+) -> Result<Generation, Refusal> {
+    serde_path_to_error::deserialize(document).map_err(|misfit| {
+        let field = misfit.path().to_string();
+        Refusal::custom(format!("at field `{field}`: {}", misfit.into_inner()))
+    })
+}
+
 impl<'de> Deserialize<'de> for EitherGeneration {
     fn deserialize<Input: Deserializer<'de>>(deserializer: Input) -> Result<Self, Input::Error> {
         let document = Value::deserialize(deserializer)?;
         let read = match Generation::of(&document).map_err(serde::de::Error::custom)? {
-            Generation::Two => {
-                MachineManifest::deserialize(document).map_err(serde::de::Error::custom)?
-            }
-            Generation::One => {
-                let v1 = v1::Document::deserialize(document).map_err(serde::de::Error::custom)?;
-                MachineManifest::try_from(v1).map_err(serde::de::Error::custom)?
-            }
+            Generation::Two => decoded::<MachineManifest, _>(document)?,
+            Generation::One => MachineManifest::try_from(decoded::<v1::Document, _>(document)?)
+                .map_err(serde::de::Error::custom)?,
         };
         Ok(Self(read))
     }
