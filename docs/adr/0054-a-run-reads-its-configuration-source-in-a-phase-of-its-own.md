@@ -5,7 +5,7 @@ status: accepted
 # A run reads its configuration source in a phase of its own, then reaches GitHub only through its estates
 
 The estates a run reaches GitHub through are built from the configurations it reads and their
-`estate.json` files ([ADR 0053](0053-a-configuration-declares-the-estates-it-applies-and-never-an-account.md)),
+`estate.json` files ([ADR 0053](0053-a-configuration-declares-at-most-one-estate-and-never-an-account.md)),
 so while it reads its configuration source it has no estates yet. Reading a GitHub source still
 needs a credential when the source is private, and nothing in the source has been parsed at the
 moment the credential is needed.

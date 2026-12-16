@@ -2,7 +2,7 @@
 status: accepted
 ---
 
-# A configuration declares the estates it applies; it never declares an account
+# A configuration declares at most one estate, the one it applies; it never declares an account
 
 A configuration declared the account it acted as, and every resource it declared inherited that
 account. The account agreed with the owner of what a resource reached only because every owner a
@@ -11,8 +11,9 @@ in its `estate.json` ([ADR 0052](0052-an-estate-json-holds-its-owners-and-accoun
 an account named by a configuration is a second copy of a fact the estate already holds, and the
 owner, not the configuration, decides which account reaches it.
 
-A configuration declares each estate it applies by the estate's name and the folder of its dotfiles
-repository holding the estate's `estate.json`, and declares no account. This program reads that
+A configuration declares at most one estate, the one it applies, by the estate's name and the
+folder of its dotfiles repository holding the estate's `estate.json`, and declares no account; a
+machine carrying two estates applies a configuration for each. This program reads that
 file as a foreign source, decoding only the keys of its `owners` object and its `account`, through
 the `estates` crate's tolerant decoder, and refuses the apply, naming the file, where it is absent
 or unreadable, holds no `owners` object, keys something GitHub would not name, or names no
