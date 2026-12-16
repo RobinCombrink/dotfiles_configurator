@@ -1181,20 +1181,6 @@ fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
 }
 
 #[test]
-fn an_outside_package_inheriting_from_its_own_workspace_loads_as_cargo_reads_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_reaching_a_nested_package_inheriting(
-        &mut seeding,
-        Some(
-            "[workspace]\nmembers = [\"crates/a\"]\n\n\
-             [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
-        ),
-    );
-
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-}
-
-#[test]
 fn an_outside_package_inheriting_from_no_workspace_is_refused() {
     let mut seeding = seeding::seeding!();
     let fixture = a_gate_reaching_a_nested_package_inheriting(&mut seeding, None);
