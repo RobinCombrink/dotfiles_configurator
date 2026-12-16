@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use clock::{Clock, SystemClock};
 use secrecy::SecretString;
 
 use crate::{Access, Account, Reach, Reached, Read};
@@ -152,7 +153,11 @@ pub struct Gh {
 
 impl Gh {
     pub fn at(program: PathBuf) -> Self {
-        Self::running_through(program, Processes)
+        Self::timed_by(program, SystemClock)
+    }
+
+    pub fn timed_by(program: PathBuf, clock: impl Clock) -> Self {
+        Self::running_through(program, Processes { clock })
     }
 
     pub(crate) fn running_through(program: PathBuf, runs: impl Runs + 'static) -> Self {

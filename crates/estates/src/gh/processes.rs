@@ -1,7 +1,7 @@
 use std::{
     path::Path,
-    process::Command,
-    time::{Duration, Instant},
+    process::{Child, Command},
+    time::Duration,
 };
 
 use child_answer::{
@@ -9,6 +9,7 @@ use child_answer::{
     git_environment::{git_command, unredirected, without_a_console_window},
     spawn_attached,
 };
+use clock::{Clock, Deadline};
 use secrecy::{ExposeSecret, SecretString};
 
 use super::{Attended, Runs, Said};
@@ -24,7 +25,47 @@ const HANDED_TOKEN: &str = "GH_TOKEN";
 
 const POLLED_EVERY: Duration = Duration::from_millis(200);
 
-pub(crate) struct Processes;
+pub(crate) struct Processes<C> {
+    pub(crate) clock: C,
+}
+
+pub(crate) trait Attending {
+    fn finished(&mut self) -> Result<Option<bool>, String>;
+
+    fn ended(&mut self) -> Result<(), String>;
+}
+
+impl Attending for Child {
+    fn finished(&mut self) -> Result<Option<bool>, String> {
+        self.try_wait()
+            .map(|status| status.map(|status| status.success()))
+            .map_err(|cause| cause.to_string())
+    }
+
+    fn ended(&mut self) -> Result<(), String> {
+        self.kill().map_err(|cause| cause.to_string())?;
+        self.wait().map_err(|cause| cause.to_string())?;
+        Ok(())
+    }
+}
+
+pub(crate) fn attended_within(
+    attending: &mut impl Attending,
+    clock: &impl Clock,
+    within: Duration,
+) -> Result<Attended, String> {
+    let deadline = Deadline::after(clock.instant(), within);
+    loop {
+        if let Some(succeeded) = attending.finished()? {
+            return Ok(Attended::Finished { succeeded });
+        }
+        if deadline.passed(clock.instant()) {
+            attending.ended()?;
+            return Ok(Attended::OutOfTime);
+        }
+        clock.sleep_blocking(POLLED_EVERY);
+    }
+}
 
 fn gh_command(program: &Path, arguments: &[&str]) -> Command {
     let mut command = unredirected(program);
@@ -44,7 +85,7 @@ fn said_by(command: &mut Command) -> Result<Said, String> {
     })
 }
 
-impl Runs for Processes {
+impl<C: Clock> Runs for Processes<C> {
     fn gh(
         &self,
         program: &Path,
@@ -65,22 +106,9 @@ impl Runs for Processes {
         arguments: &[&str],
         within: Duration,
     ) -> Result<Attended, String> {
-        let deadline = Instant::now() + within;
         let mut child = spawn_attached(&mut gh_command(program, arguments))
             .map_err(|could_not_ask| could_not_ask.to_string())?;
-        loop {
-            if let Some(status) = child.try_wait().map_err(|cause| cause.to_string())? {
-                return Ok(Attended::Finished {
-                    succeeded: status.success(),
-                });
-            }
-            if Instant::now() >= deadline {
-                child.kill().map_err(|cause| cause.to_string())?;
-                child.wait().map_err(|cause| cause.to_string())?;
-                return Ok(Attended::OutOfTime);
-            }
-            std::thread::sleep(POLLED_EVERY);
-        }
+        attended_within(&mut child, &self.clock, within)
     }
 
     fn git(&self, arguments: &[&str]) -> Result<Said, String> {
@@ -89,3 +117,6 @@ impl Runs for Processes {
         said_by(&mut command)
     }
 }
+
+#[cfg(test)]
+mod tests;
