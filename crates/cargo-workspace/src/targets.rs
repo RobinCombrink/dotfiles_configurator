@@ -196,6 +196,9 @@ impl<F: Files> Reading<'_, F> {
     fn rust_files_beneath(&self, relative: &str) -> Result<Vec<Inferred>, LoadRefusal> {
         let mut inferred = Vec::new();
         for (name, kind) in self.listed(relative)? {
+            if name.starts_with('.') {
+                continue;
+            }
             match kind {
                 Kind::File => {
                     if let Some(stem) = name.strip_suffix(".rs") {

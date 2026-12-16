@@ -289,3 +289,26 @@ fn a_library_stating_an_edition_of_its_own_is_refused_as_an_unsupported_layout()
         Some(UnsupportedLayout::TargetEdition)
     );
 }
+
+#[test]
+fn a_file_or_folder_named_with_a_leading_dot_is_never_a_target() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding("Cargo.toml", &package_with(&mut seeding, "gate", ""))
+        .holding("src/main.rs", "fn main() {}")
+        .holding("src/bin/.draft.rs", "fn main() {}")
+        .holding("src/bin/.scratch/main.rs", "fn main() {}")
+        .holding("examples/.walk.rs", "fn main() {}")
+        .holding("tests/.checks.rs", "")
+        .holding("benches/.speed/main.rs", "");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(
+        targets(&fixture),
+        BTreeSet::from([(
+            "gate".to_owned(),
+            vec!["bin".to_owned()],
+            beneath("src/main.rs")
+        )])
+    );
+}
