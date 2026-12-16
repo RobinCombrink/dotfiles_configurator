@@ -185,8 +185,9 @@ impl Display for Notice {
             Notice::Declared(declared) => Display::fmt(declared, formatter),
             Notice::SupersededImage(path) => write!(
                 formatter,
-                "{} is a binary that was replaced while it was being executed; an apply removes \
-                 it once nothing is running it",
+                "{} is the old build of a binary replaced while it was being executed; a \
+                 program already running it keeps the old build until that program restarts, \
+                 and an apply removes this file once nothing is running it",
                 path.display()
             ),
             Notice::EnvironmentChanged => formatter.write_str(
