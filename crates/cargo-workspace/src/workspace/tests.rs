@@ -681,10 +681,7 @@ fn metadata_that_does_not_read_as_its_table_is_refused_naming_the_member() {
 fn a_manifest_that_is_not_toml_is_unparsable() {
     let fixture = Fixture::new().holding("Cargo.toml", "[package\n");
 
-    assert!(matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    ));
+    assert!(fixture.refused_as_unparsable());
 }
 
 #[test]
@@ -958,10 +955,7 @@ fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
         )
         .holding("src/main.rs", "fn main() {}");
 
-    assert!(matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    ));
+    assert!(fixture.refused_as_unparsable());
 }
 
 struct WithAnUndecodableEntry {
@@ -1074,13 +1068,6 @@ fn a_gate_spelling(seeding: &mut Seeding, rest: &str) -> Fixture {
         .package("fixtures", &package(seeding, "fixtures"))
 }
 
-fn refused_as_unparsable_at_the_root(fixture: &Fixture) -> bool {
-    matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    )
-}
-
 #[test]
 fn a_dependency_table_spelled_with_an_underscore_is_refused() {
     let mut seeding = seeding::seeding!();
@@ -1089,7 +1076,7 @@ fn a_dependency_table_spelled_with_an_underscore_is_refused() {
         "\n[build_dependencies]\nshared = { path = \"shared\" }\n",
     );
 
-    assert!(refused_as_unparsable_at_the_root(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -1101,7 +1088,7 @@ fn a_platform_dependency_table_spelled_with_an_underscore_is_refused() {
         "\n[target.'cfg(unix)'.dev_dependencies]\nfixtures = { path = \"fixtures\" }\n",
     );
 
-    assert!(refused_as_unparsable_at_the_root(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -1114,7 +1101,7 @@ fn a_dependency_table_spelled_both_ways_is_refused() {
          [dev_dependencies]\nshared = { path = \"shared\" }\n",
     );
 
-    assert!(refused_as_unparsable_at_the_root(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -1126,7 +1113,7 @@ fn a_library_crate_type_spelled_with_an_underscore_is_refused() {
         "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n",
     );
 
-    assert!(refused_as_unparsable_at_the_root(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 

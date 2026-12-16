@@ -46,6 +46,13 @@ impl Fixture {
             .unwrap_or_else(|unanswered| panic!("cargo or the model did not answer: {unanswered}"))
     }
 
+    pub fn refused_as_unparsable(&self) -> bool {
+        matches!(
+            self.loaded(),
+            Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
+        )
+    }
+
     pub fn workspace(&self) -> Workspace<WorkingTree> {
         self.loaded()
             .unwrap_or_else(|refusal| panic!("the fixture does not load: {refusal}"))
