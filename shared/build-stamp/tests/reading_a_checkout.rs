@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use build_stamp::{UNRECORDED, Unstampable, directives};
-use cargo_workspace::{LoadRefusal, UnsupportedLayout};
+use cargo_workspace::{EDITION, LoadRefusal, UnsupportedLayout};
 use git_names::Commit;
 use git_seeding::{a_commit, a_repository, git, word};
 use seeding::Seeding;
@@ -23,6 +23,10 @@ impl AWorkspace {
     fn member_directory(&self) -> PathBuf {
         self.path().join(&self.member)
     }
+}
+
+fn a_manifest(name: &str, rest: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nedition = \"{EDITION}\"\n{rest}")
 }
 
 fn written(top_level: &Path, relative: &str, contents: &str) {
@@ -50,17 +54,17 @@ fn a_workspace(seeding: &mut Seeding) -> AWorkspace {
     written(
         checkout.path(),
         &format!("{member}/Cargo.toml"),
-        "[package]\nname = \"member\"\nedition = \"2024\"\n\n[dependencies]\nreached.workspace = true\n",
+        &a_manifest("member", "\n[dependencies]\nreached.workspace = true\n"),
     );
     written(
         checkout.path(),
         &format!("{reached}/Cargo.toml"),
-        "[package]\nname = \"reached\"\nedition = \"2024\"\n",
+        &a_manifest("reached", ""),
     );
     written(
         checkout.path(),
         &format!("{unrelated}/Cargo.toml"),
-        "[package]\nname = \"unrelated\"\nedition = \"2024\"\n",
+        &a_manifest("unrelated", ""),
     );
     for package in [&member, &reached, &unrelated] {
         written(checkout.path(), &format!("{package}/src/lib.rs"), "");
@@ -222,8 +226,9 @@ fn a_closure_reaching_a_crate_with_no_manifest_fails_naming_that_manifest() {
     written(
         workspace.path(),
         &format!("{}/Cargo.toml", workspace.member),
-        &format!(
-            "[package]\nname = \"member\"\nedition = \"2024\"\n\n[dependencies]\nabsent = {{ path = \"{absent}\" }}\n"
+        &a_manifest(
+            "member",
+            &format!("\n[dependencies]\nabsent = {{ path = \"{absent}\" }}\n"),
         ),
     );
 
@@ -294,8 +299,11 @@ fn a_crate_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     a_commit(&mut seeding)
         .holding(
             &format!("{}/Cargo.toml", workspace.member),
-            "[package]\nname = \"member\"\nedition = \"2024\"\nworkspace = \"../..\"\n\n\
+            &a_manifest(
+                "member",
+                "workspace = \"../..\"\n\n\
              [dependencies]\nreached.workspace = true\n",
+            ),
         )
         .made_in(workspace.path());
 
@@ -328,10 +336,7 @@ fn a_crate_its_workspace_excludes_is_stamped_from_its_own_closure() {
         )
         .made_in(workspace.path());
     a_commit(&mut seeding)
-        .holding(
-            &format!("{parked}/Cargo.toml"),
-            "[package]\nname = \"parked\"\nedition = \"2024\"\n",
-        )
+        .holding(&format!("{parked}/Cargo.toml"), &a_manifest("parked", ""))
         .made_in(workspace.path());
     let touched = a_commit(&mut seeding)
         .touching(&format!("{parked}/src/lib.rs"))
