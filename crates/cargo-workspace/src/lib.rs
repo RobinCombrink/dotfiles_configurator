@@ -2,6 +2,7 @@
 
 mod closure;
 mod directory;
+mod exclusion;
 mod files;
 mod loading;
 mod lock;
