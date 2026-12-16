@@ -378,6 +378,17 @@ pub trait ReadMachine {
         account: &GitHubAccount,
     ) -> impl std::future::Future<Output = Result<Option<ReleaseReading>, ReleaseReadFailure>>;
 
+    fn latest_release_anonymously(
+        &self,
+        repository: &GitHubRepository,
+    ) -> impl std::future::Future<Output = Result<Option<ReleaseReading>, ReleaseReadFailure>>;
+
+    fn sign_in_standing(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+    ) -> Result<crate::prerequisite::SignInStanding, estates::TokenRefused>;
+
     fn newest_published_crate(
         &self,
         crate_name: &CrateName,
@@ -476,6 +487,12 @@ pub trait WriteMachine: ReadMachine {
         binary: &crate::configuration::ReleasedBinary,
         asset: &release_reading::ReleaseAsset,
     ) -> impl std::future::Future<Output = Result<Downloaded<crate::configuration::ReleasedBinary>>>;
+
+    fn install_gh(
+        &self,
+        asset: &release_reading::ReleaseAsset,
+        destination: &Path,
+    ) -> impl std::future::Future<Output = Result<()>>;
 
     // ADR 0016
     fn install_released_binary(

@@ -114,6 +114,9 @@ struct MachineState {
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
     release_reads: Vec<(GitHubRepository, GitHubAccount)>,
+    anonymous_release_reads: Vec<GitHubRepository>,
+    sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
+    gh_installs: Vec<PathBuf>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
@@ -826,6 +829,35 @@ impl FakeMachine {
         self.state.borrow_mut().releases.insert(repository, reading);
     }
 
+    pub fn holds_a_sign_in(
+        &self,
+        account: &estates::Account,
+        standing: dotfiles_configurator::prerequisite::SignInStanding,
+    ) {
+        self.state
+            .borrow_mut()
+            .sign_ins
+            .insert(account.as_declared().to_ascii_lowercase(), standing);
+    }
+
+    pub fn gh_installs(&self) -> Vec<PathBuf> {
+        self.state.borrow().gh_installs.clone()
+    }
+
+    pub fn anonymous_release_reads(&self) -> Vec<GitHubRepository> {
+        self.state.borrow().anonymous_release_reads.clone()
+    }
+
+    pub fn holds_text_file(&self, path: &Path, text: &str) {
+        let mut state = self.state.borrow_mut();
+        state.text_files.insert(path.to_path_buf(), text.to_owned());
+        state.paths.insert(path.to_path_buf());
+    }
+
+    pub fn holds_path(&self, path: &Path) {
+        self.state.borrow_mut().paths.insert(path.to_path_buf());
+    }
+
     pub fn make_release_reading_fail(&self, repository: GitHubRepository) {
         self.state
             .borrow_mut()
@@ -1306,6 +1338,9 @@ impl FakeMachine {
             elevation_declined,
             elevated_batch_unrunnable,
             elevation_prompts: _,
+            anonymous_release_reads: _,
+            sign_ins,
+            gh_installs: _,
         } = &*state;
         format!(
             "{paths:?}|{links:?}|{unreadable_directories:?}|{link_removals_refused:?}|\
@@ -1328,7 +1363,7 @@ impl FakeMachine {
              {mcp_servers_claude_refuses_to_add:?}|{failing_downloads:?}|\
              {winget_sources_fail_to_update:?}|{links_refused_for_want_of_a_privilege:?}|\
              {installers_demanding_elevation:?}|{elevated:?}|{elevation_declined:?}|\
-             {elevated_batch_unrunnable:?}"
+             {elevated_batch_unrunnable:?}|{sign_ins:?}"
         )
     }
 }
@@ -1874,6 +1909,29 @@ impl ReadMachine for FakeMachine {
         Ok(state.releases.get(repository).cloned())
     }
 
+    async fn latest_release_anonymously(
+        &self,
+        repository: &GitHubRepository,
+    ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+        let mut state = self.state.borrow_mut();
+        state.anonymous_release_reads.push(repository.clone());
+        Ok(state.releases.get(repository).cloned())
+    }
+
+    fn sign_in_standing(
+        &self,
+        _gh: &Path,
+        account: &estates::Account,
+    ) -> Result<dotfiles_configurator::prerequisite::SignInStanding, estates::TokenRefused> {
+        Ok(self
+            .state
+            .borrow()
+            .sign_ins
+            .get(&account.as_declared().to_ascii_lowercase())
+            .copied()
+            .unwrap_or(dotfiles_configurator::prerequisite::SignInStanding::Absent))
+    }
+
     fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
         match self.state.borrow().dart_readings.get(&package.name) {
             None => Ok(DartReading::Drifted(DartDrift::NoBundle)),
@@ -2142,6 +2200,19 @@ impl WriteMachine for FakeMachine {
                 binary.clone(),
                 home_directory_path().join("Downloads").join(&asset.name),
             ))
+        })
+        .await
+    }
+
+    async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
+        self.working(format!("install gh from {}", asset.name), || {
+            let mut state = self.state.borrow_mut();
+            if state.failing_downloads.contains("gh") {
+                bail!("the download of gh was cut off");
+            }
+            state.gh_installs.push(destination.to_path_buf());
+            state.paths.insert(destination.to_path_buf());
+            Ok(())
         })
         .await
     }

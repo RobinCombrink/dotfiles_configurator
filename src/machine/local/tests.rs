@@ -924,3 +924,57 @@ fn building_against_a_build_cache_that_does_not_exist_yet_reaps_nothing() {
             .is_empty()
     );
 }
+
+fn tarball_holding(directory: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
+    let archive_path = directory.join("gh_2.89.0_linux_amd64.tar.gz");
+    let encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&archive_path).unwrap(),
+        flate2::Compression::default(),
+    );
+    let mut builder = tar::Builder::new(encoder);
+    for (name, contents) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(contents.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder.append_data(&mut header, name, *contents).unwrap();
+    }
+    builder.into_inner().unwrap().finish().unwrap();
+    archive_path
+}
+
+#[test]
+fn gh_is_read_out_of_the_bin_directory_of_its_release_tarball() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive_path = tarball_holding(
+        directory.path(),
+        &[
+            ("gh_2.89.0_linux_amd64/LICENSE", b"license"),
+            ("gh_2.89.0_linux_amd64/bin/gh", b"the gh binary"),
+        ],
+    );
+
+    assert_eq!(gh_out_of(&archive_path).unwrap(), b"the gh binary");
+}
+
+#[test]
+fn gh_is_read_out_of_the_bin_directory_of_its_release_zip() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive_path = archive_holding(
+        directory.path(),
+        &[
+            ("gh_2.89.0_windows_amd64/LICENSE", b"license"),
+            ("gh_2.89.0_windows_amd64/bin/gh.exe", b"the gh binary"),
+        ],
+    );
+
+    assert_eq!(gh_out_of(&archive_path).unwrap(), b"the gh binary");
+}
+
+#[test]
+fn a_release_archive_without_gh_in_a_bin_directory_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive_path = tarball_holding(directory.path(), &[("gh_2.89.0/gh", b"misplaced")]);
+
+    assert!(gh_out_of(&archive_path).is_err());
+}

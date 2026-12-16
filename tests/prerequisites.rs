@@ -1,0 +1,245 @@
+#![allow(clippy::disallowed_macros)]
+
+#[path = "common/declarations.rs"]
+mod declarations;
+#[path = "common/fake_machine.rs"]
+mod fake_machine;
+
+use std::path::{Path, PathBuf};
+
+use dotfiles_configurator::{
+    machine::{
+        ReadMachine,
+        release_reading::{ReleaseAsset, ReleaseReading},
+    },
+    prerequisite::{
+        PrerequisiteUnmet, Prerequisites, SignIn, SignInStanding, assessed, gh_asset_for,
+        gh_repository, gh_within, installed,
+    },
+    version::Version,
+};
+use estates::Account;
+use fake_machine::FakeMachine;
+use machine_manifest_document::EstateName;
+use reqwest::Url;
+
+fn account(spelled: &str) -> Account {
+    Account::try_from(spelled).expect("an account")
+}
+
+fn estate(named: &str) -> EstateName {
+    EstateName::try_from(named).expect("an estate name")
+}
+
+fn estates_directory(machine: &FakeMachine) -> PathBuf {
+    machine.home_directory().join(".dotconfig").join("estates")
+}
+
+fn installing_estate(machine: &FakeMachine, named: &str, account: &str) {
+    let folder = estates_directory(machine).join(named);
+    machine.holds_path(&estates_directory(machine));
+    machine.holds_path(&folder);
+    machine.holds_text_file(
+        &folder.join("estate.json"),
+        &serde_json::json!({
+            "owners": { "sample-owner": { "tracker": "github" } },
+            "account": account,
+            "markdown_width": 100,
+        })
+        .to_string(),
+    );
+}
+
+fn with_gh(machine: &FakeMachine) -> PathBuf {
+    let gh = gh_within(machine.home_directory());
+    machine.holds_path(&gh);
+    gh
+}
+
+fn publishing_gh(machine: &FakeMachine) -> String {
+    let pattern = gh_asset_for(std::env::consts::OS, std::env::consts::ARCH)
+        .expect("gh ships for the platform the tests run on");
+    let dotfiles_configurator::configuration::AssetPattern::EndsWith(suffix) = pattern else {
+        panic!("gh's asset is matched by its ending");
+    };
+    let name = format!("gh_2.89.0{suffix}");
+    machine.publish_release(
+        gh_repository(),
+        ReleaseReading {
+            version: Version::try_from("2.89.0").expect("a version"),
+            assets: vec![ReleaseAsset {
+                name: name.clone(),
+                download_url: Url::parse("https://example.invalid/gh").expect("a url"),
+            }],
+        },
+    );
+    name
+}
+
+fn standing_of_one_estate(standing: SignInStanding) -> Prerequisites {
+    let machine = FakeMachine::default();
+    let gh = with_gh(&machine);
+    installing_estate(&machine, "personal", "Sample-Person");
+    machine.holds_a_sign_in(&account("sample-person"), standing);
+
+    let prerequisites = assessed(&machine).expect("assessed prerequisites");
+
+    assert_eq!(
+        prerequisites,
+        Prerequisites::Ready {
+            gh,
+            sign_ins: vec![SignIn {
+                estate: estate("personal"),
+                account: account("Sample-Person"),
+                standing,
+            }],
+        }
+    );
+    prerequisites
+}
+
+#[test]
+fn an_estate_whose_account_gh_holds_working_is_signed_in() {
+    let prerequisites = standing_of_one_estate(SignInStanding::Held);
+
+    assert!(prerequisites.are_met());
+}
+
+#[test]
+fn an_estate_whose_account_gh_holds_expired_needs_a_sign_in() {
+    let prerequisites = standing_of_one_estate(SignInStanding::Expired);
+
+    assert!(!prerequisites.are_met());
+    assert!(prerequisites.to_string().contains("sign in Sample-Person"));
+}
+
+#[test]
+fn an_estate_whose_account_gh_does_not_hold_needs_a_sign_in() {
+    let prerequisites = standing_of_one_estate(SignInStanding::Absent);
+
+    assert!(!prerequisites.are_met());
+}
+
+#[test]
+fn a_machine_without_gh_assesses_no_sign_in_and_reports_installing_gh() {
+    let machine = FakeMachine::default();
+    installing_estate(&machine, "personal", "Sample-Person");
+
+    let prerequisites = assessed(&machine).expect("assessed prerequisites");
+
+    assert_eq!(
+        prerequisites,
+        Prerequisites::GhAbsent {
+            gh: gh_within(machine.home_directory())
+        }
+    );
+    assert!(!prerequisites.are_met());
+    assert!(prerequisites.to_string().contains("install gh"));
+    assert!(machine.gh_installs().is_empty());
+}
+
+#[test]
+fn every_installed_estate_is_assessed_in_the_order_of_its_name() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    installing_estate(&machine, "work", "Sample-Employee");
+    installing_estate(&machine, "personal", "Sample-Person");
+    machine.holds_a_sign_in(&account("Sample-Employee"), SignInStanding::Held);
+
+    let Prerequisites::Ready { sign_ins, .. } = assessed(&machine).expect("assessed") else {
+        panic!("a machine holding gh was assessed as lacking it");
+    };
+
+    assert_eq!(
+        sign_ins
+            .iter()
+            .map(|sign_in| (sign_in.estate.as_str(), sign_in.standing))
+            .collect::<Vec<_>>(),
+        [
+            ("personal", SignInStanding::Absent),
+            ("work", SignInStanding::Held)
+        ]
+    );
+}
+
+#[test]
+fn an_installed_estate_whose_account_is_not_a_login_is_refused_naming_the_field() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    installing_estate(&machine, "personal", "not a login");
+
+    let refusal = assessed(&machine).expect_err("an account that is not a login");
+
+    let PrerequisiteUnmet::EstateUnread { cause, .. } = &refusal else {
+        panic!("an unreadable estate.json was refused as {refusal}");
+    };
+    assert!(cause.contains("account"), "{cause}");
+}
+
+#[tokio::test]
+async fn gh_is_installed_from_its_latest_release_read_anonymously_before_sign_ins_are_assessed() {
+    let machine = FakeMachine::default();
+    publishing_gh(&machine);
+    installing_estate(&machine, "personal", "Sample-Person");
+
+    let prerequisites = installed(&machine).await.expect("gh installed");
+
+    let gh = gh_within(machine.home_directory());
+    assert_eq!(machine.gh_installs(), std::slice::from_ref(&gh));
+    assert_eq!(machine.anonymous_release_reads(), [gh_repository()]);
+    let Prerequisites::Ready {
+        gh: assessed_with,
+        sign_ins,
+    } = prerequisites
+    else {
+        panic!("gh was installed but assessed as absent");
+    };
+    assert_eq!(assessed_with, gh);
+    assert_eq!(sign_ins.len(), 1);
+}
+
+#[tokio::test]
+async fn a_gh_already_installed_is_not_installed_again() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+
+    installed(&machine).await.expect("prerequisites");
+
+    assert!(machine.gh_installs().is_empty());
+    assert!(machine.anonymous_release_reads().is_empty());
+}
+
+#[tokio::test]
+async fn a_gh_that_has_published_nothing_is_refused() {
+    let machine = FakeMachine::default();
+
+    let refusal = installed(&machine).await.expect_err("nothing published");
+
+    let PrerequisiteUnmet::NothingPublished = refusal else {
+        panic!("an unpublished gh was refused as {refusal}");
+    };
+}
+
+#[tokio::test]
+async fn a_gh_whose_download_is_cut_off_is_refused_naming_where_it_was_going() {
+    let machine = FakeMachine::default();
+    publishing_gh(&machine);
+    machine.make_downloading_fail("gh");
+
+    let refusal = installed(&machine).await.expect_err("a cut-off download");
+
+    let PrerequisiteUnmet::NotInstalled { gh, .. } = refusal else {
+        panic!("a cut-off download was refused as {refusal}");
+    };
+    assert_eq!(gh, gh_within(machine.home_directory()));
+}
+
+#[test]
+fn gh_sits_in_the_dotconfig_bin_directory() {
+    let home = Path::new("/home/alice");
+
+    assert_eq!(
+        gh_within(home).parent(),
+        Some(home.join(".dotconfig").join("bin").as_path())
+    );
+}
