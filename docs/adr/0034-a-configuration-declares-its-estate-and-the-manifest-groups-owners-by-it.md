@@ -1,5 +1,5 @@
 ---
-status: superseded by [ADR 0053](0053-a-configuration-declares-the-estates-it-applies-and-never-an-account.md)
+status: superseded by [ADR 0053](0053-a-configuration-declares-at-most-one-estate-and-never-an-account.md)
 ---
 
 # A configuration declares its estate, and the machine manifest groups owners by it

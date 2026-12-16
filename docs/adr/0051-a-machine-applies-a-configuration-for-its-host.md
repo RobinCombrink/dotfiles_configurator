@@ -32,7 +32,7 @@ single host spans two platforms.
 
 The other two questions get homes of their own. A repository clones into the estate root of the
 estate keying its owner, else of the estate its configuration declares, as
-[ADR 0053](0053-a-configuration-declares-the-estates-it-applies-and-never-an-account.md) relates a
+[ADR 0053](0053-a-configuration-declares-at-most-one-estate-and-never-an-account.md) relates a
 configuration to its estates, the root's name written as the estate writes it; a repository whose
 owner no estate keys, declared by a configuration declaring no estate, is refused when the set
 loads. Ownership decides the tree, never where the file applies. The resources the program adds
