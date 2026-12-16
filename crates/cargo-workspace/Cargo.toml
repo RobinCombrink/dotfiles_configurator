@@ -8,20 +8,23 @@ description = "One typed model of a cargo workspace, read from a commit's tree o
 
 [features]
 at-commit = ["dep:git-reading"]
+oracle = ["dep:child-answer", "dep:serde_json"]
 
 [dependencies]
 cargo-lock = "11.1.0"
 cargo-names = { path = "../cargo-names" }
 cargo_toml = "1.0.1"
+child-answer = { path = "../../shared/child-answer", optional = true }
 git-reading = { path = "../../shared/git-reading", optional = true }
 globset = "0.4.19"
 semver = "1.0.28"
 serde = "1.0.219"
+serde_json = { version = "1.0.142", optional = true }
 thiserror = "2.0.12"
 toml = "1.1.2"
 
 [dev-dependencies]
-cargo-workspace = { path = ".", features = ["at-commit"] }
+cargo-workspace = { path = ".", features = ["at-commit", "oracle"] }
 git-names = { path = "../../shared/git-names" }
 git-seeding = { path = "../../shared/git-seeding" }
 proptest = "1.12.0"
