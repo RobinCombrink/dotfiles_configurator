@@ -63,8 +63,8 @@ the zip-only reader of
   workstation-only resources move to a configuration selecting `{"host": "workstation"}`.
 - **An unknown axis or value is refused when the file is read**, so a misspelt label cannot select
   nothing silently.
-- **One source may hold configurations for several estate roots**, since each file's estate root
-  follows its estate; the refusal of a source spanning two estate roots goes.
+- **One source may hold configurations for several estates**, since each repository's estate root
+  follows its owner's estate; the refusal of a source spanning two estate roots goes.
 - **Every repository a loaded set declares has an estate root**, its owner's estate's or its
   configuration's.
 - **An estate root's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
