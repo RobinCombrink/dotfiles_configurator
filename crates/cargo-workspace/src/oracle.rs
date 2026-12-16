@@ -6,7 +6,7 @@ use child_answer::{Answered, CouldNotAsk, NotText, ask};
 use serde::Deserialize;
 
 use crate::directory::normalised;
-use crate::member::{DependencyKind, EDITION, Member, TargetSource};
+use crate::member::{DependencyKind, EDITION, Member, Resolver, TargetSource};
 use crate::{MemberDirectory, WorkingTree, Workspace};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +24,11 @@ pub enum Difference {
         member: String,
         model: String,
         cargo: String,
+    },
+    Resolver {
+        member: String,
+        model: Resolver,
+        cargo: Resolver,
     },
     Targets {
         member: String,
@@ -148,7 +153,29 @@ fn compared(
         })
         .collect::<Result<BTreeMap<String, View>, Unanswered>>()?;
 
-    Ok(differences(&model, &cargo))
+    let mut found = differences(&model, &cargo);
+    found.extend(resolvers_differing(workspace, answered));
+    Ok(found)
+}
+
+const VIRTUAL_ROOT_DEFAULTING_TO_ONE: &str = "virtual workspace defaulting to `resolver = \"1\"`";
+
+fn resolvers_differing(workspace: &Workspace<WorkingTree>, answered: &Answered) -> Vec<Difference> {
+    if !answered
+        .complaint()
+        .contains(VIRTUAL_ROOT_DEFAULTING_TO_ONE)
+    {
+        return Vec::new();
+    }
+    workspace
+        .members()
+        .filter(|member| member.binding().resolver() != Resolver::V1)
+        .map(|member| Difference::Resolver {
+            member: member.name().to_string(),
+            model: member.binding().resolver(),
+            cargo: Resolver::V1,
+        })
+        .collect()
 }
 
 fn view_of(member: &Member) -> View {

@@ -222,6 +222,7 @@ pub enum Resolver {
 
 impl Resolver {
     pub(crate) const OF_THE_EDITION: Self = Self::V3;
+    pub(crate) const OF_A_VIRTUAL_ROOT: Self = Self::V1;
 
     pub(crate) fn named(spelled: &str) -> Option<Self> {
         match spelled {

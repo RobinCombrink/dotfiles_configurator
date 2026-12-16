@@ -386,7 +386,7 @@ fn a_binding_serialises_its_resolver_and_what_its_member_inherits() {
     )
     .expect("it serialises");
 
-    assert_eq!(serialised["resolver"], "V3");
+    assert_eq!(serialised["resolver"], "V1");
     assert_eq!(
         serialised["inherited"]["workspace.lints"],
         serde_json::json!({ "rust": { "unsafe_code": "forbid" } })
@@ -428,23 +428,39 @@ fn a_workspace_without_a_lock_offers_no_lock_closure() {
     );
 }
 
+fn resolver_of_the_gate(fixture: &Fixture) -> Resolver {
+    fixture
+        .workspace()
+        .member(&named("gate"))
+        .expect("the gate")
+        .binding()
+        .resolver()
+}
+
 #[test]
-fn every_member_has_a_binding_holding_the_resolver_the_edition_implies() {
+fn a_virtual_root_stating_no_resolver_binds_every_member_to_resolver_one() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
         .package("tools/gate", &package(&mut seeding, "gate"));
 
-    let workspace = fixture.workspace();
+    assert_eq!(resolver_of_the_gate(&fixture), Resolver::V1);
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
 
-    assert_eq!(
-        workspace
-            .member(&named("gate"))
-            .expect("the gate")
-            .binding()
-            .resolver(),
-        Resolver::V3
+#[test]
+fn a_root_package_stating_no_resolver_binds_the_resolver_its_edition_implies() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new().package(
+        "",
+        &package_with(
+            &mut seeding,
+            "gate",
+            "\n[workspace]\nmembers = [\"tools/*\"]\n",
+        ),
     );
+
+    assert_eq!(resolver_of_the_gate(&fixture), Resolver::V3);
 }
 
 #[test]

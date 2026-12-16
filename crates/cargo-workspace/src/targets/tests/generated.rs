@@ -186,9 +186,13 @@ fn a_workspace(seeding: &mut Seeding) -> Fixture {
     match seeding.random_bool(0.5) {
         true => placed("", a_package(seeding, "gate"), Fixture::new()),
         false => {
+            let resolver = match seeding.random_range(0..4) {
+                0 => String::new(),
+                stated => format!("resolver = \"{stated}\"\n"),
+            };
             let fixture = Fixture::new().holding(
                 "Cargo.toml",
-                "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"3\"\n",
+                &format!("[workspace]\nmembers = [\"crates/*\"]\n{resolver}"),
             );
             let fixture = placed("crates/gate/", a_package(seeding, "gate"), fixture);
             placed("crates/keeper/", a_package(seeding, "keeper"), fixture)
