@@ -28,7 +28,7 @@ pub enum LoadRefusal {
     #[error("{manifest}, the member {member}, inherits {key}, which its workspace does not hold")]
     InheritsUnheld {
         manifest: String,
-        member: String,
+        member: PackageName,
         key: String,
     },
     #[error("{manifest} depends on {dependency} at {directory}, which holds no Cargo.toml")]
