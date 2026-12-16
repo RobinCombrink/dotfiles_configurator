@@ -27,8 +27,8 @@ number is a fact, and a drifted copy of a fact that the program prints is an exe
   manifest.
 - **Manifest is the source of truth, CI enforces agreement**: bump by hand in the feature
   commit, fail the release when the computed version and the manifest disagree. Rejected: it
-  reintroduces a manual step per release, reversing the no-release-friction requirement that
-  ADR 0003 in dotfiles used to reject release-please.
+  reintroduces a manual step per release, against the requirement that a release needs none,
+  the same requirement that rules out release-please.
 - **Leave it**: acceptable only while nothing downstream reads the version. It stops being
   acceptable the moment a machine has to answer "is the installed version the released one?".
 

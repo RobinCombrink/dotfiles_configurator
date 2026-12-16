@@ -9,11 +9,9 @@ the commit it was built from: its crate's build script calls `build_stamp::emit(
 command line spells `version = build_stamp::commit!()`. A crate that produces no binary is exempt,
 because there is nothing installed to ask.
 
-This re-records the dotfiles repository's [ADR
-0049](https://github.com/RobinCombrink/dotfiles/blob/3014e0b0004e40baf25209c0d67133299f3d6b1c/docs/adr/0049-every-binary-reports-the-build-it-was-made-from.md),
-which moved here with `build-stamp`. That a given workspace's binaries all take the stamp is that
-workspace's own rule, held by its own test, since `build-stamp` sees only the crate whose build
-script calls it.
+`build-stamp` lives in this repository, and so does this decision. That a given workspace's
+binaries all take the stamp is that workspace's own rule, held by its own test, since `build-stamp`
+sees only the crate whose build script calls it.
 
 The version a crate declares cannot answer which build it is. A workspace member is installed from
 a git revision rather than from a release, so `CARGO_PKG_VERSION` reads the same for every build
