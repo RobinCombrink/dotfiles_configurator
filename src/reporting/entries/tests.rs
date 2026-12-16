@@ -3,6 +3,8 @@ use {
     crate::configuration::{
         CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
     },
+    chrono::DateTime,
+    clock::{FakeClock, SystemClock, TimeControl},
     indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
 };
@@ -43,12 +45,15 @@ fn winget_package(id: &str) -> Resource {
     }))
 }
 
-fn written_without_a_terminal(transcript: &Transcript, began: Instant) -> Presentation {
+fn written_without_a_terminal(
+    transcript: &Transcript,
+    began: Instant,
+) -> Presentation<SystemClock> {
     Presentation::new(
         Screen::Lines(Box::new(transcript.clone())),
         MultiProgress::with_draw_target(ProgressDrawTarget::hidden()),
         began,
-        Arc::new(move || began),
+        SystemClock,
     )
 }
 
@@ -270,16 +275,33 @@ fn a_duration_is_written_in_the_largest_units_it_reaches() {
 
 const WIDE_ENOUGH: u16 = 200;
 
-fn drawn_on(terminal: &InMemoryTerm, began: Instant, now: Instant) -> Presentation {
-    Presentation::new(
-        Screen::Terminal,
-        MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(terminal.clone()))),
-        began,
-        Arc::new(move || now),
-    )
+struct Drawn {
+    presentation: Presentation<FakeClock>,
+    time: TimeControl,
+    began: Instant,
 }
 
-fn screen_after_the_spinner(presentation: &Presentation, terminal: &InMemoryTerm) -> String {
+fn drawn_on(terminal: &InMemoryTerm) -> Drawn {
+    let (clock, time) = FakeClock::at(DateTime::UNIX_EPOCH);
+    let began = clock.instant();
+    Drawn {
+        presentation: Presentation::new(
+            Screen::Terminal,
+            MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(
+                terminal.clone(),
+            ))),
+            began,
+            clock,
+        ),
+        time,
+        began,
+    }
+}
+
+fn screen_after_the_spinner(
+    presentation: &Presentation<FakeClock>,
+    terminal: &InMemoryTerm,
+) -> String {
     for (_, row) in &presentation.table {
         row.force_draw();
     }
@@ -297,11 +319,15 @@ fn link(name: &str) -> Entry {
 #[test]
 fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(72));
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
 
     presentation.started(&stop_gate, began);
+    time.advance(Duration::from_secs(72));
     presentation.spoke(&stop_gate, "Compiling serde v1.0.219");
 
     assert_eq!(
@@ -314,10 +340,37 @@ fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
 }
 
 #[test]
+fn a_running_rows_timer_moves_on_as_time_passes_between_two_draws() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    let first = screen_after_the_spinner(&presentation, &terminal);
+    time.advance(Duration::from_secs(41));
+    let second = screen_after_the_spinner(&presentation, &terminal);
+
+    assert_eq!(
+        (first, second),
+        (
+            format!("{} installing… 0s", stop_gate.on_the_table()),
+            format!("{} installing… 41s", stop_gate.on_the_table())
+        )
+    );
+}
+
+#[test]
 fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
 
     presentation.started(&stop_gate, began);
@@ -337,8 +390,11 @@ fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
 fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
     let width = 120;
     let terminal = InMemoryTerm::new(4, width);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
     let line = format!("Compiling {}", "a".repeat(usize::from(width)));
 
@@ -360,13 +416,17 @@ fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
 #[test]
 fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_child_line() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
     let gitconfig = link(".gitconfig");
 
     presentation.started(&gitconfig, began);
     presentation.spoke(&gitconfig, "A required privilege is not held by the client");
     presentation.awaiting_elevation(&gitconfig);
+    time.advance(Duration::from_secs(200));
 
     assert_eq!(
         screen_after_the_spinner(&presentation, &terminal),
@@ -377,13 +437,17 @@ fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_chil
 #[test]
 fn a_row_waiting_for_its_lane_reads_waiting_for_its_lane_with_no_timer_or_child_line() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
 
     presentation.started(&neovim, began);
     presentation.spoke(&neovim, "Downloaded nvim-win64.msi");
     presentation.awaiting_its_lane(&neovim);
+    time.advance(Duration::from_secs(200));
 
     assert_eq!(
         screen_after_the_spinner(&presentation, &terminal),
@@ -394,12 +458,16 @@ fn a_row_waiting_for_its_lane_reads_waiting_for_its_lane_with_no_timer_or_child_
 #[test]
 fn a_row_its_lane_has_reached_shows_its_timer_again() {
     let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
-    let began = Instant::now();
-    let mut presentation = drawn_on(&terminal, began, began + Duration::from_secs(200));
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
 
     presentation.started(&neovim, began);
     presentation.awaiting_its_lane(&neovim);
+    time.advance(Duration::from_secs(200));
     presentation.resumed(&neovim);
 
     assert_eq!(
