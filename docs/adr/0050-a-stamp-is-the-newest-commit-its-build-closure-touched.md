@@ -51,7 +51,8 @@ build, since two builds of one closure commit compile the same sources against t
 - **A `target/` build of uncommitted edits keeps the previous closure commit after they are
   committed.** The edit re-runs the script while the closure's newest commit is still the old one,
   and committing changes no watched file. The stamp then reads older than the build, which errs
-  toward a reinstall. `cargo install --git <rev>` always builds fresh.
+  toward a reinstall. An install builds a committed revision in a worktree of its own, so it
+  carries no uncommitted edit.
 - **build-stamp keeps its three dependencies besides `workspace-lock`**, `child-answer`,
   `git-names` and `persisted-file`, so that git is spawned only through `child-answer`. They moved
   with it.

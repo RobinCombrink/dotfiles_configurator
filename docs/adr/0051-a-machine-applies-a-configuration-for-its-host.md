@@ -30,16 +30,16 @@ session, and GitHub reachable only through a proxy for the repositories attached
 The platform is not a label: it is read from the operating system, and becomes one only once a
 single host spans two platforms.
 
-The other two questions get homes of their own. A configuration's repositories clone into the tree
-named by the estate its account acts for, as
-[ADR 0034](0034-a-configuration-declares-its-estate-and-the-manifest-groups-owners-by-it.md)
-relates an estate to an account, its name written as the estate writes it; a configuration whose
-account no loaded estate acts for is refused when the set loads. Ownership decides the tree, never
-where the file applies. The resources the program adds for itself (its own currency, the
-search-path entry, the machine manifest) take their origin from the run, not from whichever
-configuration loaded first; the configurator's release is public, so its currency needs no account.
-The search-path entry is a registry variable, so a run on a platform without a registry carries
-none.
+The other two questions get homes of their own. A repository clones into the estate root of the
+estate keying its owner, else of the estate its configuration declares, as
+[ADR 0053](0053-a-configuration-declares-the-estates-it-applies-and-never-an-account.md) relates a
+configuration to its estates, the root's name written as the estate writes it; a repository whose
+owner no estate keys, declared by a configuration declaring no estate, is refused when the set
+loads. Ownership decides the tree, never where the file applies. The resources the program adds
+for itself (its own currency, the search-path entry, the machine manifest) take their origin from
+the run, not from whichever configuration loaded first; the configurator's release is public, so
+its currency needs no account. The search-path entry is a registry variable, so a run on a
+platform without a registry carries none.
 
 The configurator publishes a Linux x86_64 release, `dotfiles_configurator-linux-x86_64.tar.gz`,
 beside the Windows zip, and its self-update reads the format the asset's extension names, amending
@@ -65,6 +65,7 @@ the zip-only reader of
   nothing silently.
 - **One source may hold configurations for several trees**, since each file's tree follows its
   estate; the refusal of a source spanning two trees goes.
-- **Every loaded set names an estate for each account it holds**, which ADR 0034 left optional.
+- **Every repository a loaded set declares has an estate root**, its owner's estate's or its
+  configuration's.
 - **A tree's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
   `Personal` and `Work` directories are the same paths, so no clone moves.
