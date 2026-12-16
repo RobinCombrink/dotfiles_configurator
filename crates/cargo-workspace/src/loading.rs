@@ -263,6 +263,11 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
     };
     let text = std::str::from_utf8(&bytes).map_err(|error| unparsable(error.to_string()))?;
     let table: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
+    if let Some(package) = table.get("package").and_then(toml::Value::as_table)
+        && !package.get("edition").is_some_and(opts_into_the_workspace)
+    {
+        supported_edition(package, &BTreeMap::new(), &manifest)?;
+    }
     names_no_workspace(&table, &manifest)?;
     if let Some((underscore, kebab)) = underscored_in(&table) {
         return Err(unparsable(format!(
