@@ -5,6 +5,7 @@ use cargo_names::{BinaryName, PackageName};
 use cargo_toml::{AbstractFilesystem, DepsSet, Manifest, OptionalFile, Product};
 
 use crate::MemberDirectory;
+use crate::directory::MANIFEST;
 use crate::files::{Files, Kind};
 use crate::lock::{LOCK, Lock};
 use crate::member::{
@@ -631,14 +632,24 @@ fn expanded(files: &impl Files, entry: &str) -> Result<Vec<MemberDirectory>, Loa
         if depth.is_some_and(|depth| descended >= depth) {
             continue;
         }
-        let entries = files
+        let listing = files
             .entries_in(&directory)
             .map_err(|fault| LoadRefusal::ManifestUnreadable {
                 manifest: directory.manifest(),
                 fault,
             })?
             .unwrap_or_default();
-        for (name, kind) in entries {
+        if let Some(undecodable) = listing
+            .undecodable
+            .iter()
+            .find(|undecodable| undecodable.crate_directory)
+        {
+            return Err(LoadRefusal::ManifestUnreadable {
+                manifest: format!("{}/{MANIFEST}", directory.beneath(&undecodable.lossy)),
+                fault: Fault::NotUtf8,
+            });
+        }
+        for (name, kind) in listing.named {
             if kind != Kind::Directory {
                 continue;
             }
@@ -666,7 +677,11 @@ impl<F: Files> AbstractFilesystem for Beneath<'_, F> {
             std::io::Error::new(std::io::ErrorKind::NotFound, relative.to_owned())
         })?;
         match self.files.entries_in(&directory) {
-            Ok(Some(entries)) => Ok(entries.into_keys().map(String::into_boxed_str).collect()),
+            Ok(Some(listing)) => Ok(listing
+                .named
+                .into_keys()
+                .map(String::into_boxed_str)
+                .collect()),
             Ok(None) => Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 directory.to_string(),

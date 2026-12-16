@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::MemberDirectory;
+use crate::directory::MANIFEST;
 use crate::refusal::Fault;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,13 +10,22 @@ pub enum Kind {
     Directory,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub named: BTreeMap<String, Kind>,
+    pub undecodable: Vec<Undecodable>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undecodable {
+    pub lossy: String,
+    pub crate_directory: bool,
+}
+
 pub trait Files {
     fn read(&self, path: &str) -> Result<Option<Vec<u8>>, Fault>;
 
-    fn entries_in(
-        &self,
-        directory: &MemberDirectory,
-    ) -> Result<Option<BTreeMap<String, Kind>>, Fault>;
+    fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault>;
 }
 
 pub struct Disk {
@@ -53,28 +63,31 @@ impl Files for Disk {
         }
     }
 
-    fn entries_in(
-        &self,
-        directory: &MemberDirectory,
-    ) -> Result<Option<BTreeMap<String, Kind>>, Fault> {
+    fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault> {
         let located = directory.on_disk_under(&self.root);
         if !located.is_dir() {
             return Ok(None);
         }
         let listed = std::fs::read_dir(&located).map_err(Fault::Disk)?;
-        let mut entries = BTreeMap::new();
+        let mut listing = Listing::default();
         for entry in listed {
             let entry = entry.map_err(Fault::Disk)?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            let kind = match entry.path().is_dir() {
+            let path = entry.path();
+            let kind = match path.is_dir() {
                 true => Kind::Directory,
                 false => Kind::File,
             };
-            entries.insert(name, kind);
+            match entry.file_name().into_string() {
+                Ok(name) => {
+                    listing.named.insert(name, kind);
+                }
+                Err(undecodable) => listing.undecodable.push(Undecodable {
+                    lossy: undecodable.to_string_lossy().into_owned(),
+                    crate_directory: path.join(MANIFEST).is_file(),
+                }),
+            }
         }
-        Ok(Some(entries))
+        Ok(Some(listing))
     }
 }
 
@@ -129,10 +142,13 @@ impl Files for Listed<'_, '_> {
         self.tree.blob(path).map_err(Fault::Git)
     }
 
-    fn entries_in(
-        &self,
-        directory: &MemberDirectory,
-    ) -> Result<Option<BTreeMap<String, Kind>>, Fault> {
-        Ok(self.directories.get(directory.as_str()).cloned())
+    fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault> {
+        Ok(self
+            .directories
+            .get(directory.as_str())
+            .map(|named| Listing {
+                named: named.clone(),
+                undecodable: Vec::new(),
+            }))
     }
 }

@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-const MANIFEST: &str = "Cargo.toml";
+pub(crate) const MANIFEST: &str = "Cargo.toml";
 
 /// A directory beneath the workspace root, named relative to it with `/` between its parts and
 /// no `.` or `..` left in it. The root itself is the empty name.
