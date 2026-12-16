@@ -1,22 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use cargo_names::{BinaryName, PackageName};
-use cargo_toml::{AbstractFilesystem, DepsSet, Manifest, OptionalFile, Product};
+use cargo_names::PackageName;
+use cargo_toml::{AbstractFilesystem, DepsSet, Manifest};
 
 use crate::MemberDirectory;
 use crate::directory::MANIFEST;
 use crate::files::{Files, Kind};
 use crate::lock::{LOCK, Lock};
-use crate::member::{
-    Binding, Dependency, DependencyKind, Edition, Member, Resolver, Target, TargetKind,
-    TargetSource,
-};
+use crate::member::{Binding, Dependency, DependencyKind, Edition, Member, Resolver};
 use crate::refusal::{Fault, LoadRefusal};
+use crate::targets::{Package, targets_of};
 
 const GLOB_CHARACTERS: [char; 3] = ['*', '?', '['];
-
-const CARGO_BUILD_DIRECTORIES: [&str; 4] = ["deps", "examples", "build", "incremental"];
 
 const DEPENDENCY_TABLES: [(&str, DependencyKind); 5] = [
     ("dependencies", DependencyKind::Normal),
@@ -323,7 +319,16 @@ fn member_of(
         .map_err(|refusal| unparsable(refusal.to_string()))?;
 
     Ok(Member {
-        targets: targets_of(&completed, directory)?,
+        targets: targets_of(
+            files,
+            &Package {
+                directory,
+                name: name.as_str(),
+                edition,
+                table: &read.table,
+                manifest: &read.manifest,
+            },
+        )?,
         dependencies: dependencies_of(&completed, directory, true)?,
         metadata: package.get("metadata").cloned(),
         name,
@@ -394,85 +399,6 @@ fn opted_in_keys(table: &toml::Table) -> impl Iterator<Item = &str> {
         .iter()
         .filter(|(_, value)| opts_into_the_workspace(value))
         .map(|(key, _)| key.as_str())
-}
-
-fn targets_of(
-    manifest: &Manifest,
-    directory: &MemberDirectory,
-) -> Result<Vec<Target>, LoadRefusal> {
-    let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
-        manifest: directory.manifest(),
-        reason,
-    };
-    let source_of = |product: &Product| -> Option<TargetSource> {
-        product
-            .path
-            .as_deref()
-            .map(|path| TargetSource::declared_in(directory, path))
-    };
-    let named = |product: &Product, what: &str| -> Result<String, LoadRefusal> {
-        product
-            .name
-            .clone()
-            .ok_or_else(|| unparsable(format!("a {what} target names no name")))
-    };
-    let mut targets = Vec::new();
-    if let Some(library) = &manifest.lib
-        && let Some(source) = source_of(library)
-    {
-        let crate_types = match library.proc_macro {
-            true => vec!["proc-macro".to_owned()],
-            false => library.crate_type.clone(),
-        };
-        targets.push(Target {
-            name: named(library, "library")?,
-            kind: TargetKind::Library { crate_types },
-            source,
-        });
-    }
-    for binary in &manifest.bin {
-        let Some(source) = source_of(binary) else {
-            continue;
-        };
-        let name = named(binary, "binary")?;
-        if CARGO_BUILD_DIRECTORIES.contains(&name.as_str()) {
-            return Err(unparsable(format!(
-                "the binary {name} is named for a directory cargo builds into"
-            )));
-        }
-        let binary_name = BinaryName::try_from(name.as_str())
-            .map_err(|refusal| unparsable(refusal.to_string()))?;
-        targets.push(Target {
-            name,
-            kind: TargetKind::Binary(binary_name),
-            source,
-        });
-    }
-    for (products, kind, what) in [
-        (&manifest.example, TargetKind::Example, "example"),
-        (&manifest.test, TargetKind::Test, "test"),
-        (&manifest.bench, TargetKind::Bench, "bench"),
-    ] {
-        for product in products {
-            let Some(source) = source_of(product) else {
-                continue;
-            };
-            targets.push(Target {
-                name: named(product, what)?,
-                kind: kind.clone(),
-                source,
-            });
-        }
-    }
-    if let Some(OptionalFile::Path(script)) = manifest.package().build.as_ref() {
-        let script = script.to_string_lossy();
-        targets.push(Target {
-            name: "build-script-build".to_owned(),
-            kind: TargetKind::BuildScript,
-            source: TargetSource::declared_in(directory, &script),
-        });
-    }
-    Ok(targets)
 }
 
 type Declared<'manifest> = (

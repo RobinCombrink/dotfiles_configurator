@@ -12,6 +12,7 @@ mod refusal;
 #[cfg(test)]
 mod seeders;
 mod source;
+mod targets;
 mod workspace;
 
 pub use closure::{Build, Kind, Reached, Test};
