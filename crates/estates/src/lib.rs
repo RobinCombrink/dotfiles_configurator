@@ -15,3 +15,4 @@ pub use directory::{Directory, DirectoryRefused};
 pub use estate_file::EstateFile;
 pub use estates::{Estates, EstatesRefused, Unloaded, estate_file_within};
 pub use gh::{Assessment, Gh, SignInRefused, Token, TokenRefused};
+pub use persisted_file::{Misfit, Unread};
