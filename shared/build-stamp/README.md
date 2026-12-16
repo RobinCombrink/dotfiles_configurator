@@ -50,9 +50,10 @@ are in it whatever the closure holds, which is why a change to `Cargo.lock` alon
 dependency pin, restamps every crate.
 
 A closure that cannot be derived fails the build with the model's own load refusal, which names
-the manifest, lock or directory it could not read: no workspace root above the crate, a manifest
-that is absent, unreadable or unparsable, or a lock that does not parse. A crate the workspace
-does not hold as a member, or a workspace rooted above the checkout git reads, fails the same way.
+the manifest or directory it could not read: no workspace root above the crate, or a manifest that
+is absent, unreadable or unparsable. A lock that is out of date or does not parse fails no build,
+since the closure does not read it. A crate the workspace does not hold as a member, or a
+workspace rooted above the checkout git reads, fails the same way.
 There is no fallback to the repository's `HEAD`.
 
 The commit is reachable under `cargo install --git`, not only from a working tree. Measured
