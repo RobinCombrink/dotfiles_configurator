@@ -62,6 +62,9 @@ fn a_workspace(seeding: &mut Seeding) -> AWorkspace {
         &format!("{unrelated}/Cargo.toml"),
         "[package]\nname = \"unrelated\"\nedition = \"2024\"\n",
     );
+    for package in [&member, &reached, &unrelated] {
+        written(checkout.path(), &format!("{package}/src/lib.rs"), "");
+    }
     AWorkspace {
         checkout,
         root_manifest,
