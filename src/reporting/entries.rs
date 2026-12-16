@@ -488,8 +488,11 @@ impl Write for StandardError {
     }
 }
 
+pub(super) type Now = Arc<dyn Fn() -> Instant + Send + Sync>;
+
 pub(super) struct Presentation {
     screen: Screen,
+    now: Now,
     progress: MultiProgress,
     board: Board,
     table: Vec<(Entry, ProgressBar)>,
@@ -497,9 +500,10 @@ pub(super) struct Presentation {
 }
 
 impl Presentation {
-    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant) -> Self {
+    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant, now: Now) -> Self {
         Self {
             screen,
+            now,
             progress,
             board: Board {
                 began,
@@ -538,7 +542,9 @@ impl Presentation {
                 let _ = writeln!(output, "{state_line}");
             }
             Screen::Terminal => {
-                let row = self.progress.add(running_row(entry, at, advance));
+                let row = self
+                    .progress
+                    .add(running_row(entry, at, advance, Arc::clone(&self.now)));
                 self.table.push((entry.clone(), row));
             }
         }
@@ -547,6 +553,16 @@ impl Presentation {
 
     pub(super) fn spoke(&mut self, entry: &Entry, line: &str) {
         self.board.spoke(entry, line);
+        if let Some(row) = self.running_on_the_table(entry) {
+            row.set_message(line.to_owned());
+        }
+    }
+
+    fn running_on_the_table(&self, entry: &Entry) -> Option<&ProgressBar> {
+        self.table
+            .iter()
+            .rfind(|(drawn, row)| drawn == entry && !row.is_finished())
+            .map(|(_, row)| row)
     }
 
     pub(super) fn advanced(&mut self, entry: &Entry, advance: Option<Advance>) {
@@ -664,15 +680,15 @@ impl Presentation {
     }
 }
 
-fn running_row(entry: &Entry, began: Instant, advance: SharedAdvance) -> ProgressBar {
+fn running_row(entry: &Entry, began: Instant, advance: SharedAdvance, now: Now) -> ProgressBar {
     let verb = entry.verb();
-    let style = ProgressStyle::with_template("{spinner:.green} {prefix} {status}")
+    let style = ProgressStyle::with_template("{spinner:.green} {prefix} {status}  {wide_msg}")
         .unwrap_or_else(|_| ProgressStyle::default_spinner())
         .with_key(
             "status",
             move |_: &ProgressState, written: &mut dyn fmt::Write| {
                 let status = EntryStatus::Running {
-                    elapsed: began.elapsed(),
+                    elapsed: now().saturating_duration_since(began),
                     advance: read_advance(&advance),
                 };
                 let _ = written.write_str(&status.on_the_table(verb));

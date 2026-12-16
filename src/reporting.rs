@@ -180,7 +180,12 @@ impl RunReport {
         let progress = MultiProgress::with_draw_target(screen.draw_target());
         let shared = Arc::new(Shared {
             log: Mutex::new(log),
-            presentation: Mutex::new(Presentation::new(screen, progress.clone(), Instant::now())),
+            presentation: Mutex::new(Presentation::new(
+                screen,
+                progress.clone(),
+                Instant::now(),
+                Arc::new(Instant::now),
+            )),
             progress,
             speakers: Mutex::new(BTreeMap::new()),
         });
