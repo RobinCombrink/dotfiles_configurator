@@ -889,3 +889,63 @@ fn a_library_crate_type_spelled_with_an_underscore_is_refused_from_the_2024_edit
     assert!(fixture.loaded().is_err());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
+
+#[test]
+fn a_path_dependency_beneath_a_listed_member_is_a_member_though_an_exclusion_holds_it() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"vendor/gate\"]\nexclude = [\"vendor\"]\n",
+        )
+        .package(
+            "vendor/gate",
+            &format!(
+                "{}[dependencies]\nmacros = {{ path = \"macros\" }}\n",
+                package("gate")
+            ),
+        )
+        .package("vendor/gate/macros", &package("macros"))
+        .package("vendor/other", &package("other"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert!(workspace.member(&named("macros")).is_some());
+}
+
+#[test]
+fn a_path_dependency_an_exclusion_holds_stays_outside_though_a_glob_lists_its_parent() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"vendor/*\"]\nexclude = [\"vendor/parked\"]\n",
+        )
+        .package(
+            "vendor/gate",
+            &format!(
+                "{}[dependencies]\nparked = {{ path = \"../parked\" }}\n",
+                package("gate")
+            ),
+        )
+        .package("vendor/parked", &package("parked"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert!(workspace.member(&named("parked")).is_none());
+}
+
+#[test]
+fn excluding_the_root_itself_leaves_out_every_directory_a_glob_lists() {
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\".\"]\n",
+        )
+        .package("tools/gate", &package("gate"));
+
+    let workspace = fixture.workspace();
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(workspace.members().count(), 0);
+}

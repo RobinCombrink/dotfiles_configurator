@@ -6,6 +6,7 @@ use cargo_toml::{AbstractFilesystem, DepsSet, Manifest};
 
 use crate::MemberDirectory;
 use crate::directory::MANIFEST;
+use crate::exclusion::{Exclusion, strings_in};
 use crate::files::{Files, Kind};
 use crate::lock::{LOCK, Lock};
 use crate::member::{Binding, Dependency, DependencyKind, Edition, Member, Resolver};
@@ -69,16 +70,16 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
     };
 
     let mut pending: Vec<(MemberDirectory, Origin)> = Vec::new();
-    let excluded = match workspace {
+    let exclusion = match workspace {
         Some(workspace) => {
-            let excluded = directories_named(workspace, "exclude")?;
+            let exclusion = Exclusion::of(workspace);
             let mut listed = Vec::new();
             for entry in strings_in(workspace, "members") {
                 match entry.contains(GLOB_CHARACTERS) {
                     true => listed.extend(
                         expanded(files, entry)?
                             .into_iter()
-                            .filter(|directory| !is_excluded(directory, &excluded)),
+                            .filter(|directory| !exclusion.excludes(directory)),
                     ),
                     false => listed.push(joined_within_root(&root_directory, entry)?),
                 }
@@ -91,7 +92,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
                     .into_iter()
                     .map(|directory| (directory, Origin::Listed)),
             );
-            Some(excluded)
+            Some(exclusion)
         }
         None => {
             pending.push((root_directory.clone(), Origin::Listed));
@@ -119,8 +120,8 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
                 by: member.manifest(),
                 dependency: dependency.key.clone(),
             };
-            match &excluded {
-                Some(excluded) if !is_excluded(path, excluded) => {
+            match &exclusion {
+                Some(exclusion) if !exclusion.excludes(path) => {
                     pending.push((path.clone(), origin));
                 }
                 Some(_) | None => beyond.push((path.clone(), origin)),
@@ -538,38 +539,12 @@ fn dependencies_of(
     Ok(dependencies)
 }
 
-fn strings_in<'table>(table: &'table toml::Table, key: &str) -> Vec<&'table str> {
-    table
-        .get(key)
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_str)
-        .collect()
-}
-
-fn directories_named(
-    workspace: &toml::Table,
-    key: &str,
-) -> Result<Vec<MemberDirectory>, LoadRefusal> {
-    strings_in(workspace, key)
-        .into_iter()
-        .map(|entry| joined_within_root(&MemberDirectory::root(), entry))
-        .collect()
-}
-
 fn joined_within_root(root: &MemberDirectory, entry: &str) -> Result<MemberDirectory, LoadRefusal> {
     root.joined(entry)
         .ok_or_else(|| LoadRefusal::PathClimbsOut {
             manifest: root.manifest(),
             path: entry.to_owned(),
         })
-}
-
-fn is_excluded(directory: &MemberDirectory, excluded: &[MemberDirectory]) -> bool {
-    excluded
-        .iter()
-        .any(|exclusion| !exclusion.is_root() && exclusion.contains(directory.as_str()))
 }
 
 fn expanded(files: &impl Files, entry: &str) -> Result<Vec<MemberDirectory>, LoadRefusal> {
