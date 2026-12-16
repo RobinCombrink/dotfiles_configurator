@@ -406,32 +406,88 @@ fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
     );
 }
 
-#[test]
-fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
-    let width = 120;
-    let terminal = InMemoryTerm::new(4, width);
+const CUT_WIDTH: u16 = 120;
+
+fn drawn_with_a_child_line_at_the_cut_width(line: &str) -> String {
+    let terminal = InMemoryTerm::new(4, CUT_WIDTH);
     let Drawn {
         mut presentation,
         began,
         ..
     } = drawn_on(&terminal);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
-    let line = format!("Compiling {}", "a".repeat(usize::from(width)));
 
     presentation.started(&stop_gate, began);
-    presentation.spoke(&stop_gate, &line);
+    presentation.spoke(&stop_gate, line);
+    screen_after_the_spinner(&presentation, &terminal)
+}
 
-    let before_the_line = format!(
+fn before_the_child_line() -> String {
+    format!(
         "{} installing… 0s  ",
         prefix("cargo", "package", "stop-gate")
-    );
+    )
+}
+
+fn columns_left_for_the_child_line() -> usize {
     let spinner_and_space = 2;
-    let room = usize::from(width) - spinner_and_space - before_the_line.chars().count();
+    usize::from(CUT_WIDTH) - spinner_and_space - before_the_child_line().chars().count()
+}
+
+#[test]
+fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
+    let line = format!("Compiling {}", "a".repeat(usize::from(CUT_WIDTH)));
+
     assert_eq!(
-        screen_after_the_spinner(&presentation, &terminal),
+        drawn_with_a_child_line_at_the_cut_width(&line),
         format!(
-            "{before_the_line}{}",
-            line.chars().take(room).collect::<String>()
+            "{}{}",
+            before_the_child_line(),
+            line.chars()
+                .take(columns_left_for_the_child_line())
+                .collect::<String>()
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_block_characters_is_cut_at_the_terminals_width_in_columns() {
+    let line = "█".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "█".repeat(columns_left_for_the_child_line())
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_accented_characters_is_cut_at_the_terminals_width_in_columns() {
+    let line = "é".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "é".repeat(columns_left_for_the_child_line())
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_double_width_characters_is_cut_without_splitting_one() {
+    let line = "漢".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "漢".repeat(columns_left_for_the_child_line() / 2)
         )
     );
 }
