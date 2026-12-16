@@ -235,6 +235,7 @@ impl RunReport {
 
     pub fn awaiting_its_lane(&self, entry: &Entry) {
         self.note(&format!("{entry}: waiting for its lane"));
+        self.shared.presenting().awaiting_its_lane(entry);
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
     }
@@ -244,6 +245,7 @@ impl RunReport {
         self.note(&format!(
             "{entry}: waiting for the elevated batch, having been refused: {refusal}"
         ));
+        self.shared.presenting().awaiting_elevation(entry);
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
     }
@@ -254,6 +256,7 @@ impl RunReport {
         work: impl Future<Output = Output>,
     ) -> Output {
         self.note(&format!("{entry}: resumed"));
+        self.shared.presenting().resumed(entry);
         self.shared
             .listening_to(Speaker::Entry(entry.clone()), entry.to_string());
 
