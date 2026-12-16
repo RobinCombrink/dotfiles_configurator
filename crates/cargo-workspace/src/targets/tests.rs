@@ -416,3 +416,5 @@ fn a_package_holding_only_an_example_loads() {
     assert_eq!(fixture.differences_from_cargo_at(""), []);
     assert_eq!(targets(&fixture).len(), 1);
 }
+
+mod generated;
