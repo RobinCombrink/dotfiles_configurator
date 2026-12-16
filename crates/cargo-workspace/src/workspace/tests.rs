@@ -633,7 +633,7 @@ fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
     assert!(matches!(
         fixture.loaded(),
         Err(LoadRefusal::InheritsUnheld { member, key, .. })
-            if member == "gate" && key == "workspace.dependencies.serde"
+            if member == named("gate") && key == "workspace.dependencies.serde"
     ));
 }
 

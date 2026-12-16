@@ -58,7 +58,11 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             reason: "it declares neither a [package] nor a [workspace]".to_owned(),
         });
     }
-    let resolver = resolver_of(&root.table)?;
+    let root_package_named = match root_package {
+        Some(package) => Some((package, name_of(&root, &root_directory)?)),
+        None => None,
+    };
+    let resolver = resolver_of(&root.table, root_package_named.as_ref())?;
     let lock = match files
         .read(LOCK)
         .map_err(|fault| LoadRefusal::ManifestUnreadable {
@@ -177,16 +181,8 @@ fn outside_dependencies(
     read_there: &Read,
 ) -> Result<Vec<Dependency>, LoadRefusal> {
     let manifest = directory.manifest();
-    let found = match inherited_by(&read_there.table, None, &manifest) {
-        Ok(_) => None,
-        Err(_) => own_workspace_of(files, directory, &read_there.table)?,
-    };
-    let workspace = found
-        .as_ref()
-        .and_then(|(_, read)| read.table.get("workspace"))
-        .and_then(toml::Value::as_table);
-    inherited_by(&read_there.table, workspace, &manifest)?;
-    let Some((inherited_from, workspace_read)) = found else {
+    let wanted = wanted_by(&read_there.table);
+    if wanted.is_nothing() {
         return dependencies_of(
             &read_there.manifest,
             directory,
@@ -194,7 +190,22 @@ fn outside_dependencies(
                 inherited_from: directory.clone(),
             },
         );
+    }
+    let name = name_of(read_there, directory)?;
+    let Some((inherited_from, workspace_read)) =
+        own_workspace_of(files, directory, &read_there.table)?
+    else {
+        return Err(LoadRefusal::InheritsUnheld {
+            manifest,
+            member: name,
+            key: wanted.first(),
+        });
     };
+    let workspace = workspace_read
+        .table
+        .get("workspace")
+        .and_then(toml::Value::as_table);
+    inherited_by(wanted, &name, workspace, &manifest)?;
     let mut completed = read_there.manifest.clone();
     completed
         .complete_from_abstract_filesystem(
@@ -359,12 +370,14 @@ fn stated_editions(table: &toml::Table) -> impl Iterator<Item = &str> {
     package.into_iter().chain(workspace)
 }
 
-fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
-    let root_package = root.get("package").and_then(toml::Value::as_table);
+fn resolver_of(
+    root: &toml::Table,
+    root_package: Option<&(&toml::Table, PackageName)>,
+) -> Result<Resolver, LoadRefusal> {
     let declared = root
         .get("workspace")
         .and_then(|workspace| workspace.get("resolver"))
-        .or_else(|| root_package.and_then(|package| package.get("resolver")));
+        .or_else(|| root_package.and_then(|(package, _)| package.get("resolver")));
     if let Some(declared) = declared {
         return declared.as_str().and_then(Resolver::named).ok_or_else(|| {
             LoadRefusal::ManifestUnparsable {
@@ -373,7 +386,10 @@ fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
             }
         });
     }
-    let edition = match root_package.and_then(|package| package.get("edition")) {
+    let Some((package, name)) = root_package else {
+        return Ok(Resolver::V1);
+    };
+    let edition = match package.get("edition") {
         None => return Ok(Resolver::V1),
         Some(edition) if opts_into_the_workspace(edition) => root
             .get("workspace")
@@ -381,7 +397,7 @@ fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
             .and_then(|package| package.get("edition"))
             .ok_or_else(|| LoadRefusal::InheritsUnheld {
                 manifest: MemberDirectory::root().manifest(),
-                member: package_name_in(root),
+                member: name.clone(),
                 key: "workspace.package.edition".to_owned(),
             })?,
         Some(edition) => edition,
@@ -392,13 +408,17 @@ fn resolver_of(root: &toml::Table) -> Result<Resolver, LoadRefusal> {
         .map_or(Resolver::V1, Edition::implied_resolver))
 }
 
-fn package_name_in(table: &toml::Table) -> String {
-    table
-        .get("package")
-        .and_then(|package| package.get("name"))
-        .and_then(toml::Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
+fn name_of(read: &Read, directory: &MemberDirectory) -> Result<PackageName, LoadRefusal> {
+    let unparsable = |reason: String| LoadRefusal::ManifestUnparsable {
+        manifest: directory.manifest(),
+        reason,
+    };
+    let package = read
+        .manifest
+        .package
+        .as_ref()
+        .ok_or_else(|| unparsable("it declares no [package]".to_owned()))?;
+    PackageName::try_from(package.name()).map_err(|refusal| unparsable(refusal.to_string()))
 }
 
 fn member_of(
@@ -416,13 +436,14 @@ fn member_of(
     let Some(package) = read.table.get("package").and_then(toml::Value::as_table) else {
         return Err(unparsable("it declares no [package]".to_owned()));
     };
+    let name = name_of(read, directory)?;
     let workspace = root.table.get("workspace").and_then(toml::Value::as_table);
     let binding = Binding {
         profile: root.table.get("profile").cloned(),
         patch: root.table.get("patch").cloned(),
         replace: root.table.get("replace").cloned(),
         resolver,
-        inherited: inherited_by(&read.table, workspace, &manifest)?,
+        inherited: inherited_by(wanted_by(&read.table), &name, workspace, &manifest)?,
     };
     let edition = match package.get("edition") {
         None => Edition::E2015,
@@ -450,8 +471,6 @@ fn member_of(
             workspace_manifest,
         )
         .map_err(|error| unparsable(error.to_string()))?;
-    let name = PackageName::try_from(completed.package().name())
-        .map_err(|refusal| unparsable(refusal.to_string()))?;
 
     Ok(Member {
         targets: targets_of(
@@ -473,11 +492,25 @@ fn member_of(
     })
 }
 
-fn inherited_by(
-    member: &toml::Table,
-    workspace: Option<&toml::Table>,
-    manifest: &str,
-) -> Result<BTreeMap<String, toml::Value>, LoadRefusal> {
+struct Wanted {
+    keys: BTreeSet<(String, String)>,
+    lints: bool,
+}
+
+impl Wanted {
+    fn is_nothing(&self) -> bool {
+        self.keys.is_empty() && !self.lints
+    }
+
+    fn first(&self) -> String {
+        self.keys.first().map_or_else(
+            || "workspace.lints".to_owned(),
+            |(section, key)| format!("workspace.{section}.{key}"),
+        )
+    }
+}
+
+fn wanted_by(member: &toml::Table) -> Wanted {
     let mut wanted: BTreeSet<(String, String)> = BTreeSet::new();
     if let Some(package) = member.get("package").and_then(toml::Value::as_table) {
         wanted.extend(opted_in_keys(package).map(|key| ("package".to_owned(), key.to_owned())));
@@ -498,13 +531,25 @@ fn inherited_by(
         }
     }
 
+    Wanted {
+        keys: wanted,
+        lints: member.get("lints").is_some_and(opts_into_the_workspace),
+    }
+}
+
+fn inherited_by(
+    wanted: Wanted,
+    member: &PackageName,
+    workspace: Option<&toml::Table>,
+    manifest: &str,
+) -> Result<BTreeMap<String, toml::Value>, LoadRefusal> {
     let unheld = |key: String| LoadRefusal::InheritsUnheld {
         manifest: manifest.to_owned(),
-        member: package_name_in(member),
+        member: member.clone(),
         key,
     };
     let mut inherited = BTreeMap::new();
-    for (section, key) in wanted {
+    for (section, key) in wanted.keys {
         let path = format!("workspace.{section}.{key}");
         let held = workspace
             .and_then(|workspace| workspace.get(&section))
@@ -512,7 +557,7 @@ fn inherited_by(
             .ok_or_else(|| unheld(path.clone()))?;
         inherited.insert(path, held.clone());
     }
-    if member.get("lints").is_some_and(opts_into_the_workspace) {
+    if wanted.lints {
         let lints = workspace
             .and_then(|workspace| workspace.get("lints"))
             .ok_or_else(|| unheld("workspace.lints".to_owned()))?;
