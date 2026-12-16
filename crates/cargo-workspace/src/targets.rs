@@ -115,6 +115,16 @@ pub(crate) fn targets_of(
         }
     }
     targets.extend(reading.build_script()?);
+    if targets
+        .iter()
+        .all(|target| target.kind == TargetKind::BuildScript)
+    {
+        return Err(reading.unparsable(
+            "no targets specified in the manifest; either src/lib.rs, src/main.rs, a [lib] \
+             section, or [[bin]] section must be present"
+                .to_owned(),
+        ));
+    }
     Ok(targets)
 }
 

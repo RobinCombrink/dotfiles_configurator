@@ -386,3 +386,33 @@ fn a_build_script_at_a_stated_path_is_named_after_its_file() {
         beneath("tools/generate.rs")
     )));
 }
+
+#[test]
+fn a_package_holding_only_a_build_script_is_refused() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "autolib = false\nautobins = false\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("build.rs", "fn main() {}");
+
+    assert!(refused_as_unparsable(&fixture));
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+#[test]
+fn a_package_holding_only_an_example_loads() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(&mut seeding, "gate", "autolib = false\n"),
+        )
+        .holding("src/lib.rs", "")
+        .holding("examples/walk.rs", "fn main() {}");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(targets(&fixture).len(), 1);
+}
