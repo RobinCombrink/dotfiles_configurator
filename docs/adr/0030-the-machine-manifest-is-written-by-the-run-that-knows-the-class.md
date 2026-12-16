@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0058](0058-machine-json-holds-the-repositories-root-and-the-estates-the-machine-carries.md)
 ---
 
 # The machine manifest is written by the run that knows the class
