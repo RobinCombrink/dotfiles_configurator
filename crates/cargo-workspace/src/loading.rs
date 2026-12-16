@@ -14,13 +14,17 @@ use crate::targets::{Package, targets_of};
 
 const GLOB_CHARACTERS: [char; 3] = ['*', '?', '['];
 
-const DEPENDENCY_TABLES: [(&str, DependencyKind); 5] = [
-    ("dependencies", DependencyKind::Normal),
-    ("dev-dependencies", DependencyKind::Development),
-    ("dev_dependencies", DependencyKind::Development),
-    ("build-dependencies", DependencyKind::Build),
-    ("build_dependencies", DependencyKind::Build),
+const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+type Spelling = (&'static str, &'static str);
+
+const UNDERSCORED_TABLES: [Spelling; 2] = [
+    ("dev_dependencies", "dev-dependencies"),
+    ("build_dependencies", "build-dependencies"),
 ];
+
+const UNDERSCORED_LIBRARY_KEYS: [Spelling; 2] =
+    [("crate_type", "crate-type"), ("proc_macro", "proc-macro")];
 
 pub(crate) struct Loaded {
     pub members: Vec<Member>,
@@ -31,6 +35,7 @@ pub(crate) struct Loaded {
 struct Read {
     table: toml::Table,
     manifest: Manifest,
+    underscored: Vec<Spelling>,
 }
 
 enum Origin {
@@ -195,7 +200,8 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
         reason,
     };
     let text = std::str::from_utf8(&bytes).map_err(|error| unparsable(error.to_string()))?;
-    let table: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
+    let raw: toml::Table = toml::from_str(text).map_err(|error| unparsable(error.to_string()))?;
+    let (table, underscored) = kebab_cased(raw);
     for edition in stated_editions(&table) {
         if Edition::named(edition).is_none() {
             return Err(LoadRefusal::EditionUnrecognised {
@@ -205,11 +211,51 @@ fn read(files: &impl Files, directory: &MemberDirectory) -> Result<Option<Read>,
         }
     }
     let manifest_read =
-        Manifest::from_slice(&bytes).map_err(|error| unparsable(error.to_string()))?;
+        Manifest::from_str(&table.to_string()).map_err(|error| unparsable(error.to_string()))?;
     Ok(Some(Read {
         table,
         manifest: manifest_read,
+        underscored,
     }))
+}
+
+fn kebab_cased(mut table: toml::Table) -> (toml::Table, Vec<Spelling>) {
+    let mut underscored = Vec::new();
+    respelled(&mut table, &UNDERSCORED_TABLES, &mut underscored);
+    if let Some(targets) = table.get_mut("target").and_then(toml::Value::as_table_mut) {
+        for (_, platform) in targets.iter_mut() {
+            if let Some(platform) = platform.as_table_mut() {
+                respelled(platform, &UNDERSCORED_TABLES, &mut underscored);
+            }
+        }
+    }
+    if let Some(library) = table.get_mut("lib").and_then(toml::Value::as_table_mut) {
+        respelled(library, &UNDERSCORED_LIBRARY_KEYS, &mut underscored);
+    }
+    (table, underscored)
+}
+
+fn respelled(table: &mut toml::Table, spellings: &[Spelling], underscored: &mut Vec<Spelling>) {
+    for spelling @ (underscore, kebab) in spellings {
+        if let Some(value) = table.remove(*underscore) {
+            underscored.push(*spelling);
+            table.entry(*kebab).or_insert(value);
+        }
+    }
+}
+
+fn spelled_for(edition: Edition, read: &Read, manifest: &str) -> Result<(), LoadRefusal> {
+    match read.underscored.first() {
+        Some((underscore, kebab)) if edition >= Edition::E2024 => {
+            Err(LoadRefusal::ManifestUnparsable {
+                manifest: manifest.to_owned(),
+                reason: format!(
+                    "`{underscore}` is unsupported as of the 2024 edition; instead use `{kebab}`"
+                ),
+            })
+        }
+        Some(_) | None => Ok(()),
+    }
 }
 
 fn stated_editions(table: &toml::Table) -> impl Iterator<Item = &str> {
@@ -303,6 +349,7 @@ fn member_of(
                 .ok_or_else(|| unparsable(format!("its edition {edition} is not a string")))?
         }
     };
+    spelled_for(edition, read, &manifest)?;
 
     let mut completed = read.manifest.clone();
     let workspace_manifest = workspace.map(|_| (&root.manifest, Path::new("")));
@@ -353,7 +400,7 @@ fn inherited_by(
         .into_iter()
         .flat_map(|targets| targets.values().filter_map(toml::Value::as_table));
     for sections in std::iter::once(member).chain(per_target) {
-        for (table, _) in DEPENDENCY_TABLES {
+        for table in DEPENDENCY_TABLES {
             if let Some(dependencies) = sections.get(table).and_then(toml::Value::as_table) {
                 wanted.extend(
                     opted_in_keys(dependencies)
