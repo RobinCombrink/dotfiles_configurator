@@ -11,7 +11,6 @@ Its value is the spelling, not the resolution: `stop-gate` reads the literal arg
 call off the source, so a change to a path no Cargo package owns tests only the crates that read
 it rather than the whole workspace. A test in `stop-gate` refuses any other route from
 `CARGO_MANIFEST_DIR` to a `..` path, so an outside read cannot go unseen.
-[GitHub issue #918](https://github.com/RobinCombrink/dotfiles/issues/918) records the decision.
 
 The argument is a `&'static str`, and `stop-gate` reads it when it is a string literal at the
 call site or a string constant the same file spells exactly once; anything else — a computed path,

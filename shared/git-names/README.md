@@ -38,9 +38,8 @@ commit, or a ref outside `refs/heads/`, so a worktree on such a ref is never tak
 path, refusing the whole answer over a record it cannot read; the doc comment on `Change` holds
 when a path carries its index blob in `unless_content_is`.
 
-[GitHub issue #1003](https://github.com/RobinCombrink/dotfiles/issues/1003) records the
-decision: before this crate, a commit was four types with three abbreviation widths, and a
-branch name was four types, three of which accepted any string.
+Before this crate, a commit was four types with three abbreviation widths, and a branch name was
+four types, three of which accepted any string.
 
 ## Development
 
