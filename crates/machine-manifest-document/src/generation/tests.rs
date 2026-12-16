@@ -179,3 +179,19 @@ fn a_refused_generation_reaches_the_reader_as_a_data_error() {
 
     assert!(refusal.is_data(), "{refusal}");
 }
+
+#[test]
+fn a_version_1_field_that_does_not_fit_is_named_by_its_path_in_the_refusal() {
+    let mut misfit = fixture(V1_FIXTURE);
+    misfit["machine"]["estates"]["personal"]
+        .as_object_mut()
+        .expect("an estate object")
+        .remove("account");
+
+    let refusal = read(misfit).expect_err("an estate naming no account");
+
+    assert!(
+        refusal.to_string().contains("machine.estates.personal"),
+        "{refusal}"
+    );
+}
