@@ -1,6 +1,7 @@
 use {
     anyhow::{Context, Result},
     chrono::Local,
+    clock::SystemClock,
     entries::{Advance, Presentation},
     indicatif::{MultiProgress, ProgressBar, ProgressStyle},
     std::{
@@ -75,7 +76,7 @@ impl std::fmt::Debug for RunReport {
 struct Shared {
     log: Mutex<LogFile>,
     progress: MultiProgress,
-    presentation: Mutex<Presentation>,
+    presentation: Mutex<Presentation<SystemClock>>,
     speakers: Mutex<BTreeMap<Speaker, Activity>>,
 }
 
@@ -184,7 +185,7 @@ impl RunReport {
                 screen,
                 progress.clone(),
                 Instant::now(),
-                Arc::new(Instant::now),
+                SystemClock,
             )),
             progress,
             speakers: Mutex::new(BTreeMap::new()),
@@ -365,7 +366,7 @@ impl RunReport {
 }
 
 impl Shared {
-    fn presenting(&self) -> MutexGuard<'_, Presentation> {
+    fn presenting(&self) -> MutexGuard<'_, Presentation<SystemClock>> {
         self.presentation
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

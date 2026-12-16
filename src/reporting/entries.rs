@@ -4,6 +4,7 @@ use {
         convergence::Lane,
         machine::{HeldReason, PrivilegeRefusal},
     },
+    clock::Clock,
     indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle},
     std::{
         fmt::{self, Display},
@@ -519,22 +520,20 @@ impl Write for StandardError {
     }
 }
 
-pub(super) type Now = Arc<dyn Fn() -> Instant + Send + Sync>;
-
-pub(super) struct Presentation {
+pub(super) struct Presentation<C: Clock> {
     screen: Screen,
-    now: Now,
+    clock: C,
     progress: MultiProgress,
     board: Board,
     table: Vec<(Entry, ProgressBar)>,
     concluded: bool,
 }
 
-impl Presentation {
-    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant, now: Now) -> Self {
+impl<C: Clock> Presentation<C> {
+    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant, clock: C) -> Self {
         Self {
             screen,
-            now,
+            clock,
             progress,
             board: Board {
                 began,
@@ -575,7 +574,7 @@ impl Presentation {
             Screen::Terminal => {
                 let row = self
                     .progress
-                    .add(running_row(entry, at, phase, Arc::clone(&self.now)));
+                    .add(running_row(entry, at, phase, self.clock.clone()));
                 self.table.push((entry.clone(), row));
             }
         }
@@ -740,14 +739,19 @@ impl Presentation {
     }
 }
 
-fn running_row(entry: &Entry, began: Instant, phase: SharedPhase, now: Now) -> ProgressBar {
+fn running_row(
+    entry: &Entry,
+    began: Instant,
+    phase: SharedPhase,
+    clock: impl Clock,
+) -> ProgressBar {
     let verb = entry.verb();
     let style = ProgressStyle::with_template("{spinner:.green} {prefix} {status}  {wide_msg}")
         .unwrap_or_else(|_| ProgressStyle::default_spinner())
         .with_key(
             "status",
             move |_: &ProgressState, written: &mut dyn fmt::Write| {
-                let status = phase.read().status(began, now());
+                let status = phase.read().status(began, clock.instant());
                 let _ = written.write_str(&status.on_the_table(verb));
             },
         );
