@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0052](0052-an-estate-json-holds-its-owners-and-account-and-estates-choose-every-credential.md)
 ---
 
 # An account is this program's word, and crosses to a credential source as a string
