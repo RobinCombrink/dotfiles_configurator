@@ -8,7 +8,6 @@ use child_answer::{Answered, CouldNotAsk, NotText, git_environment::git_in};
 use crate::UNRECORDED;
 use git_names::{Commit, NotACommit};
 
-const MANIFEST: &str = "Cargo.toml";
 const LOCK: &str = "Cargo.lock";
 
 const PLACING: [&str; 3] = ["rev-parse", "--show-toplevel", "--show-prefix"];
@@ -233,10 +232,7 @@ fn stamped_paths<'reached>(
             true => ".".to_owned(),
             false => directory.as_str().to_owned(),
         })
-        .chain([
-            workspace_prefix.beneath(LOCK),
-            workspace_prefix.beneath(MANIFEST),
-        ])
+        .chain([workspace_prefix.beneath(LOCK), workspace_prefix.manifest()])
         .collect()
 }
 
