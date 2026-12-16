@@ -117,6 +117,8 @@ struct MachineState {
     anonymous_release_reads: Vec<GitHubRepository>,
     sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
     gh_installs: Vec<PathBuf>,
+    scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
+    sign_in_attempts: Vec<(estates::Account, std::time::Duration)>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
@@ -843,6 +845,17 @@ impl FakeMachine {
             .insert(account.as_declared().to_ascii_lowercase(), standing);
     }
 
+    pub fn signs_in(&self, scripted: ScriptedSignIn) {
+        self.state
+            .borrow_mut()
+            .scripted_sign_ins
+            .push_back(scripted);
+    }
+
+    pub fn sign_in_attempts(&self) -> Vec<(estates::Account, std::time::Duration)> {
+        self.state.borrow().sign_in_attempts.clone()
+    }
+
     pub fn gh_installs(&self) -> Vec<PathBuf> {
         self.state.borrow().gh_installs.clone()
     }
@@ -1344,6 +1357,8 @@ impl FakeMachine {
             anonymous_release_reads: _,
             sign_ins,
             gh_installs: _,
+            scripted_sign_ins: _,
+            sign_in_attempts: _,
         } = &*state;
         format!(
             "{paths:?}|{links:?}|{unreadable_directories:?}|{link_removals_refused:?}|\
@@ -2017,7 +2032,51 @@ impl ReadMachine for FakeMachine {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptedSignIn {
+    As(String),
+    OutOfTime,
+    Ended,
+}
+
 impl WriteMachine for FakeMachine {
+    fn sign_in(
+        &self,
+        _gh: &Path,
+        account: &estates::Account,
+        within: std::time::Duration,
+    ) -> Result<(), estates::SignInRefused> {
+        self.worked(format!("sign in {account}"));
+        let mut state = self.state.borrow_mut();
+        state.sign_in_attempts.push((account.clone(), within));
+        match state.scripted_sign_ins.pop_front() {
+            Some(ScriptedSignIn::As(login)) => {
+                state.sign_ins.insert(
+                    login.to_ascii_lowercase(),
+                    dotfiles_configurator::prerequisite::SignInStanding::Held,
+                );
+                if login.eq_ignore_ascii_case(account.as_declared()) {
+                    return Ok(());
+                }
+                Err(estates::SignInRefused::SignedInAsAnother {
+                    account: account.clone(),
+                    login,
+                })
+            }
+            Some(ScriptedSignIn::OutOfTime) => Err(estates::SignInRefused::OutOfTime {
+                account: account.clone(),
+                within,
+            }),
+            Some(ScriptedSignIn::Ended) => Err(estates::SignInRefused::NotSignedIn {
+                account: account.clone(),
+            }),
+            None => Err(estates::SignInRefused::NotRun {
+                account: account.clone(),
+                cause: "no sign-in was scripted".to_owned(),
+            }),
+        }
+    }
+
     fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement> {
         self.worked(format!("link {}", link_path.display()));
         let mut state = self.state.borrow_mut();

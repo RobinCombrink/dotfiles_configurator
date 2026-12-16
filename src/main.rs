@@ -5,7 +5,7 @@ use {
         arguments::{Arguments, CarriedAnswer, Task, successor_arguments},
         conclusion::Conclusion,
         configuration_source::load_desired_state,
-        confirmation::Operator,
+        confirmation::{Asking, Operator},
         convergence::{
             apply::{Enactment, apply},
             plan,
@@ -18,7 +18,7 @@ use {
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         planned_run::{PlannedRun, ResolvingRun},
-        prerequisite::{self, Prerequisites},
+        prerequisite::{self, Prerequisites, SignInsDue},
         reporting::{RunKind, RunReport},
         tool_directory_within,
     },
@@ -101,13 +101,16 @@ async fn run(task: Task) -> Result<Ending> {
             )?;
             #[cfg(target_family = "windows")]
             machine.note_the_privileges_it_holds();
-            match prerequisite::installed(&machine).await {
-                Ok(prerequisites) => report.announce(prerequisites.to_string().trim_end()),
+            let sign_ins = match prerequisite::installed(&machine).await {
+                Ok(prerequisites) => {
+                    report.announce(prerequisites.to_string().trim_end());
+                    SignInsDue::of(&prerequisites, Asking::of_this_process())
+                }
                 Err(unmet) => {
                     report.announce(&format!("Nothing was applied: {unmet}"));
                     return Ok(Ending::Concluded(Conclusion::DidNothing));
                 }
-            }
+            };
             let desired_state = match load_after_updating_if_it_must(
                 arguments.replaced.as_ref(),
                 &applied,
@@ -141,6 +144,7 @@ async fn run(task: Task) -> Result<Ending> {
                 &machine,
                 &report,
                 &operator,
+                &sign_ins,
                 &self_replacement,
             )
             .await?

@@ -440,6 +440,13 @@ pub trait ReadMachine {
 }
 
 pub trait WriteMachine: ReadMachine {
+    fn sign_in(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+        within: std::time::Duration,
+    ) -> Result<(), estates::SignInRefused>;
+
     fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement>;
 
     fn remove_link(&self, link_path: &Path) -> Result<()>;

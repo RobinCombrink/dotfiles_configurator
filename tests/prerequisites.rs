@@ -8,18 +8,19 @@ mod fake_machine;
 use std::path::{Path, PathBuf};
 
 use dotfiles_configurator::{
+    confirmation::Asking,
     machine::{
         ReadMachine,
         release_reading::{ReleaseAsset, ReleaseReading},
     },
     prerequisite::{
-        PrerequisiteUnmet, Prerequisites, SignIn, SignInStanding, assessed, gh_asset_for,
-        gh_repository, gh_within, installed,
+        PrerequisiteUnmet, Prerequisites, SIGN_IN_DEADLINE, SignIn, SignInFailure, SignInStanding,
+        SignInUnmet, assessed, gh_asset_for, gh_repository, gh_within, installed, signed_in,
     },
     version::Version,
 };
 use estates::Account;
-use fake_machine::FakeMachine;
+use fake_machine::{FakeMachine, ScriptedSignIn};
 use machine_manifest_document::EstateName;
 use reqwest::Url;
 
@@ -242,4 +243,109 @@ fn gh_sits_in_the_dotconfig_bin_directory() {
         gh_within(home).parent(),
         Some(home.join(".dotconfig").join("bin").as_path())
     );
+}
+
+fn signing_in(
+    machine: &FakeMachine,
+    asking: Asking,
+    as_account: &str,
+) -> (Result<(), SignInUnmet>, Vec<String>) {
+    let gh = with_gh(machine);
+    let mut announced = Vec::new();
+    let signed = signed_in(machine, &gh, asking, &account(as_account), &mut |line| {
+        announced.push(line.to_owned());
+    });
+    (signed, announced)
+}
+
+#[test]
+fn a_sign_in_as_the_account_converges_it_within_ten_minutes() {
+    let machine = FakeMachine::default();
+    machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
+
+    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+
+    assert!(signed.is_ok());
+    assert_eq!(
+        machine.sign_in_attempts(),
+        vec![(account("sample-account"), SIGN_IN_DEADLINE)]
+    );
+    assert_eq!(SIGN_IN_DEADLINE.as_secs(), 600);
+}
+
+#[test]
+fn a_sign_in_running_past_its_deadline_is_abandoned() {
+    let machine = FakeMachine::default();
+    machine.signs_in(ScriptedSignIn::OutOfTime);
+
+    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+
+    assert!(matches!(
+        signed,
+        Err(SignInUnmet::Failed(SignInFailure::Abandoned { account: abandoned }))
+            if abandoned == account("sample-account")
+    ));
+}
+
+#[test]
+fn a_sign_in_gh_ends_unsuccessfully_is_abandoned() {
+    let machine = FakeMachine::default();
+    machine.signs_in(ScriptedSignIn::Ended);
+
+    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+
+    assert!(matches!(
+        signed,
+        Err(SignInUnmet::Failed(SignInFailure::Abandoned { .. }))
+    ));
+}
+
+#[test]
+fn a_sign_in_as_another_login_is_reported_left_in_gh_and_asked_again_with_its_own_deadline() {
+    let machine = FakeMachine::default();
+    machine.signs_in(ScriptedSignIn::As("another-login".to_owned()));
+    machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
+
+    let (signed, announced) = signing_in(&machine, Asking::Possible, "sample-account");
+
+    assert!(signed.is_ok());
+    assert_eq!(
+        machine.sign_in_attempts(),
+        vec![
+            (account("sample-account"), SIGN_IN_DEADLINE),
+            (account("sample-account"), SIGN_IN_DEADLINE),
+        ]
+    );
+    assert!(
+        announced
+            .iter()
+            .any(|line| line.contains("another-login") && line.contains("sample-account")),
+        "{announced:#?}"
+    );
+    let gh = gh_within(machine.home_directory());
+    assert_eq!(
+        machine
+            .sign_in_standing(&gh, &account("another-login"))
+            .unwrap(),
+        SignInStanding::Held
+    );
+}
+
+#[test]
+fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
+    let machine = FakeMachine::default();
+
+    let (signed, _) = signing_in(&machine, Asking::Impossible, "sample-account");
+
+    let Err(SignInUnmet::Failed(failure)) = signed else {
+        panic!("a run that cannot ask signed in");
+    };
+    assert_eq!(
+        failure,
+        SignInFailure::NoOneToAsk {
+            account: account("sample-account")
+        }
+    );
+    assert!(failure.to_string().contains("sample-account"));
+    assert!(machine.sign_in_attempts().is_empty());
 }

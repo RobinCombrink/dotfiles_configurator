@@ -1,13 +1,15 @@
 use std::{
     fmt::{self, Display},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
-use estates::{Account, EstateFile};
+use estates::{Account, EstateFile, SignInRefused};
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
 use crate::{
     configuration::{AssetPattern, GitHubRepository, RepositoryName, RepositoryOwner},
+    confirmation::Asking,
     machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
 };
 
@@ -16,6 +18,8 @@ const GH_REPOSITORY: &str = "cli";
 const BINARIES_DIRECTORY: &str = "bin";
 const ESTATES_DIRECTORY: &str = "estates";
 const ESTATE_FILE: &str = "estate.json";
+
+pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
 pub fn gh_repository() -> GitHubRepository {
     GitHubRepository {
@@ -258,4 +262,123 @@ fn installed_estates(
     }
     installed.sort_by(|(one, _), (other, _)| one.cmp(other));
     Ok(installed)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignInFailure {
+    #[error("signing in {account} was abandoned before gh finished it")]
+    Abandoned { account: Account },
+    #[error("{account} needs signing in, and this run has no terminal to ask at: run it from one")]
+    NoOneToAsk { account: Account },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SignInUnmet {
+    #[error(transparent)]
+    Failed(SignInFailure),
+    #[error(transparent)]
+    Refused(SignInRefused),
+}
+
+pub fn signed_in(
+    machine: &impl WriteMachine,
+    gh: &Path,
+    asking: Asking,
+    account: &Account,
+    announce: &mut impl FnMut(&str),
+) -> Result<(), SignInUnmet> {
+    if asking == Asking::Impossible {
+        return Err(SignInUnmet::Failed(SignInFailure::NoOneToAsk {
+            account: account.clone(),
+        }));
+    }
+    loop {
+        announce(&format!(
+            "Sign in to GitHub as {account}: gh opens the browser, and gives up after {} minutes",
+            SIGN_IN_DEADLINE.as_secs() / 60
+        ));
+        match machine.sign_in(gh, account, SIGN_IN_DEADLINE) {
+            Ok(()) => return Ok(()),
+            Err(SignInRefused::OutOfTime { .. } | SignInRefused::NotSignedIn { .. }) => {
+                return Err(SignInUnmet::Failed(SignInFailure::Abandoned {
+                    account: account.clone(),
+                }));
+            }
+            Err(SignInRefused::SignedInAsAnother { login, .. }) => announce(&format!(
+                "That signed in {login}, not {account}. gh keeps {login}; sign in as {account}."
+            )),
+            Err(refused) => return Err(SignInUnmet::Refused(refused)),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct UnsignedIn {
+    pub sign_in: SignIn,
+    pub unmet: SignInUnmet,
+}
+
+impl Display for UnsignedIn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} for the {} estate is not signed in: {}",
+            self.sign_in.account, self.sign_in.estate, self.unmet
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInsDue {
+    gh: PathBuf,
+    sign_ins: Vec<SignIn>,
+    asking: Asking,
+}
+
+impl SignInsDue {
+    pub fn of(prerequisites: &Prerequisites, asking: Asking) -> Self {
+        let (gh, sign_ins) = match prerequisites {
+            Prerequisites::GhAbsent { gh } => (gh.clone(), Vec::new()),
+            Prerequisites::Ready { gh, sign_ins } => (
+                gh.clone(),
+                sign_ins
+                    .iter()
+                    .filter(|sign_in| sign_in.standing != SignInStanding::Held)
+                    .cloned()
+                    .collect(),
+            ),
+        };
+        Self {
+            gh,
+            sign_ins,
+            asking,
+        }
+    }
+
+    pub fn none() -> Self {
+        Self {
+            gh: PathBuf::new(),
+            sign_ins: Vec::new(),
+            asking: Asking::Impossible,
+        }
+    }
+
+    pub fn converged(
+        &self,
+        machine: &impl WriteMachine,
+        announce: &mut impl FnMut(&str),
+    ) -> Vec<UnsignedIn> {
+        let mut unsigned = Vec::new();
+        for sign_in in &self.sign_ins {
+            if let Err(unmet) =
+                signed_in(machine, &self.gh, self.asking, &sign_in.account, announce)
+            {
+                unsigned.push(UnsignedIn {
+                    sign_in: sign_in.clone(),
+                    unmet,
+                });
+            }
+        }
+        unsigned
+    }
 }

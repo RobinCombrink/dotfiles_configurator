@@ -19,6 +19,7 @@ use {
         convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, ResolvedConfiguration, SourceLocation},
+        prerequisite::SignInsDue,
         reporting::{RunKind, RunReport, Screen},
     },
     std::{
@@ -95,11 +96,21 @@ pub async fn enacted(
     machine: &FakeMachine,
     reporting: &Reporting,
 ) -> ApplyOutcome {
+    enacted_signing_in(desired_state, machine, reporting, &SignInsDue::none()).await
+}
+
+pub async fn enacted_signing_in(
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    reporting: &Reporting,
+    sign_ins: &SignInsDue,
+) -> ApplyOutcome {
     let enactment = apply(
         desired_state,
         machine,
         reporting.report(),
         &Operator::AnsweredInAdvance,
+        sign_ins,
         &SelfReplacement::Available,
     )
     .await
