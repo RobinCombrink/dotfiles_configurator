@@ -340,12 +340,12 @@ _Avoid_: last run, saved arguments, defaults
 
 **Estate**:
 A named body of work: its owners and the **GitHub account** that reaches them, both declared only
-in its `estate.json`, the same on every machine carrying it. A configuration declares the estates
-it applies, each by its name and the folder of the dotfiles repository holding that file, which is
-linked at `.dotconfig/estates/<name>`. The owners of a configuration's workspaces are among its
-estate's owners, or the configuration is refused. Each estate is declared by one configuration, and
-each owner belongs to one estate. The owner of a repository a configuration only clones belongs to
-none unless the file keys it.
+in its `estate.json`, the same on every machine carrying it. A configuration declares at most one
+estate, the one it applies, by its name and the folder of the dotfiles repository holding that
+file, which is linked at `.dotconfig/estates/<name>`. The owners of a configuration's workspaces
+are among its estate's owners, or the configuration is refused. Each estate is declared by one
+configuration, and each owner belongs to one estate. The owner of a repository a configuration only
+clones belongs to none unless the file keys it.
 _Avoid_: context, organisation, owner, tenant
 
 **Tool directory**:
