@@ -16,8 +16,7 @@ At generation 2 the manifest records the repositories root, `C:/Repositories` on
 carries, beside its version, its labels, its configuration sources and its slots per bank. An
 estate's owners and account are read from its `estate.json`, linked at
 `.dotconfig/estates/<name>`, and its estate root is derived as the repositories root joined with
-its name, so neither is stored here. A repository clones into the estate root of the estate keying
-its owner, else of the estate its configuration declares.
+its name, so neither is stored here.
 
 This program writes the manifest as a resource no configuration declares, so no document can name
 it, and only an apply writes it. A reader reads generation 1 through a frozen generation 1 shape,

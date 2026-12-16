@@ -30,15 +30,12 @@ session, and GitHub reachable only through a proxy for the repositories attached
 The platform is not a label: it is read from the operating system, and becomes one only once a
 single host spans two platforms.
 
-The other two questions get homes of their own. A repository clones into the estate root of the
-estate keying its owner, else of the estate its configuration declares, as
-[ADR 0053](0053-a-configuration-declares-at-most-one-estate-and-never-an-account.md) relates a
-configuration to its estates, the root's name written as the estate writes it; a repository whose
-owner no estate keys, declared by a configuration declaring no estate, is refused when the set
-loads. Ownership decides the estate root, never where the file applies. The resources the program adds
-for itself (its own currency, the search-path entry, the machine manifest) take their origin from
-the run, not from whichever configuration loaded first; the configurator's release is public, so
-its currency needs no account. The search-path entry is a registry variable, so a run on a
+The other two questions get homes of their own. Which estate root a repository clones into is
+[ADR 0025](0025-a-resources-location-is-derived-never-declared.md)'s, decided by
+ownership and never by where the file applies. The resources the program adds for itself (its own
+currency, the search-path entry, the machine manifest) take their origin from the run, not from
+whichever configuration loaded first; the configurator's release is public, so its currency needs
+no account. The search-path entry is a registry variable, so a run on a
 platform without a registry carries none.
 
 The configurator publishes a Linux x86_64 release, `dotfiles_configurator-linux-x86_64.tar.gz`,
@@ -65,7 +62,7 @@ the zip-only reader of
   nothing silently.
 - **One source may hold configurations for several estates**, since each repository's estate root
   follows its owner's estate; the refusal of a source spanning two estate roots goes.
-- **Every repository a loaded set declares has an estate root**, its owner's estate's or its
-  configuration's.
+- **Every repository a loaded set declares has an estate root**, or the set is refused when it
+  loads.
 - **An estate root's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
   `Personal` and `Work` directories are the same paths, so no clone moves.
