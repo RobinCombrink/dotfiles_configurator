@@ -32,13 +32,6 @@ fn beneath(path: &str) -> TargetSource {
     TargetSource::Beneath(path.to_owned())
 }
 
-fn refused_as_unparsable(fixture: &Fixture) -> bool {
-    matches!(
-        fixture.loaded(),
-        Err(LoadRefusal::ManifestUnparsable { manifest, .. }) if manifest == "Cargo.toml"
-    )
-}
-
 #[test]
 fn a_discovered_binary_gives_way_to_a_declared_one_of_its_name() {
     let mut seeding = seeding::seeding!();
@@ -121,7 +114,7 @@ fn a_declared_binary_whose_file_cannot_be_inferred_is_refused() {
         )
         .holding("src/main.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -135,7 +128,7 @@ fn a_declared_library_with_no_file_to_infer_is_refused() {
         )
         .holding("src/main.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -155,7 +148,7 @@ fn two_binaries_of_one_name_are_refused() {
         .holding("src/bin/a.rs", "fn main() {}")
         .holding("src/bin/b.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -347,7 +340,7 @@ fn two_discovered_binaries_of_one_name_are_refused() {
         .holding("src/bin/tool.rs", "fn main() {}")
         .holding("src/bin/tool/main.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -359,7 +352,7 @@ fn a_discovered_binary_named_as_the_package_beside_its_main_is_refused() {
         .holding("src/main.rs", "fn main() {}")
         .holding("src/bin/gate.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -375,7 +368,7 @@ fn a_declared_test_whose_name_matches_two_files_is_refused() {
         .holding("tests/checks.rs", "")
         .holding("tests/checks/main.rs", "");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
 }
 
 #[test]
@@ -389,7 +382,7 @@ fn a_declared_binary_whose_name_matches_two_files_is_refused() {
         .holding("src/bin/tool.rs", "fn main() {}")
         .holding("src/bin/tool/main.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
@@ -423,7 +416,7 @@ fn a_package_holding_only_a_build_script_is_refused() {
         .holding("src/lib.rs", "")
         .holding("build.rs", "fn main() {}");
 
-    assert!(refused_as_unparsable(&fixture));
+    assert!(fixture.refused_as_unparsable());
     assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
