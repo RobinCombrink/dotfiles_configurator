@@ -316,8 +316,9 @@ _Avoid_: source directory, base path, repo root
 **Machine manifest**:
 The document this program writes for programs it does not own, naming the machine's **labels**,
 the **repositories root**, the names of the estates the machine carries, its slots per bank and
-the recorded run. A fact about the machine, which no configuration can declare. An estate's
-owners and account are not in it: they are its `estate.json`'s.
+the configuration sources the run that wrote it was given. A fact about the machine, which no
+configuration can declare. An estate's owners and account are not in it: they are its
+`estate.json`'s.
 _Avoid_: machine config, machine state, dotconfig
 
 **Slots per bank**:

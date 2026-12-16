@@ -2,10 +2,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::NotRooted;
+
 /// ```
 /// use std::path::PathBuf;
 ///
-/// use machine_manifest_document::RepositoriesDirectory;
+/// use machine_manifest_document::v1::RepositoriesDirectory;
 ///
 /// assert!(RepositoriesDirectory::try_from(PathBuf::from("/repositories/Personal")).is_ok());
 /// assert!(RepositoriesDirectory::try_from(PathBuf::from("Repositories")).is_err());
@@ -14,14 +16,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[serde(transparent)]
 #[repr(transparent)]
 pub struct RepositoriesDirectory(PathBuf);
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "the repositories directory {} is not rooted: a relative directory means a different place \
-     to each tool that reads it",
-    .0.display()
-)]
-pub struct NotRooted(pub PathBuf);
 
 impl TryFrom<PathBuf> for RepositoriesDirectory {
     type Error = NotRooted;

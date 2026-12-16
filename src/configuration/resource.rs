@@ -15,7 +15,9 @@ use {
         },
         version::Version,
     },
-    machine_manifest_document::{Document, MachineManifest, RecordedRun, RepositoriesDirectory},
+    machine_manifest_document::v1::{
+        Document, MachineManifest, RecordedRun, RepositoriesDirectory,
+    },
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{

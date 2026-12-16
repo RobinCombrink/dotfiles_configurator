@@ -58,7 +58,7 @@ use {
         PRIVILEGE_NOT_HELD, dotfiles_repository_path, filesystem_root, repositories_root_path,
     },
     github_owner::Owner,
-    machine_manifest_document::{Document, SlotsPerBank},
+    machine_manifest_document::{SlotsPerBank, v1::Document},
     reqwest::StatusCode,
     std::{
         cell::Cell,

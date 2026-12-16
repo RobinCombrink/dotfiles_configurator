@@ -3,7 +3,7 @@ use {
     crate::configuration::estate::OutsideTheRepository,
     github_owner::Owner,
     machine_manifest_document::{
-        Account, EstateName, Estates, MachineClass, RepositoriesDirectory,
+        Account, EstateName, Estates, MachineClass, v1::RepositoriesDirectory,
     },
     std::path::Path,
 };

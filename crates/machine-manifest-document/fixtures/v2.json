@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "labels": {
+    "class": "work",
+    "host": "cloud"
+  },
+  "configuration_sources": [
+    "github:sample-employer/configuration/machines",
+    "local:/configuration"
+  ],
+  "repositories_root": "/repositories",
+  "estates": [
+    "work",
+    "personal"
+  ],
+  "slots_per_bank": 3
+}
