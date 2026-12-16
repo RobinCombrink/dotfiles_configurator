@@ -254,6 +254,31 @@ fn a_macro_library_stating_its_crate_type_is_refused_as_an_unsupported_layout() 
 }
 
 #[test]
+fn a_library_saying_it_is_no_macro_loads_as_the_crate_types_it_states() {
+    let mut seeding = seeding::seeding!();
+    let fixture = Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &package_with(
+                &mut seeding,
+                "gate",
+                "\n[lib]\nproc-macro = false\ncrate-type = [\"cdylib\", \"rlib\"]\n",
+            ),
+        )
+        .holding("src/lib.rs", "");
+
+    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(
+        targets(&fixture),
+        BTreeSet::from([(
+            "gate".to_owned(),
+            vec!["cdylib".to_owned(), "rlib".to_owned()],
+            beneath("src/lib.rs")
+        )])
+    );
+}
+
+#[test]
 fn a_target_stating_an_edition_of_its_own_is_refused_as_an_unsupported_layout() {
     let mut seeding = seeding::seeding!();
     let fixture = Fixture::new()
