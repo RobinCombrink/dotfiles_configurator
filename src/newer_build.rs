@@ -1,10 +1,9 @@
 use {
     crate::{
-        configuration::GitHubAccount,
         configuration_source::load_desired_state,
         confirmation::{Confirm, Confirmation},
         convergence::install_release,
-        currency::{RELEASE_OWNER, own_currency, own_release_repository, this_build},
+        currency::{own_currency, own_release_repository, this_build},
         desired_state::DesiredState,
         machine::{HeldReason, Placement, WriteMachine},
         planned_run::PlannedRun,
@@ -81,10 +80,7 @@ A newer build from {} can read it, and installing it replaces the one running no
 async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
     let binary = own_currency();
     let released = machine
-        .latest_release(
-            &binary.repository,
-            Some(&GitHubAccount::from(RELEASE_OWNER)),
-        )
+        .latest_release_anonymously(&binary.repository)
         .await?
         .ok_or_else(|| anyhow!("{} has published no release", binary.repository))?;
 

@@ -11,11 +11,14 @@ use {
         reporting_its_version_in_the_second_word,
     },
     dotfiles_configurator::{
+        configuration::BUILD_GENERATION,
         configuration::{
             Application, BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName,
             GitHubAccount, GitHubRepository, Package, PackageCurrency, RepositoryName,
             RepositoryOwner, Resource, UvToolPackage, WingetPackage,
         },
+        configuration_source::{AbsoluteDirectory, ConfigurationSource},
+        confirmation::Operator,
         convergence::plan,
         currency::own_release_repository,
         desired_state::{ChangeSetResource, DesiredState},
@@ -26,10 +29,14 @@ use {
                 Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
             },
         },
+        newer_build::{Loaded, load_after_updating_if_it_must},
+        planned_run::PlannedRun,
         reporting::RunKind,
+        source_reader::SourceReaders,
         version::Version,
     },
-    fake_machine::{FakeMachine, filesystem_root},
+    fake_machine::{FakeMachine, filesystem_root, repositories_root_path},
+    machine_manifest_document::{Host, Labels, MachineClass},
     std::collections::{BTreeMap, BTreeSet},
 };
 
@@ -479,7 +486,8 @@ async fn the_own_currency_is_read_without_an_account() {
 }
 
 #[tokio::test]
-async fn the_own_currency_is_read_as_a_configuration_declaring_a_binary_from_its_repository() {
+async fn the_own_currency_is_read_without_an_account_even_where_a_configuration_declares_a_binary_from_its_repository()
+ {
     let machine = FakeMachine::default();
     let from_the_configurators_repository = Resource::Application(Application::ReleasedBinary(
         reporting_its_version_in_the_second_word(
@@ -499,7 +507,7 @@ async fn the_own_currency_is_read_as_a_configuration_declaring_a_binary_from_its
 
     assert_eq!(
         machine.account_reading_releases_of(&own_release_repository()),
-        Some(Some(GitHubAccount::from("Employer")))
+        Some(None)
     );
 }
 
@@ -517,4 +525,51 @@ async fn a_configuration_declaring_no_released_binary_never_asks_for_a_release()
     .unwrap();
 
     assert_eq!(machine.release_reads(&named_repository(RIPGREP)), 0);
+}
+
+#[tokio::test]
+async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
+    let machine = FakeMachine::default();
+    machine.publish_a_newer_configurator("999.0.0");
+    let checkout = tempfile::tempdir().expect("a directory to hold the configurations");
+    std::fs::write(
+        checkout.path().join("00.dotconfig.json"),
+        serde_json::json!({
+            "version": BUILD_GENERATION.stepped_by(1).to_string(),
+            "applies_to": "everywhere",
+            "github_account": "Alice",
+            "resources": [],
+        })
+        .to_string(),
+    )
+    .expect("a configuration written");
+    let applied = PlannedRun {
+        labels: Labels {
+            class: MachineClass::Personal,
+            host: Host::Workstation,
+        },
+        sources: vec![ConfigurationSource::LocalDirectory(
+            AbsoluteDirectory::of(checkout.path().to_path_buf()).expect("an absolute directory"),
+        )],
+    };
+    let reporting = Reporting::opening(RunKind::Apply);
+
+    let loaded = load_after_updating_if_it_must(
+        None,
+        &applied,
+        &machine,
+        &repositories_root_path(),
+        &SourceReaders::local(),
+        reporting.report(),
+        &Operator::of_this_run(true).expect("a run answered in advance"),
+    )
+    .await
+    .expect("the newer build is obtained");
+
+    assert!(matches!(loaded, Loaded::ObtainedANewerBuild), "{loaded:?}");
+    assert_eq!(
+        machine.anonymous_release_reads(),
+        [own_release_repository()]
+    );
+    assert_eq!(machine.release_reads(&own_release_repository()), 0);
 }
