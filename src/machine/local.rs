@@ -1314,7 +1314,9 @@ impl WriteMachine for LocalMachine<'_, '_> {
             fs::create_dir_all(directory)
                 .with_context(|| format!("Could not create {}", directory.display()))?;
         }
-        placed_whole(destination, |incoming| place_executable(incoming, &contents))
+        placed_whole(destination, |incoming| {
+            place_executable(incoming, &contents)
+        })
     }
 
     fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {

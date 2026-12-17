@@ -12,7 +12,7 @@ use {
         read_out_of_a_checkout, read_out_of_the_dotfiles_repository, rendered,
         reporting_its_version_in_the_second_word,
     },
-    dotfiles_configurator::prerequisite::SignInsDue,
+    dotfiles_configurator::prerequisite::SigningIn,
     dotfiles_configurator::{
         configuration::{
             Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
@@ -2463,7 +2463,7 @@ async fn alice_applies_once(world: &mut MachineWorld) {
             &world.machine,
             &report,
             &world.answering,
-            &SignInsDue::none(),
+            &SigningIn::none(),
             &world.self_replacement,
         )
         .await
@@ -2520,7 +2520,7 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
         &world.machine,
         &report,
         &world.answering,
-        &SignInsDue::none(),
+        &SigningIn::none(),
         &world.self_replacement,
     )
     .await

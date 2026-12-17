@@ -18,7 +18,7 @@ use {
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         planned_run::{PlannedRun, ResolvingRun},
-        prerequisite::{self, Prerequisites, SignInsDue},
+        prerequisite::{self, Prerequisites, SigningIn},
         reporting::{RunKind, RunReport},
         source_reader::{PlannedReaders, readers_applying, readers_planning},
         tool_directory_within,
@@ -116,7 +116,7 @@ async fn run(task: Task) -> Result<Ending> {
             let sign_ins = match prerequisite::installed(&machine).await {
                 Ok(prerequisites) => {
                     report.announce(prerequisites.to_string().trim_end());
-                    SignInsDue::of(&prerequisites, asking)
+                    SigningIn::asking(asking)
                 }
                 Err(unmet) => {
                     report.announce(&format!("Nothing was applied: {unmet}"));

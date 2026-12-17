@@ -237,10 +237,7 @@ impl Display for UnreadableReason {
             } => write!(formatter, "`{invocation}` failed, {failure}"),
             UnreadableReason::VersionUnreported(unreported) => Display::fmt(unreported, formatter),
             UnreadableReason::SignInsUnassessed { cause } => {
-                write!(
-                    formatter,
-                    "the estates' sign-ins could not be assessed: {cause}"
-                )
+                write!(formatter, "the sign-in of {cause}")
             }
             UnreadableReason::PlacedByNoConfiguration => formatter.write_str(
                 "it was added by the run, which holds no files root or repositories tree to \
