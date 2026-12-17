@@ -78,3 +78,6 @@ the zip-only reader of
 - **Until the manifest is written at version 2**, the version 1 manifest a run writes names the
   repositories root joined with `Personal` or `Work` as its repositories directory, so a version 1
   reader still recovers the root as that directory's parent; nothing clones there.
+- **Until the manifest is written at version 2**, an apply records only the machine's class and
+  the sources it read. A run naming neither `--machine` nor `--host` reads that version 1 manifest
+  as a workstation's, so a cloud host names both flags on every run.
