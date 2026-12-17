@@ -449,6 +449,51 @@ fn two_identical_claims_on_one_fact_collapse_to_a_single_resource() {
 }
 
 #[test]
+fn configurations_of_one_source_declaring_and_not_declaring_an_estate_claim_alike() {
+    let personal = || {
+        let mut declaring = document("personal", SYMLINK);
+        declaring.estate = Some(EstateDeclaration {
+            name: estate("personal"),
+            folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from(
+                "estates/personal",
+            ))
+            .expect("a folder within the repository"),
+        });
+        ResolvedConfiguration::read(
+            ConfigurationName::from("personal"),
+            declaring,
+            SourceLocation::Repository(dotfiles()),
+            &roots(),
+        )
+        .unwrap()
+    };
+    let symlinks = |desired_state: &DesiredState| {
+        desired_state
+            .resources
+            .iter()
+            .filter(|resource| resource.kind() == ResourceKind::Symlink)
+            .count()
+    };
+    let alone = merged(vec![personal()]).unwrap();
+
+    let desired_state = merged(vec![
+        read_from_the_dotfiles_repository("everywhere", SYMLINK),
+        personal(),
+    ])
+    .unwrap_or_else(|refusal| panic!("{refusal}"));
+
+    assert_eq!(
+        cloned_repositories(&desired_state),
+        vec![Identity::ClonedRepository(
+            Path::new(REPOSITORIES_ROOT)
+                .join("personal")
+                .join("dotfiles")
+        )]
+    );
+    assert_eq!(symlinks(&desired_state), symlinks(&alone));
+}
+
+#[test]
 fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
     let elsewhere = r#""resources": [{
             "kind": "symlink", "source_path": "other/.gitconfig", "link_path": ".gitconfig"

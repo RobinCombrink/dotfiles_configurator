@@ -316,6 +316,15 @@ impl ResolvedResource {
         reaches.then(|| self.account()).flatten()
     }
 
+    pub fn resolves_alike(&self, other: &Self, home_directory: &Path) -> bool {
+        self.value == other.value
+            && self.is_the_runs() == other.is_the_runs()
+            && self.account() == other.account()
+            && self.files_root() == other.files_root()
+            && self.identity(home_directory) == other.identity(home_directory)
+            && self.requirements() == other.requirements()
+    }
+
     pub fn requirements(&self) -> Vec<Requirement> {
         let mut requirements = self.value.tool_requirements();
         requirements.extend(self.files_requirement());
@@ -725,7 +734,8 @@ impl DesiredState {
                             );
                             resources.push(resource);
                         }
-                        Some(claim) if claim.resource == resource => {}
+                        Some(claim) if claim.resource.resolves_alike(&resource, home_directory) => {
+                        }
                         Some(claim) => {
                             return Err(Irreconcilable::ConflictingClaims {
                                 identity,
