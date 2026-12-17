@@ -19,6 +19,7 @@ use {
         reporting::{Closing, Entry, EntryOutcome, RunReport},
     },
     anyhow::anyhow,
+    estates::Account,
     futures::future,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -126,13 +127,25 @@ fn confirming(
     change_set: &ChangeSet,
     report: &RunReport,
     operator: &impl Confirm,
+    signed_in: &[Account],
 ) -> Option<Enactment> {
     report.announce(&change_set.to_string());
     if operator.confirmation(ENACT_THE_CHANGE_SET) == Confirmation::Declined {
-        report.announce("Declined. Nothing on this machine was changed.");
+        report.announce(&declined_after(signed_in));
         return Some(Enactment::Declined);
     }
     None
+}
+
+fn declined_after(signed_in: &[Account]) -> String {
+    if signed_in.is_empty() {
+        return "Declined. Nothing on this machine was changed.".to_owned();
+    }
+    let accounts: Vec<String> = signed_in.iter().map(ToString::to_string).collect();
+    format!(
+        "Declined. The sign-in of {} stays in gh; nothing else on this machine was changed.",
+        accounts.join(", ")
+    )
 }
 
 // ADR 0004, ADR 0013
@@ -153,13 +166,14 @@ pub async fn apply(
 
     let mut confirmed = false;
     if first_change_set.would_enact_something() {
-        if let Some(declined) = confirming(&first_change_set, report, operator) {
+        if let Some(declined) = confirming(&first_change_set, report, operator, &[]) {
             return Ok(declined);
         }
         confirmed = true;
     }
 
     let mut unsigned: Vec<UnsignedIn> = Vec::new();
+    let mut signed_in: Vec<Account> = Vec::new();
     let mut unassessed: Vec<UnassessedSignIn> = Vec::new();
     let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
     let mut converged: Vec<ChangeSetResource> = Vec::new();
@@ -182,6 +196,7 @@ pub async fn apply(
                 report.announce(line)
             });
         unsigned.extend(sign_ins_of_this_pass.unsigned);
+        signed_in.extend(sign_ins_of_this_pass.signed_in);
         unassessed = sign_ins_of_this_pass.unassessed;
         let (change_set, readings) =
             match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
@@ -189,7 +204,7 @@ pub async fn apply(
                 _ => plan(desired_state, machine, report).await?,
             };
         if !confirmed && change_set.would_enact_something() {
-            if let Some(declined) = confirming(&change_set, report, operator) {
+            if let Some(declined) = confirming(&change_set, report, operator, &signed_in) {
                 return Ok(declined);
             }
             confirmed = true;
