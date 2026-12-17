@@ -113,6 +113,24 @@ impl Runs for Keyring {
                 Some(token) => said(0, &format!("{token}\n"), ""),
                 None => said(1, "", "no oauth token found for github.com"),
             }),
+            [
+                "auth",
+                "status",
+                "--hostname",
+                GITHUB_HOST,
+                "--json",
+                "hosts",
+                "--jq",
+                ".hosts[][].login",
+            ] => Ok(said(
+                0,
+                &state
+                    .tokens
+                    .keys()
+                    .map(|login| format!("{login}\n"))
+                    .collect::<String>(),
+                "",
+            )),
             ["api", "user", "--hostname", GITHUB_HOST, "--jq", ".login"] => {
                 let login = match token {
                     Some(token) => state.logins.get(token.expose_secret()).cloned().flatten(),
@@ -444,4 +462,46 @@ fn a_credential_helper_gh_rewrites_is_put_back_even_when_the_sign_in_is_refused(
         keyring.state().helpers.get(&helper_key(CREDENTIAL_URLS[1])),
         Some(&vec!["estates".to_owned()])
     );
+}
+
+#[test]
+fn the_logins_gh_holds_are_every_account_its_keyring_holds_a_token_for() {
+    let mut seeding = seeding::seeding!();
+    let one = account(&mut seeding);
+    let other = account(&mut seeding);
+    let keyring = Keyring::default()
+        .holding(&one, &token(&mut seeding), true)
+        .holding(&other, &token(&mut seeding), false);
+
+    let mut held = keyring.gh().held_logins().expect("the held logins");
+    held.sort();
+    let mut expected = vec![one, other];
+    expected.sort();
+
+    assert_eq!(held, expected);
+}
+
+#[test]
+fn a_sign_in_naming_no_account_reaches_whoever_signed_in_for_reads() {
+    let mut seeding = seeding::seeding!();
+    let whoever = account(&mut seeding);
+    let keyring = Keyring::default().answering_a_sign_in(SigningIn::As {
+        login: whoever.as_declared().to_owned(),
+        rewriting_helpers: false,
+    });
+
+    let reached = keyring.gh().sign_in_anyone(DEADLINE).expect("a sign-in");
+
+    assert_eq!(reached.account(), &whoever);
+    assert_eq!(reached.reach(), &Reach::SignedIn);
+    assert_eq!(keyring.state().within, Some(DEADLINE));
+}
+
+#[test]
+fn a_sign_in_naming_no_account_that_runs_past_its_deadline_is_refused() {
+    let keyring = Keyring::default().answering_a_sign_in(SigningIn::OutOfTime);
+
+    let refused = keyring.gh().sign_in_anyone(DEADLINE);
+
+    assert!(matches!(refused, Err(AnyoneRefused::OutOfTime { within }) if within == DEADLINE));
 }
