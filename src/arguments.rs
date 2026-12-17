@@ -1,6 +1,6 @@
 use {
     crate::{
-        configuration::MachineClass,
+        configuration::{Host, Labels, MachineClass},
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         currency::this_build,
         machine::{ElevatedBatch, local::elevation},
@@ -25,11 +25,23 @@ pub struct RunArguments {
         short = 'm',
         long = "machine",
         value_name = "MACHINE",
-        help = "Which class of machine this is — `personal` or `work`. A configuration applies \
-                when its selector names this class or no class at all. Named nowhere, the class the last \
-                apply recorded in the machine manifest is used."
+        requires = "host",
+        help = "Which class of machine this is — `personal` or `work`. Named together with \
+                --host or not at all; named nowhere, both labels the last apply recorded in the \
+                machine manifest are used. A configuration applies when its selector names this \
+                class or no class at all."
     )]
     pub machine: Option<MachineClass>,
+    #[arg(
+        long = "host",
+        value_name = "HOST",
+        requires = "machine",
+        help = "Where this machine runs — `workstation` or `cloud`. Named together with \
+                --machine or not at all; named nowhere, both labels the last apply recorded in \
+                the machine manifest are used. A configuration applies when its selector names \
+                this host or no host at all."
+    )]
+    pub host: Option<Host>,
     #[arg(
         short = 's',
         long = "source",
@@ -41,6 +53,14 @@ pub struct RunArguments {
                 where a machine is named."
     )]
     pub sources: Vec<ConfigurationSource>,
+}
+
+impl RunArguments {
+    pub fn labels(&self) -> Option<Labels> {
+        self.machine
+            .zip(self.host)
+            .map(|(class, host)| Labels { class, host })
+    }
 }
 
 #[derive(Args, Debug, Clone, PartialEq, Eq)]

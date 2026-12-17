@@ -54,7 +54,15 @@ fn under_the_working_directory(directory: &str) -> ConfigurationSource {
 #[test]
 fn naming_a_directory_reads_that_directory_under_the_working_directory_and_nothing_else() {
     assert_eq!(
-        sources_from(&["apply", "--machine", "personal", "--source", "local:config"]),
+        sources_from(&[
+            "apply",
+            "--machine",
+            "personal",
+            "--host",
+            "workstation",
+            "--source",
+            "local:config"
+        ]),
         vec![under_the_working_directory("config")]
     );
 }
@@ -66,6 +74,8 @@ fn sources_are_read_in_the_order_they_were_named() {
             "apply",
             "--machine",
             "personal",
+            "--host",
+            "workstation",
             "--source",
             "github:Alice/dotfiles/config",
             "--source",
@@ -110,11 +120,54 @@ fn a_source_naming_no_kind_is_rejected_with_the_shapes_it_expected() {
     );
 }
 
+fn refusal_of(arguments: &[&str]) -> clap::error::ErrorKind {
+    Arguments::try_parse_from(
+        std::iter::once("dotfiles_configurator").chain(arguments.iter().copied()),
+    )
+    .expect_err("the arguments were accepted")
+    .kind()
+}
+
 #[test]
-fn the_machine_named_decides_which_configurations_apply() {
+fn the_machine_and_host_named_together_decide_which_configurations_apply() {
     assert_eq!(
-        parse(&["apply", "--machine", "work"]).machine,
-        Some(MachineClass::Work)
+        parse(&["apply", "--machine", "work", "--host", "cloud"]).labels(),
+        Some(Labels {
+            class: MachineClass::Work,
+            host: Host::Cloud,
+        })
+    );
+}
+
+#[test]
+fn a_machine_named_without_its_host_is_refused() {
+    assert_eq!(
+        refusal_of(&["apply", "--machine", "work"]),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+        refusal_of(&["plan", "--machine", "personal"]),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+}
+
+#[test]
+fn a_host_named_without_its_machine_is_refused() {
+    assert_eq!(
+        refusal_of(&["apply", "--host", "cloud"]),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+        refusal_of(&["plan", "--host", "workstation"]),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+}
+
+#[test]
+fn the_host_has_no_short_flag() {
+    assert_eq!(
+        refusal_of(&["apply", "--machine", "work", "-h", "cloud"]),
+        clap::error::ErrorKind::DisplayHelp
     );
 }
 
@@ -124,6 +177,7 @@ fn an_apply_naming_neither_a_machine_nor_a_source_leaves_both_to_the_record() {
         parse(&["apply"]),
         RunArguments {
             machine: None,
+            host: None,
             sources: Vec::new(),
         }
     );
@@ -135,6 +189,7 @@ fn a_plan_naming_neither_a_machine_nor_a_source_leaves_both_to_the_record() {
         plan_arguments(&["plan"]),
         RunArguments {
             machine: None,
+            host: None,
             sources: Vec::new(),
         }
     );
@@ -142,8 +197,18 @@ fn a_plan_naming_neither_a_machine_nor_a_source_leaves_both_to_the_record() {
 
 #[test]
 fn an_apply_is_asked_to_confirm_unless_it_was_answered_in_advance() {
-    assert!(!apply_arguments(&["apply", "--machine", "personal"]).yes);
-    assert!(apply_arguments(&["apply", "--machine", "personal", "--yes"]).yes);
+    assert!(!apply_arguments(&["apply", "--machine", "personal", "--host", "workstation"]).yes);
+    assert!(
+        apply_arguments(&[
+            "apply",
+            "--machine",
+            "personal",
+            "--host",
+            "workstation",
+            "--yes"
+        ])
+        .yes
+    );
 }
 
 fn successor_of(own_arguments: &[&str]) -> Vec<OsString> {
@@ -178,12 +243,27 @@ fn parsed(successor: Vec<OsString>) -> ApplyArguments {
 
 #[test]
 fn the_build_that_replaced_a_run_is_started_with_the_arguments_that_run_was_given() {
-    let successor =
-        parsed_successor_of(&["apply", "--machine", "work", "--source", "local:config"]);
+    let successor = parsed_successor_of(&[
+        "apply",
+        "--machine",
+        "work",
+        "--host",
+        "workstation",
+        "--source",
+        "local:config",
+    ]);
 
     assert_eq!(
         successor.run,
-        parse(&["apply", "--machine", "work", "--source", "local:config"])
+        parse(&[
+            "apply",
+            "--machine",
+            "work",
+            "--host",
+            "workstation",
+            "--source",
+            "local:config"
+        ])
     );
 }
 
@@ -194,12 +274,19 @@ fn the_build_that_replaced_an_apply_naming_nothing_leaves_its_run_to_the_same_re
 
 #[test]
 fn the_build_that_replaced_a_run_is_not_asked_to_confirm_the_change_set_again() {
-    assert!(parsed_successor_of(&["apply", "--machine", "personal"]).yes);
+    assert!(parsed_successor_of(&["apply", "--machine", "personal", "--host", "workstation"]).yes);
 }
 
 #[test]
 fn a_run_answered_in_advance_hands_its_successor_the_answer_once() {
-    let successor = successor_of(&["apply", "--machine", "personal", "--yes"]);
+    let successor = successor_of(&[
+        "apply",
+        "--machine",
+        "personal",
+        "--host",
+        "workstation",
+        "--yes",
+    ]);
 
     assert_eq!(
         successor
@@ -214,7 +301,10 @@ fn a_run_answered_in_advance_hands_its_successor_the_answer_once() {
 #[test]
 fn the_build_that_replaced_a_run_may_not_replace_itself_again() {
     assert_eq!(
-        SelfReplacement::from(parsed_successor_of(&["apply", "--machine", "personal"]).replaced),
+        SelfReplacement::from(
+            parsed_successor_of(&["apply", "--machine", "personal", "--host", "workstation"])
+                .replaced
+        ),
         SelfReplacement::Spent {
             replaced: this_build()
         }
@@ -225,7 +315,7 @@ fn the_build_that_replaced_a_run_may_not_replace_itself_again() {
 fn a_build_obtained_to_read_a_newer_configuration_still_asks_to_enact_its_change_set() {
     assert!(
         !parsed(successor_carrying(
-            &["apply", "--machine", "personal"],
+            &["apply", "--machine", "personal", "--host", "workstation"],
             CarriedAnswer::Nothing
         ))
         .yes
@@ -237,7 +327,7 @@ fn a_build_obtained_to_read_a_newer_configuration_may_not_obtain_another() {
     assert_eq!(
         SelfReplacement::from(
             parsed(successor_carrying(
-                &["apply", "--machine", "personal"],
+                &["apply", "--machine", "personal", "--host", "workstation"],
                 CarriedAnswer::Nothing
             ))
             .replaced
@@ -251,7 +341,9 @@ fn a_build_obtained_to_read_a_newer_configuration_may_not_obtain_another() {
 #[test]
 fn a_run_nothing_replaced_may_replace_itself() {
     assert_eq!(
-        SelfReplacement::from(apply_arguments(&["apply", "--machine", "personal"]).replaced),
+        SelfReplacement::from(
+            apply_arguments(&["apply", "--machine", "personal", "--host", "workstation"]).replaced
+        ),
         SelfReplacement::Available
     );
 }

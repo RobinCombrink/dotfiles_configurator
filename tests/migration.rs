@@ -3,7 +3,9 @@
 
 use {
     dotfiles_configurator::{
-        configuration::{BUILD_GENERATION, MachineClass, Migration, OLDEST_READABLE_GENERATION},
+        configuration::{
+            BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
+        },
         configuration_source::{
             AbsoluteDirectory, ConfigurationSource, LoadFailure, WriteSource, load_desired_state,
         },
@@ -81,7 +83,10 @@ async fn attempt_to_load(checkout: &Path) -> Result<DesiredState, LoadFailure> {
             AbsoluteDirectory::of(checkout.join("config"))
                 .expect("a temporary directory is absolute"),
         )],
-        MachineClass::Personal,
+        Labels {
+            class: MachineClass::Personal,
+            host: Host::Workstation,
+        },
         Path::new("/repositories"),
         &SourceReaders::local(),
     )

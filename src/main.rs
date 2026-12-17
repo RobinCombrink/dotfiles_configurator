@@ -63,7 +63,7 @@ async fn run(task: Task) -> Result<Ending> {
             let machine = LocalMachine::new(&report, &github, tool_directory.clone())?;
             let planned = PlannedRun::resolved(
                 ResolvingRun::Plan,
-                arguments.machine,
+                arguments.labels(),
                 arguments.sources,
                 &machine,
             )?;
@@ -85,7 +85,7 @@ async fn run(task: Task) -> Result<Ending> {
             };
             let desired_state = load_desired_state(
                 &planned.sources,
-                planned.machine,
+                planned.labels,
                 &repositories_root()?,
                 &readers,
             )
@@ -106,7 +106,7 @@ async fn run(task: Task) -> Result<Ending> {
             let machine = LocalMachine::new(&report, &github, tool_directory.clone())?;
             let applied = PlannedRun::resolved(
                 ResolvingRun::Apply,
-                arguments.run.machine,
+                arguments.run.labels(),
                 arguments.run.sources.clone(),
                 &machine,
             )?;

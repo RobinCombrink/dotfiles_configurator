@@ -32,11 +32,11 @@ Requires the GitHub CLI (`gh`) to be installed and authenticated wherever a run 
 
 A configuration declaring a command or check in the `power_shell` shell requires PowerShell 7 (`pwsh`) on the path, not Windows PowerShell 5.1; one declaring the `bash` shell requires `bash`, and one declaring `wsl` requires `wsl`. Where the program is absent, that entry is planned as blocked rather than failed.
 
-Every apply records the class of machine it ran for — `personal` or `work` — in the machine manifest with the sources it read. A plan or an apply naming no machine runs what the last apply recorded, and refuses on a machine no apply has recorded; it never assumes a class. Each configuration declares which machines it is for as a selector on their labels — `{}` for every machine, `{"class": "work"}` for work machines — so where they are read from cannot change which of them apply.
+Every apply records the machine's two labels — its class, `personal` or `work`, and its host, `workstation` or `cloud` — in the machine manifest with the sources it read. A run names both with `--machine` and `--host` or neither; naming one alone is refused. A plan or an apply naming neither runs with the labels the last apply recorded, and refuses on a machine no apply has recorded; it never assumes a label. A manifest written before hosts were recorded reads as a workstation's. Each configuration declares which machines it is for as a selector on their labels — `{}` for every machine, `{"class": "work"}` for work machines — so where they are read from cannot change which of them apply.
 
 ```bash
 # Report what would change on a personal machine, without touching it
-cargo run -- plan --machine personal
+cargo run -- plan --machine personal --host workstation
 
 # Report what the last apply on this machine would change now
 cargo run -- plan
@@ -45,13 +45,13 @@ cargo run -- plan
 cargo run -- apply
 
 # Read a local directory of configurations instead of the default remote
-cargo run -- plan --machine personal --source local:config
+cargo run -- plan --machine personal --host workstation --source local:config
 
 # Read several sources, merged in the order given
-cargo run -- apply --machine work --source github:owner/repo/config --source local:config
+cargo run -- apply --machine work --host cloud --source github:owner/repo/config --source local:config
 
 # Enact without being asked, which a run with no terminal needs
-cargo run -- apply --machine personal --yes
+cargo run -- apply --machine personal --host workstation --yes
 ```
 
 A source is a directory: every `*.dotconfig.json` directly in it is loaded — subdirectories are not descended into — and each one applies only if its selector selects the machine. A run reads one configuration for every machine and exactly one for this class, and refuses a set missing either.
