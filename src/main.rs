@@ -92,7 +92,9 @@ async fn run(task: Task) -> Result<Ending> {
             .await?;
             let (change_set, _) = plan(&desired_state, &machine, &report).await?;
             println!("{change_set}");
-            Ok(Ending::Concluded(Conclusion::of(change_set.is_converged())))
+            Ok(Ending::Concluded(Conclusion::of(
+                prerequisites.leave_a_plan_converged(&change_set),
+            )))
         }
         Task::Apply(arguments) => {
             let report = RunReport::open(&tool_directory, RunKind::Apply)?;

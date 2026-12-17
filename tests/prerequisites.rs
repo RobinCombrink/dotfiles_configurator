@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use dotfiles_configurator::{
     confirmation::Asking,
+    convergence::ChangeSet,
     machine::{
         ReadMachine,
         release_reading::{ReleaseAsset, ReleaseReading},
@@ -389,4 +390,31 @@ fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
         vec![(estate("work"), account("Sample-Worker"))]
     );
     assert!(!prerequisites.are_met());
+}
+
+fn a_converged_change_set() -> ChangeSet {
+    ChangeSet {
+        changes: Vec::new(),
+        withdrawals: Vec::new(),
+        blocked: Vec::new(),
+        uncloned: Vec::new(),
+        converged: Vec::new(),
+        found: Vec::new(),
+        notices: Vec::new(),
+        migrations: Vec::new(),
+    }
+}
+
+#[test]
+fn a_plan_finding_nothing_to_change_but_a_sign_in_due_is_not_converged() {
+    let prerequisites = standing_of_one_estate(SignInStanding::Expired);
+
+    assert!(!prerequisites.leave_a_plan_converged(&a_converged_change_set()));
+}
+
+#[test]
+fn a_plan_finding_nothing_to_change_and_every_sign_in_held_is_converged() {
+    let prerequisites = standing_of_one_estate(SignInStanding::Held);
+
+    assert!(prerequisites.leave_a_plan_converged(&a_converged_change_set()));
 }
