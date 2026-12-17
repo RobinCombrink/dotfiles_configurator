@@ -397,6 +397,7 @@ pub struct SigningIn {
 #[derive(Debug, Default)]
 pub struct PassSignIns {
     pub signed_any_in: bool,
+    pub signed_in: Vec<Account>,
     pub unsigned: Vec<UnsignedIn>,
     pub unassessed: Vec<UnassessedSignIn>,
 }
@@ -434,7 +435,10 @@ impl SigningIn {
                 continue;
             }
             match signed_in(machine, &gh, self.asking, &sign_in.account, announce) {
-                Ok(_) => pass.signed_any_in = true,
+                Ok(_) => {
+                    pass.signed_any_in = true;
+                    pass.signed_in.push(sign_in.account);
+                }
                 Err(unmet) => pass.unsigned.push(UnsignedIn { sign_in, unmet }),
             }
         }

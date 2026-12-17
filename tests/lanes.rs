@@ -381,8 +381,7 @@ impl Confirm for Declining {
     }
 }
 
-#[tokio::test]
-async fn a_change_set_first_planned_after_a_sign_in_is_shown_and_asked_before_it_is_enacted() {
+async fn declining_after_alice_signs_in() -> (FakeMachine, Reporting, Enactment) {
     let machine = FakeMachine::default();
     machine.publish_release(
         named_repository(RIPGREP_RELEASE),
@@ -414,6 +413,13 @@ async fn a_change_set_first_planned_after_a_sign_in_is_shown_and_asked_before_it
     )
     .await
     .unwrap();
+
+    (machine, reporting, enactment)
+}
+
+#[tokio::test]
+async fn a_change_set_first_planned_after_a_sign_in_is_shown_and_asked_before_it_is_enacted() {
+    let (machine, _reporting, enactment) = declining_after_alice_signs_in().await;
 
     assert!(matches!(enactment, Enactment::Declined));
     assert!(
@@ -818,5 +824,18 @@ async fn an_apply_with_a_sign_in_it_could_not_assess_is_unconverged_naming_it() 
     assert!(
         named.len() == 1 && named[0].contains("Stranger") && named[0].contains("work"),
         "{named:#?}"
+    );
+}
+
+#[tokio::test]
+async fn declining_after_a_sign_in_says_the_sign_in_stays() {
+    let (_machine, reporting, enactment) = declining_after_alice_signs_in().await;
+
+    assert!(matches!(enactment, Enactment::Declined));
+    let shown = reporting.shown();
+    assert!(shown.contains("sign-in of Alice stays"), "{shown}");
+    assert!(
+        !shown.contains("Nothing on this machine was changed"),
+        "{shown}"
     );
 }
