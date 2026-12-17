@@ -59,7 +59,7 @@ impl SourceReadings {
         let mut searched_dotnet_tools: BTreeSet<DotnetToolId> = BTreeSet::new();
         let mut cargo_is_needed = !desired_state.workspaces.is_empty();
         let mut search_path_is_needed = false;
-        let mut released_from: BTreeMap<GitHubRepository, GitHubAccount> = BTreeMap::new();
+        let mut released_from: BTreeMap<GitHubRepository, Option<GitHubAccount>> = BTreeMap::new();
         let mut kept_at_newest: BTreeSet<CrateName> = BTreeSet::new();
         for resource in &desired_state.resources {
             match resource.declared() {
@@ -88,21 +88,25 @@ impl SourceReadings {
                     search_path_is_needed = true;
                 }
                 Resource::Application(Application::ReleasedBinary(binary)) => {
-                    released_from
-                        .entry(binary.repository.clone())
-                        .or_insert_with(|| resource.account().clone());
+                    read_as(
+                        &mut released_from,
+                        binary.repository.clone(),
+                        resource.account(),
+                    );
                 }
                 Resource::Application(Application::Installer(installer)) => {
                     if let ApplicationSource::GitHubRelease {
                         owner, repository, ..
                     } = &installer.source
                     {
-                        released_from
-                            .entry(GitHubRepository {
+                        read_as(
+                            &mut released_from,
+                            GitHubRepository {
                                 owner: owner.clone(),
                                 repository: repository.clone(),
-                            })
-                            .or_insert_with(|| resource.account().clone());
+                            },
+                            resource.account(),
+                        );
                     }
                 }
                 Resource::Repository(_)
@@ -115,7 +119,7 @@ impl SourceReadings {
 
         let mut releases = BTreeMap::new();
         for (repository, account) in released_from {
-            let reading = match machine.latest_release(&repository, &account).await {
+            let reading = match machine.latest_release(&repository, account.as_ref()).await {
                 Ok(release) => SourceReading::Read(release),
                 Err(failure) => SourceReading::Unreadable(UnreadableReason::read_failed(failure)),
             };
@@ -543,9 +547,10 @@ fn assess_declared(
     readings: &SourceReadings,
 ) -> Assessment {
     match resource.declared() {
-        Resource::Repository(clone) => {
-            assess_repository(clone, &resource.clone_directory(&clone.repository), machine)
-        }
+        Resource::Repository(clone) => match resource.clone_directory(&clone.repository) {
+            Some(clone_directory) => assess_repository(clone, &clone_directory, machine),
+            None => placed_by_no_configuration(),
+        },
         Resource::Application(Application::Installer(installer)) => {
             assess_installer(installer, machine)
         }
@@ -1228,7 +1233,9 @@ fn assess_search_path_entry(
         Ok(reading) => reading,
         Err(impediment) => return Assessment::Unassessable(impediment),
     };
-    let directory = search_path_directory(entry, resource, machine);
+    let Some(directory) = search_path_directory(entry, resource, machine) else {
+        return placed_by_no_configuration();
+    };
 
     match reading.carries(&directory) {
         true => Assessment::Converged,
@@ -1236,12 +1243,32 @@ fn assess_search_path_entry(
     }
 }
 
+// ADR 0010
+fn read_as(
+    released_from: &mut BTreeMap<GitHubRepository, Option<GitHubAccount>>,
+    repository: GitHubRepository,
+    account: Option<&GitHubAccount>,
+) {
+    let reader = released_from.entry(repository).or_insert(None);
+    if reader.is_none() {
+        *reader = account.cloned();
+    }
+}
+
+fn placed_by_no_configuration() -> Assessment {
+    Assessment::Unassessable(Impediment::ActualStateUnreadable(
+        UnreadableReason::PlacedByNoConfiguration,
+    ))
+}
+
 fn assess_symlink(
     symlink: &Symlink,
     resource: &ResolvedResource,
     machine: &impl ReadMachine,
 ) -> Assessment {
-    let (link_path, source_path) = symlink_location(symlink, resource, machine);
+    let Some((link_path, source_path)) = symlink_location(symlink, resource, machine) else {
+        return placed_by_no_configuration();
+    };
 
     match machine.link_target(&link_path) {
         None if machine.path_exists(&link_path) => {

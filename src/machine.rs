@@ -368,14 +368,14 @@ pub trait ReadMachine {
     /// #     repository: &GitHubRepository,
     /// #     account: &GitHubAccount,
     /// # ) -> anyhow::Result<bool> {
-    /// Ok(machine.latest_release(repository, account).await?.is_some())
+    /// Ok(machine.latest_release(repository, Some(account)).await?.is_some())
     /// # }
     /// ```
     // ADR 0010
     fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: &GitHubAccount,
+        account: Option<&GitHubAccount>,
     ) -> impl std::future::Future<Output = Result<Option<ReleaseReading>, ReleaseReadFailure>>;
 
     fn latest_release_anonymously(

@@ -307,17 +307,19 @@ pub(crate) fn search_path_directory(
     entry: &crate::configuration::SearchPathEntry,
     resource: &ResolvedResource,
     machine: &impl crate::machine::ReadMachine,
-) -> std::path::PathBuf {
+) -> Option<std::path::PathBuf> {
     match &entry.directory {
-        crate::configuration::SearchPathDirectory::ToolBinaries => machine.binaries_directory(),
-        crate::configuration::SearchPathDirectory::Prerequisites => {
-            crate::prerequisite::prerequisites_within(machine.home_directory())
+        crate::configuration::SearchPathDirectory::ToolBinaries => {
+            Some(machine.binaries_directory())
         }
-        crate::configuration::SearchPathDirectory::Repository { repository, path } => {
-            resource.clone_directory(repository).join(path)
-        }
+        crate::configuration::SearchPathDirectory::Prerequisites => Some(
+            crate::prerequisite::prerequisites_within(machine.home_directory()),
+        ),
+        crate::configuration::SearchPathDirectory::Repository { repository, path } => resource
+            .clone_directory(repository)
+            .map(|clone_directory| clone_directory.join(path)),
         crate::configuration::SearchPathDirectory::Home { path } => {
-            machine.resolve_against_home(path)
+            Some(machine.resolve_against_home(path))
         }
     }
 }
@@ -326,17 +328,17 @@ pub(crate) fn symlink_location(
     symlink: &Symlink,
     resource: &ResolvedResource,
     machine: &impl crate::machine::ReadMachine,
-) -> (std::path::PathBuf, std::path::PathBuf) {
+) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     let source_path = match &symlink.source {
-        LinkSource::DotfilesRepository(source_path) => resource.files_root().join(source_path),
+        LinkSource::DotfilesRepository(source_path) => resource.files_root()?.join(source_path),
         LinkSource::DeclaredRepository(within) => resource
-            .clone_directory(&within.repository)
+            .clone_directory(&within.repository)?
             .join(within.path.as_path()),
     };
-    (
+    Some((
         machine.resolve_against_home(&symlink.link_path),
         source_path,
-    )
+    ))
 }
 
 #[derive(Debug, Clone)]
@@ -524,7 +526,9 @@ fn planned_unlinks(
         .resources
         .iter()
         .filter_map(|resource| match resource.declared() {
-            Resource::Symlink(symlink) => Some(symlink_location(symlink, resource, machine).0),
+            Resource::Symlink(symlink) => {
+                symlink_location(symlink, resource, machine).map(|(link_path, _)| link_path)
+            }
             _ => None,
         })
         .collect();
@@ -532,13 +536,13 @@ fn planned_unlinks(
         desired_state
             .resources
             .iter()
-            .map(|resource| resource.files_root().to_path_buf())
+            .filter_map(|resource| resource.files_root().map(std::path::Path::to_path_buf))
             .chain(desired_state.resources.iter().filter_map(
                 |resource| match resource.declared() {
                     Resource::Symlink(Symlink {
                         source: LinkSource::DeclaredRepository(within),
                         ..
-                    }) => Some(resource.clone_directory(&within.repository)),
+                    }) => resource.clone_directory(&within.repository),
                     _ => None,
                 },
             ))

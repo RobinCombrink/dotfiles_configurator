@@ -68,13 +68,13 @@ impl FilesRoot {
 
 // ADR 0027
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Origin {
+pub struct ConfigurationOrigin {
     account: GitHubAccount,
     files_root: FilesRoot,
     repositories_directory: PathBuf,
 }
 
-impl Origin {
+impl ConfigurationOrigin {
     fn clone_directory(&self, repository: &GitHubRepository) -> PathBuf {
         self.repositories_directory
             .join(repository.repository.as_ref())
@@ -82,20 +82,28 @@ impl Origin {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved<T> {
+pub enum Origin {
+    Configuration(ConfigurationOrigin),
+    Run,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved<T, O = Origin> {
     value: T,
-    origin: Origin,
+    origin: O,
 }
 
 pub type ResolvedResource = Resolved<Resource>;
-pub type ResolvedWorkspace = Resolved<CargoWorkspace>;
-pub type ResolvedNotice = Resolved<DeclaredNotice>;
+pub type ResolvedWorkspace = Resolved<CargoWorkspace, ConfigurationOrigin>;
+pub type ResolvedNotice = Resolved<DeclaredNotice, ConfigurationOrigin>;
 
-impl<T> Resolved<T> {
+impl<T, O> Resolved<T, O> {
     pub fn declared(&self) -> &T {
         &self.value
     }
+}
 
+impl<T> Resolved<T, ConfigurationOrigin> {
     pub fn files_root(&self) -> &Path {
         self.origin.files_root.path()
     }
@@ -106,6 +114,40 @@ impl<T> Resolved<T> {
 
     pub fn clone_directory(&self, repository: &GitHubRepository) -> PathBuf {
         self.origin.clone_directory(repository)
+    }
+}
+
+impl<T> Resolved<T> {
+    pub fn of_the_run(value: T) -> Self {
+        Self {
+            value,
+            origin: Origin::Run,
+        }
+    }
+
+    pub fn is_the_runs(&self) -> bool {
+        self.origin == Origin::Run
+    }
+
+    fn configuration_origin(&self) -> Option<&ConfigurationOrigin> {
+        match &self.origin {
+            Origin::Configuration(origin) => Some(origin),
+            Origin::Run => None,
+        }
+    }
+
+    pub fn files_root(&self) -> Option<&Path> {
+        self.configuration_origin()
+            .map(|origin| origin.files_root.path())
+    }
+
+    pub fn account(&self) -> Option<&GitHubAccount> {
+        self.configuration_origin().map(|origin| &origin.account)
+    }
+
+    pub fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
+        self.configuration_origin()
+            .map(|origin| origin.clone_directory(repository))
     }
 }
 
@@ -127,7 +169,7 @@ impl ResolvedWorkspace {
 pub struct WorkspaceMember {
     crate_name: CrateName,
     repository: GitHubRepository,
-    origin: Origin,
+    origin: ConfigurationOrigin,
 }
 
 impl WorkspaceMember {
@@ -180,8 +222,11 @@ impl ResolvedResource {
     }
 
     pub fn identity(&self, home_directory: &Path) -> Option<Identity> {
-        self.value
-            .identity_within(&self.origin.repositories_directory, home_directory)
+        self.value.identity_within(
+            self.configuration_origin()
+                .map(|origin| origin.repositories_directory.as_path()),
+            home_directory,
+        )
     }
 
     // ADR 0019
@@ -221,7 +266,7 @@ impl ResolvedResource {
             | Resource::Registration(_)
             | Resource::Command(_) => false,
         };
-        reaches.then(|| self.account())
+        reaches.then(|| self.account()).flatten()
     }
 
     pub fn requirements(&self) -> Vec<Requirement> {
@@ -235,11 +280,15 @@ impl ResolvedResource {
     fn files_requirement(&self) -> Option<Requirement> {
         match &self.value {
             Resource::Symlink(symlink) => match &symlink.source {
-                LinkSource::DotfilesRepository(_) => self.origin.files_root.requirement(),
-                LinkSource::DeclaredRepository(within) => Some(Requirement::ClonedRepository {
-                    repository: within.repository.clone(),
-                    clone_directory: self.clone_directory(&within.repository),
-                }),
+                LinkSource::DotfilesRepository(_) => self
+                    .configuration_origin()
+                    .and_then(|origin| origin.files_root.requirement()),
+                LinkSource::DeclaredRepository(within) => self
+                    .clone_directory(&within.repository)
+                    .map(|clone_directory| Requirement::ClonedRepository {
+                        repository: within.repository.clone(),
+                        clone_directory,
+                    }),
             },
             Resource::Repository(_)
             | Resource::Application(_)
@@ -251,7 +300,7 @@ impl ResolvedResource {
     }
 }
 
-impl<T: std::fmt::Display> std::fmt::Display for Resolved<T> {
+impl<T: std::fmt::Display, O> std::fmt::Display for Resolved<T, O> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Display::fmt(&self.value, formatter)
     }
@@ -376,7 +425,7 @@ impl Display for ChangeSetResource {
 
 pub struct ResolvedConfiguration {
     name: ConfigurationName,
-    origin: Origin,
+    origin: ConfigurationOrigin,
     selector: Selector,
     workspaces: Vec<CargoWorkspace>,
     resources: Vec<Resource>,
@@ -402,7 +451,7 @@ impl ResolvedConfiguration {
 
         Self {
             name,
-            origin: Origin {
+            origin: ConfigurationOrigin {
                 account: configuration.github_account,
                 files_root,
                 repositories_directory,
@@ -431,10 +480,17 @@ impl ResolvedConfiguration {
         self.selector
     }
 
-    fn pair<T>(&self, value: T) -> Resolved<T> {
+    fn pair<T>(&self, value: T) -> Resolved<T, ConfigurationOrigin> {
         Resolved {
             value,
             origin: self.origin.clone(),
+        }
+    }
+
+    fn declaring<T>(&self, value: T) -> Resolved<T> {
+        Resolved {
+            value,
+            origin: Origin::Configuration(self.origin.clone()),
         }
     }
 
@@ -443,7 +499,7 @@ impl ResolvedConfiguration {
             .origin
             .files_root
             .repository()
-            .map(|repository| self.pair(Resource::Repository(repository.into())));
+            .map(|repository| self.declaring(Resource::Repository(repository.into())));
 
         files_come_from
             .into_iter()
@@ -451,7 +507,7 @@ impl ResolvedConfiguration {
                 self.resources
                     .iter()
                     .cloned()
-                    .map(|resource| self.pair(resource)),
+                    .map(|resource| self.declaring(resource)),
             )
             .collect()
     }
@@ -516,32 +572,29 @@ impl DesiredState {
         machine_manifest: RenderedManifest,
         home_directory: &Path,
     ) -> Result<Self, Irreconcilable> {
-        let for_every_machine = the_configuration_for_every_machine(&configurations)?;
-        refuse_a_set_holding_nothing_for_this_class(&configurations)?;
-
         let mut workspaces: Vec<ResolvedWorkspace> = Vec::new();
         let mut notices: Vec<ResolvedNotice> = Vec::new();
         let mut claimed: BTreeMap<Identity, Claim> = BTreeMap::new();
 
         // ADR 0019
-        let own_currency = for_every_machine.pair(Resource::Application(
+        let own_currency = Resolved::of_the_run(Resource::Application(
             Application::ReleasedBinary(currency::own_currency()),
         ));
         // ADR 0017
-        let own_binaries_are_reachable = for_every_machine.pair(Resource::EnvironmentVariable(
+        let own_binaries_are_reachable = Resolved::of_the_run(Resource::EnvironmentVariable(
             EnvironmentVariable::SearchPathEntry(SearchPathEntry {
                 directory: SearchPathDirectory::ToolBinaries,
             }),
         ));
 
-        let prerequisites_are_reachable = for_every_machine.pair(Resource::EnvironmentVariable(
+        let prerequisites_are_reachable = Resolved::of_the_run(Resource::EnvironmentVariable(
             EnvironmentVariable::SearchPathEntry(SearchPathEntry {
                 directory: SearchPathDirectory::Prerequisites,
             }),
         ));
 
         // ADR 0030
-        let machine_manifest = for_every_machine.pair(Resource::Registration(
+        let machine_manifest = Resolved::of_the_run(Resource::Registration(
             Registration::MachineManifest(machine_manifest),
         ));
 
@@ -625,8 +678,6 @@ pub struct Claim {
 
 #[derive(Debug)]
 pub enum Irreconcilable {
-    NoConfigurationForEveryMachine,
-    NoConfigurationForThisClass,
     ConflictingClaims {
         identity: Identity,
         first: Box<Claim>,
@@ -636,20 +687,9 @@ pub enum Irreconcilable {
     RelativeRepositoriesDirectory(NotRooted),
 }
 
-const ONE_FOR_EACH: &str =
-    "A run reads one configuration for every machine and exactly one for this machine's class.";
-
 impl Display for Irreconcilable {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Irreconcilable::NoConfigurationForEveryMachine => write!(
-                formatter,
-                "No configuration for every machine was loaded. {ONE_FOR_EACH}"
-            ),
-            Irreconcilable::NoConfigurationForThisClass => write!(
-                formatter,
-                "No configuration for this machine's class was loaded. {ONE_FOR_EACH}"
-            ),
             Irreconcilable::ConflictingClaims {
                 identity,
                 first,
@@ -675,27 +715,6 @@ impl Display for Irreconcilable {
 impl std::error::Error for Irreconcilable {}
 
 const THIS_BUILD: &str = "this build";
-
-fn the_configuration_for_every_machine(
-    configurations: &[ResolvedConfiguration],
-) -> Result<&ResolvedConfiguration, Irreconcilable> {
-    configurations
-        .iter()
-        .find(|configuration| configuration.selector().selects_every_machine())
-        .ok_or(Irreconcilable::NoConfigurationForEveryMachine)
-}
-
-fn refuse_a_set_holding_nothing_for_this_class(
-    configurations: &[ResolvedConfiguration],
-) -> Result<(), Irreconcilable> {
-    match configurations
-        .iter()
-        .any(|configuration| !configuration.selector().selects_every_machine())
-    {
-        true => Ok(()),
-        false => Err(Irreconcilable::NoConfigurationForThisClass),
-    }
-}
 
 #[cfg(test)]
 mod tests;

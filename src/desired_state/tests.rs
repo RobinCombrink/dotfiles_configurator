@@ -453,7 +453,45 @@ fn a_resource_acts_as_the_account_of_the_configuration_that_declared_it() {
         .find(|resource| resource.kind() == ResourceKind::Symlink)
         .expect("the work configuration declared a symlink");
 
-    assert_eq!(*symlink.account(), GitHubAccount::from("Employer"));
+    assert_eq!(symlink.account(), Some(&GitHubAccount::from("Employer")));
+}
+
+#[test]
+fn a_set_holding_only_a_configuration_for_every_machine_loads() {
+    let loaded = merged(vec![read_from_the_dotfiles_repository(
+        "everywhere",
+        SYMLINK,
+    )]);
+
+    assert!(loaded.is_ok(), "{:?}", loaded.err());
+}
+
+#[test]
+fn a_set_holding_only_a_configuration_for_this_class_loads() {
+    let loaded = merged(vec![read_from_the_dotfiles_repository("personal", SYMLINK)]);
+
+    assert!(loaded.is_ok(), "{:?}", loaded.err());
+}
+
+#[test]
+fn the_programs_own_resources_take_the_runs_origin_holding_no_account() {
+    let desired_state = merged(vec![read_from_the_dotfiles_repository("personal", EMPTY)]).unwrap();
+    let declared = desired_state.other_than_what_every_change_set_carries();
+
+    let own: Vec<&ResolvedResource> = desired_state
+        .resources
+        .iter()
+        .filter(|resource| !declared.contains(resource))
+        .collect();
+
+    assert_eq!(own.len(), 4, "{own:?}");
+    assert!(
+        own.iter().all(|resource| resource.is_the_runs()
+            && resource.account().is_none()
+            && resource.files_root().is_none()
+            && resource.clone_directory(&dotfiles()).is_none()),
+        "{own:?}"
+    );
 }
 
 fn selector_written(applies_to: &str) -> String {
