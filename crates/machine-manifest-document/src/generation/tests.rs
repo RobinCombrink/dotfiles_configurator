@@ -1,3 +1,5 @@
+use crate::Host;
+
 use std::path::PathBuf;
 
 use proptest::prelude::*;

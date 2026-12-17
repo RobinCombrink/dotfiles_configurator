@@ -10,6 +10,15 @@ use crate::{MachineClass, RecordedSource, SlotsPerBank};
 pub use estates::{Account, Estates, EstatesRefused};
 pub use repositories_directory::RepositoriesDirectory;
 
+/// A version-1 manifest records no host, and reads forward as a workstation's:
+///
+/// ```
+/// use machine_manifest_document::{Host, v1};
+///
+/// assert_eq!(v1::HOST, Host::Workstation);
+/// ```
+pub const HOST: crate::Host = crate::Host::Workstation;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(

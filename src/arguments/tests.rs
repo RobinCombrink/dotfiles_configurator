@@ -10,7 +10,7 @@ fn parse(arguments: &[&str]) -> RunArguments {
 }
 
 fn plan_arguments(arguments: &[&str]) -> RunArguments {
-    let parsed = Arguments::try_parse_from(
+    let parsed = Arguments::parsed_from(
         std::iter::once("dotfiles_configurator").chain(arguments.iter().copied()),
     )
     .unwrap();
@@ -23,7 +23,7 @@ fn plan_arguments(arguments: &[&str]) -> RunArguments {
 }
 
 fn apply_arguments(arguments: &[&str]) -> ApplyArguments {
-    let parsed = Arguments::try_parse_from(
+    let parsed = Arguments::parsed_from(
         std::iter::once("dotfiles_configurator").chain(arguments.iter().copied()),
     )
     .unwrap();
@@ -121,7 +121,7 @@ fn a_source_naming_no_kind_is_rejected_with_the_shapes_it_expected() {
 }
 
 fn refusal_of(arguments: &[&str]) -> clap::error::ErrorKind {
-    Arguments::try_parse_from(
+    Arguments::parsed_from(
         std::iter::once("dotfiles_configurator").chain(arguments.iter().copied()),
     )
     .expect_err("the arguments were accepted")
@@ -148,6 +148,19 @@ fn a_machine_named_without_its_host_is_refused() {
     assert_eq!(
         refusal_of(&["plan", "--machine", "personal"]),
         clap::error::ErrorKind::MissingRequiredArgument
+    );
+}
+
+#[test]
+fn a_build_started_by_the_one_it_replaced_with_a_machine_and_no_host_runs_as_a_workstation() {
+    let successor = apply_arguments(&["apply", "--machine", "personal", "--replaced", "1.2.3"]);
+
+    assert_eq!(
+        successor.labels(),
+        Some(Labels {
+            class: MachineClass::Personal,
+            host: machine_manifest_document::v1::HOST,
+        })
     );
 }
 
@@ -228,7 +241,7 @@ fn parsed_successor_of(own_arguments: &[&str]) -> ApplyArguments {
 }
 
 fn parsed(successor: Vec<OsString>) -> ApplyArguments {
-    match Arguments::try_parse_from(
+    match Arguments::parsed_from(
         std::iter::once(OsString::from("dotfiles_configurator")).chain(successor),
     )
     .unwrap()
@@ -351,7 +364,7 @@ fn a_run_nothing_replaced_may_replace_itself() {
 #[test]
 fn a_plan_has_nothing_to_answer_in_advance_and_refuses_the_flag() {
     assert!(
-        Arguments::try_parse_from(["dotfiles_configurator", "plan", "-m", "personal", "--yes"])
+        Arguments::parsed_from(["dotfiles_configurator", "plan", "-m", "personal", "--yes"])
             .is_err()
     );
 }
@@ -364,7 +377,7 @@ fn an_elevated_batch_reads_back_the_entries_it_was_started_with() {
     }]);
     let written = serde_json::to_string(&batch).unwrap();
 
-    let parsed = Arguments::try_parse_from([
+    let parsed = Arguments::parsed_from([
         "dotfiles_configurator",
         elevation::ELEVATED_BATCH,
         &format!("--{}", elevation::BATCH),

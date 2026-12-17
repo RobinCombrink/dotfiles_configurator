@@ -1,6 +1,5 @@
 use {
     anyhow::{Context, Result, anyhow},
-    clap::Parser,
     dotfiles_configurator::{
         arguments::{Arguments, CarriedAnswer, Task, successor_arguments},
         conclusion::Conclusion,
@@ -29,7 +28,8 @@ use {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let arguments = Arguments::parse();
+    let arguments =
+        Arguments::parsed_from(std::env::args_os()).unwrap_or_else(|refusal| refusal.exit());
 
     match arguments.debug {
         true => setup_logging(LevelFilter::Info),
@@ -108,7 +108,7 @@ async fn run(task: Task) -> Result<Ending> {
             let machine = LocalMachine::new(&report, &github, tool_directory.clone())?;
             let applied = PlannedRun::resolved(
                 ResolvingRun::Apply,
-                arguments.run.labels(),
+                arguments.labels(),
                 arguments.run.sources.clone(),
                 &machine,
             )?;
