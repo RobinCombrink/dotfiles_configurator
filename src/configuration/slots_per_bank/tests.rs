@@ -20,18 +20,16 @@ fn named(position: usize) -> ConfigurationName {
     ConfigurationName::from(format!("{position}.dotconfig.json"))
 }
 
-fn resolved(
-    configurations: &[Configuration],
-) -> Result<Option<SlotsPerBank>, SlotsPerBankDeclaredTwice> {
+fn resolved(configurations: &[Configuration]) -> Result<SlotsPerBank, SlotsPerBankUnsettled> {
     let names: Vec<ConfigurationName> = (0..configurations.len()).map(named).collect();
     resolve_slots_per_bank(names.iter().zip(configurations))
 }
 
 #[test]
-fn configurations_declaring_no_slots_per_bank_resolve_to_none() {
+fn a_set_declaring_no_slots_per_bank_is_refused() {
     assert_eq!(
         resolved(&[configuration(None), configuration(None)]),
-        Ok(None)
+        Err(SlotsPerBankUnsettled::Undeclared)
     );
 }
 
@@ -40,7 +38,7 @@ fn the_one_configuration_declaring_slots_per_bank_decides_them() {
     for slots_per_bank in [SlotsPerBank::Two, SlotsPerBank::Three] {
         assert_eq!(
             resolved(&[configuration(None), configuration(Some(slots_per_bank))]),
-            Ok(Some(slots_per_bank))
+            Ok(slots_per_bank)
         );
     }
 }
@@ -53,7 +51,7 @@ fn two_configurations_declaring_slots_per_bank_are_refused_naming_both() {
             configuration(None),
             configuration(Some(SlotsPerBank::Two)),
         ]),
-        Err(SlotsPerBankDeclaredTwice {
+        Err(SlotsPerBankUnsettled::DeclaredTwice {
             first: named(0),
             second: named(2),
         })

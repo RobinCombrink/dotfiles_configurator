@@ -5,23 +5,31 @@ use {
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SlotsPerBankDeclaredTwice {
-    pub first: ConfigurationName,
-    pub second: ConfigurationName,
+pub enum SlotsPerBankUnsettled {
+    Undeclared,
+    DeclaredTwice {
+        first: ConfigurationName,
+        second: ConfigurationName,
+    },
 }
 
-impl Display for SlotsPerBankDeclaredTwice {
+impl Display for SlotsPerBankUnsettled {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "How many slots a bank holds is declared by both {} and {}. A machine's slots per \
-             bank are declared by one configuration.",
-            self.first, self.second
-        )
+        match self {
+            Self::Undeclared => formatter.write_str(
+                "No configuration applying to this machine declares how many slots a bank \
+                 holds. A machine's slots per bank are declared by exactly one configuration.",
+            ),
+            Self::DeclaredTwice { first, second } => write!(
+                formatter,
+                "How many slots a bank holds is declared by both {first} and {second}. A \
+                 machine's slots per bank are declared by exactly one configuration."
+            ),
+        }
     }
 }
 
-impl std::error::Error for SlotsPerBankDeclaredTwice {}
+impl std::error::Error for SlotsPerBankUnsettled {}
 
 pub fn resolve_slots_per_bank<'configuration>(
     configurations: impl IntoIterator<
@@ -30,7 +38,7 @@ pub fn resolve_slots_per_bank<'configuration>(
             &'configuration Configuration,
         ),
     >,
-) -> Result<Option<SlotsPerBank>, SlotsPerBankDeclaredTwice> {
+) -> Result<SlotsPerBank, SlotsPerBankUnsettled> {
     let mut declared: Option<(&ConfigurationName, SlotsPerBank)> = None;
 
     for (name, configuration) in configurations {
@@ -38,7 +46,7 @@ pub fn resolve_slots_per_bank<'configuration>(
             continue;
         };
         if let Some((first, _)) = declared {
-            return Err(SlotsPerBankDeclaredTwice {
+            return Err(SlotsPerBankUnsettled::DeclaredTwice {
                 first: first.clone(),
                 second: name.clone(),
             });
@@ -46,7 +54,9 @@ pub fn resolve_slots_per_bank<'configuration>(
         declared = Some((name, slots_per_bank));
     }
 
-    Ok(declared.map(|(_, slots_per_bank)| slots_per_bank))
+    declared
+        .map(|(_, slots_per_bank)| slots_per_bank)
+        .ok_or(SlotsPerBankUnsettled::Undeclared)
 }
 
 #[cfg(test)]

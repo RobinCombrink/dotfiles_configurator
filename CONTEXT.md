@@ -323,8 +323,8 @@ _Avoid_: machine config, machine state, dotconfig
 
 **Slots per bank**:
 How many session slots one bank of this machine's screen holds, two or three, recorded in the
-machine manifest for the session daemon to read. Declared by at most one of the configurations a
-run applies; two declaring it are refused, and none declaring it leaves the manifest naming none.
+machine manifest for the session daemon to read. Declared by exactly one of the configurations a
+run applies; two declaring it are refused, and so is a set declaring none.
 _Avoid_: bank size, slot count, panes
 
 **Recorded run**:

@@ -62,7 +62,7 @@ pub use {
         recorded_run_in,
     },
     selector::Selector,
-    slots_per_bank::{SlotsPerBankDeclaredTwice, resolve_slots_per_bank},
+    slots_per_bank::{SlotsPerBankUnsettled, resolve_slots_per_bank},
     unreadable::Unreadable,
     workspace::CargoWorkspace,
 };
