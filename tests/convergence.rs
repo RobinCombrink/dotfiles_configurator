@@ -39,7 +39,6 @@ use {
         },
         currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
-        github::GitHubAccess,
         machine::{
             CommandOutput, ElevatedWork, Exited, FailedExit, HeldReason, OsError, PrivilegeRefusal,
             ReadInvocation, ReadMachine, WriteMachine,
@@ -52,6 +51,7 @@ use {
         newer_build::{Loaded, load_after_updating_if_it_must},
         planned_run::{PlannedRun, ResolvingRun},
         reporting::{RunKind, RunReport},
+        source_reader::SourceReaders,
         version::Version,
     },
     fake_machine::{
@@ -2553,7 +2553,7 @@ async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld
             &applied,
             &world.machine,
             &repositories_root_path(),
-            &GitHubAccess::new(),
+            &SourceReaders::local(),
             &report,
             &world.answering,
         )
@@ -2672,7 +2672,7 @@ async fn alice_loads(world: &mut MachineWorld, machine: MachineClass) {
         &sources,
         machine,
         &repositories_root_path(),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
     {

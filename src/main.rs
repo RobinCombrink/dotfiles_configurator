@@ -20,6 +20,7 @@ use {
         planned_run::{PlannedRun, ResolvingRun},
         prerequisite::{self, Prerequisites, SignInsDue},
         reporting::{RunKind, RunReport},
+        source_reader::{PlannedReaders, readers_applying, readers_planning},
         tool_directory_within,
     },
     log::{LevelFilter, trace},
@@ -72,11 +73,21 @@ async fn run(task: Task) -> Result<Ending> {
                 println!();
                 return Ok(Ending::Concluded(Conclusion::of(false)));
             }
+            let readers = match readers_planning(&planned.sources, &machine).await? {
+                PlannedReaders::Ready(readers) => readers,
+                PlannedReaders::SignInFirst(sign_ins) => {
+                    for sign_in in sign_ins {
+                        println!("  {sign_in}");
+                    }
+                    println!();
+                    return Ok(Ending::Concluded(Conclusion::of(false)));
+                }
+            };
             let desired_state = load_desired_state(
                 &planned.sources,
                 planned.machine,
                 &repositories_root()?,
-                &github,
+                &readers,
             )
             .await?;
             let (change_set, _) = plan(&desired_state, &machine, &report).await?;
@@ -101,11 +112,23 @@ async fn run(task: Task) -> Result<Ending> {
             )?;
             #[cfg(target_family = "windows")]
             machine.note_the_privileges_it_holds();
+            let asking = Asking::of_this_process();
             let sign_ins = match prerequisite::installed(&machine).await {
                 Ok(prerequisites) => {
                     report.announce(prerequisites.to_string().trim_end());
-                    SignInsDue::of(&prerequisites, Asking::of_this_process())
+                    SignInsDue::of(&prerequisites, asking)
                 }
+                Err(unmet) => {
+                    report.announce(&format!("Nothing was applied: {unmet}"));
+                    return Ok(Ending::Concluded(Conclusion::DidNothing));
+                }
+            };
+            let readers = match readers_applying(&applied.sources, &machine, asking, &mut |line| {
+                report.announce(line)
+            })
+            .await
+            {
+                Ok(readers) => readers,
                 Err(unmet) => {
                     report.announce(&format!("Nothing was applied: {unmet}"));
                     return Ok(Ending::Concluded(Conclusion::DidNothing));
@@ -116,7 +139,7 @@ async fn run(task: Task) -> Result<Ending> {
                 &applied,
                 &machine,
                 &repositories_root()?,
-                &github,
+                &readers,
                 &report,
                 &operator,
             )

@@ -4,7 +4,7 @@ use std::{env, fs::File, io::Write, process};
 
 async fn files_root_of(source: &ConfigurationSource) -> ReadFrom {
     source
-        .pinned(&GitHubAccess::new())
+        .pinned(&SourceReaders::local())
         .await
         .expect("a local source is read where it lies")
         .files_come_from()
@@ -394,7 +394,7 @@ async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
         ))],
         MachineClass::Personal,
         Path::new("/repositories"),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -470,7 +470,7 @@ async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredStat
         ))],
         machine,
         Path::new("/repositories"),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
 }
@@ -492,7 +492,7 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
         ))],
         MachineClass::Personal,
         Path::new("/repositories"),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -529,7 +529,7 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
         ))],
         MachineClass::Personal,
         &a_directory_not_spelled_in_utf8(),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -552,7 +552,7 @@ async fn a_relative_repositories_root_is_refused_at_load_naming_the_directory() 
         ))],
         MachineClass::Personal,
         Path::new("Repositories"),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
     .unwrap_err();

@@ -120,6 +120,7 @@ struct MachineState {
     scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
     sign_in_attempts: Vec<(estates::Account, std::time::Duration)>,
     anyone_sign_in_attempts: Vec<std::time::Duration>,
+    reading_clients: Vec<estates::Account>,
     readable_sources: BTreeMap<GitHubRepository, BTreeSet<String>>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
@@ -866,6 +867,10 @@ impl FakeMachine {
             .insert(login.to_ascii_lowercase());
     }
 
+    pub fn reading_clients(&self) -> Vec<estates::Account> {
+        self.state.borrow().reading_clients.clone()
+    }
+
     pub fn anyone_sign_in_attempts(&self) -> Vec<std::time::Duration> {
         self.state.borrow().anyone_sign_in_attempts.clone()
     }
@@ -1378,6 +1383,7 @@ impl FakeMachine {
             scripted_sign_ins: _,
             sign_in_attempts: _,
             anyone_sign_in_attempts: _,
+            reading_clients: _,
             readable_sources: _,
         } = &*state;
         format!(
@@ -1980,6 +1986,22 @@ impl ReadMachine for FakeMachine {
         Ok((self.sign_in_standing(gh, account)?
             == dotfiles_configurator::prerequisite::SignInStanding::Held)
             .then(|| estates::Reached::signed_in_through_a_fake(account.clone())))
+    }
+
+    fn reading_client(
+        &self,
+        _gh: &Path,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
+        self.state
+            .borrow_mut()
+            .reading_clients
+            .push(reached.account().clone());
+        octocrab::Octocrab::builder()
+            .base_uri("https://example.invalid")
+            .and_then(|builder| builder.build())
+            .map(std::sync::Arc::new)
+            .map_err(|failure| failure.to_string())
     }
 
     fn held_logins(&self, _gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {

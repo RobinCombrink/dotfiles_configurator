@@ -1003,6 +1003,14 @@ impl ReadMachine for LocalMachine<'_, '_> {
         })
     }
 
+    fn reading_client(
+        &self,
+        gh: &Path,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
+        client_reading(gh, reached)
+    }
+
     fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
         gh_at(gh).held_logins()
     }
@@ -1013,7 +1021,7 @@ impl ReadMachine for LocalMachine<'_, '_> {
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
     ) -> Result<crate::configuration::GitCommit, String> {
-        let client = reading_client(gh, reached)?;
+        let client = client_reading(gh, reached)?;
         crate::github::head_commit(repository, &client)
             .await
             .map_err(|failure| failure.to_string())
@@ -1751,7 +1759,7 @@ fn create_link(link_path: &Path, target_path: &Path) -> Result<()> {
 
 const GH_SHARED_CONFIGURATION: &str = "GH_CONFIG_DIR";
 
-pub(crate) fn reading_client(
+fn client_reading(
     gh: &Path,
     reached: &estates::Reached<estates::Read>,
 ) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {

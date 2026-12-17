@@ -6,10 +6,10 @@ use {
         convergence::install_release,
         currency::{RELEASE_OWNER, own_currency, own_release_repository, this_build},
         desired_state::DesiredState,
-        github::GitHubAccess,
         machine::{HeldReason, Placement, WriteMachine},
         planned_run::PlannedRun,
         reporting::RunReport,
+        source_reader::SourceReaders,
         version::Version,
     },
     anyhow::{Result, anyhow, bail},
@@ -41,12 +41,17 @@ pub async fn load_after_updating_if_it_must(
     applied: &PlannedRun,
     machine: &impl WriteMachine,
     repositories_root: &Path,
-    github: &GitHubAccess,
+    readers: &SourceReaders,
     report: &RunReport,
     operator: &impl Confirm,
 ) -> Result<Loaded> {
-    let loaded =
-        load_desired_state(&applied.sources, applied.machine, repositories_root, github).await;
+    let loaded = load_desired_state(
+        &applied.sources,
+        applied.machine,
+        repositories_root,
+        readers,
+    )
+    .await;
     let refusal = match loaded {
         Ok(desired_state) => return Ok(Loaded::Read(desired_state)),
         Err(refusal) => refusal,

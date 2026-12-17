@@ -9,7 +9,8 @@ use {
             resolve_slots_per_bank,
         },
         desired_state::{DesiredState, Irreconcilable, ResolvedConfiguration, SourceLocation},
-        github::{self, GitHubAccess},
+        github,
+        source_reader::SourceReaders,
     },
     anyhow::{Result, anyhow},
     github_authentication::cli,
@@ -177,7 +178,7 @@ pub async fn load_desired_state(
     sources: &[ConfigurationSource],
     machine: MachineClass,
     repositories_root: &Path,
-    github: &GitHubAccess,
+    readers: &SourceReaders,
 ) -> Result<DesiredState, LoadFailure> {
     let mut per_source: Vec<(
         &ConfigurationSource,
@@ -186,7 +187,7 @@ pub async fn load_desired_state(
     )> = Vec::new();
     let mut failures: Vec<SourceFailure> = Vec::new();
     for source in sources {
-        let pinned = match source.pinned(github).await {
+        let pinned = match source.pinned(readers).await {
             Ok(pinned) => pinned,
             Err(failure) => {
                 failures.push(failure);
@@ -194,7 +195,7 @@ pub async fn load_desired_state(
             }
         };
         let mut from_this_source: Vec<ParsedConfiguration> = Vec::new();
-        for attempt in pinned.load(github).await {
+        for attempt in pinned.load(readers).await {
             match attempt {
                 Ok(configuration) => from_this_source.push(configuration),
                 Err(failure) => failures.push(failure),
@@ -240,7 +241,7 @@ pub async fn load_desired_state(
     let mut applicable: Vec<(LoadedConfiguration, ReadFrom)> = Vec::new();
     let mut failures: Vec<SourceFailure> = Vec::new();
     for (parsed, read_from) in parsed_applicable {
-        match parsed.settled(&read_from, github).await {
+        match parsed.settled(&read_from, readers).await {
             Ok(loaded) => applicable.push((loaded, read_from)),
             Err(failure) => failures.push(failure),
         }
@@ -323,6 +324,9 @@ pub enum EnvironmentFailure {
         failure: io::Error,
     },
     HomeDirectoryUnknown,
+    NoReader {
+        repository: GitHubRepository,
+    },
 }
 
 impl Display for EnvironmentFailure {
@@ -342,6 +346,10 @@ impl Display for EnvironmentFailure {
             EnvironmentFailure::GitHubCli(refusal @ cli::Refusal::Failed { .. }) => {
                 write!(formatter, "{refusal}")
             }
+            EnvironmentFailure::NoReader { repository } => write!(
+                formatter,
+                "no account was settled to read {repository} before its configuration was read"
+            ),
             EnvironmentFailure::GitHubClient(failure) => {
                 write!(formatter, "Could not prepare a client for GitHub")?;
                 write_causes(formatter, failure)
@@ -649,7 +657,7 @@ impl ConfigurationSource {
 }
 
 impl ConfigurationSource {
-    async fn pinned(&self, github: &GitHubAccess) -> Result<PinnedSource<'_>, SourceFailure> {
+    async fn pinned(&self, readers: &SourceReaders) -> Result<PinnedSource<'_>, SourceFailure> {
         match self {
             ConfigurationSource::LocalDirectory(directory) => {
                 Ok(PinnedSource::LocalDirectory(directory))
@@ -658,8 +666,8 @@ impl ConfigurationSource {
                 repository,
                 directory,
             } => {
-                let account = github.account_reading(repository)?;
-                let at = github::head_commit(repository, account.client()).await?;
+                let client = readers.client_for(repository)?;
+                let at = github::head_commit(repository, client).await?;
                 Ok(PinnedSource::GitHubRepository {
                     repository,
                     directory,
@@ -713,14 +721,17 @@ impl PinnedSource<'_> {
         }
     }
 
-    async fn load(&self, github: &GitHubAccess) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
+    async fn load(
+        &self,
+        readers: &SourceReaders,
+    ) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
         match self {
             PinnedSource::LocalDirectory(directory) => Self::load_local(directory.as_ref()),
             PinnedSource::GitHubRepository {
                 repository,
                 directory,
                 at,
-            } => Self::load_from_github(repository, directory, at, github).await,
+            } => Self::load_from_github(repository, directory, at, readers).await,
         }
     }
 
@@ -768,18 +779,18 @@ impl PinnedSource<'_> {
         repository: &GitHubRepository,
         directory: &str,
         at: &GitCommit,
-        github: &GitHubAccess,
+        readers: &SourceReaders,
     ) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
-        let account = match github.account_reading(repository) {
-            Ok(account) => account,
+        let client = match readers.client_for(repository) {
+            Ok(client) => client,
             Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
         };
 
-        let file_paths =
-            match github::list_directory_files(repository, directory, at, account.client()).await {
-                Ok(file_paths) => file_paths,
-                Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
-            };
+        let file_paths = match github::list_directory_files(repository, directory, at, client).await
+        {
+            Ok(file_paths) => file_paths,
+            Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
+        };
 
         let mut loaded: Vec<Result<ParsedConfiguration, SourceFailure>> = Vec::new();
         for file_path in file_paths
@@ -787,7 +798,7 @@ impl PinnedSource<'_> {
             .filter(|file_path| is_configuration_file(file_path))
         {
             let source = ConfigurationName::from(repository.path_named(file_path));
-            match github::get_file_contents(repository, file_path, at, account.client()).await {
+            match github::get_file_contents(repository, file_path, at, client).await {
                 Err(failure) => loaded.push(Err(SourceFailure::Environment(failure))),
                 Ok(documents) => loaded.extend(documents.into_iter().map(|decoded| {
                     let contents = decoded.map_err(Unreadable::Malformed)?;
@@ -813,7 +824,7 @@ impl ParsedConfiguration {
     async fn settled(
         self,
         read_from: &ReadFrom,
-        github: &GitHubAccess,
+        readers: &SourceReaders,
     ) -> Result<LoadedConfiguration, SourceFailure> {
         let Self {
             name,
@@ -822,7 +833,7 @@ impl ParsedConfiguration {
         } = self;
         let estate = match &reading.configuration.estate {
             None => None,
-            Some(declaration) => Some(read_estate(declaration, read_from, github).await?),
+            Some(declaration) => Some(read_estate(declaration, read_from, readers).await?),
         };
 
         let pending = match reading.migrated_from {
@@ -851,13 +862,13 @@ impl ParsedConfiguration {
 async fn read_estate(
     declaration: &EstateDeclaration,
     read_from: &ReadFrom,
-    github: &GitHubAccess,
+    readers: &SourceReaders,
 ) -> Result<ReadEstate, SourceFailure> {
     match read_from {
         ReadFrom::Checkout(checkout) => estate_in_checkout(declaration, checkout),
         ReadFrom::Repository { repository, at } => {
-            let account = github.account_reading(repository)?;
-            estate_on_github(declaration, repository, at, account.client()).await
+            let client = readers.client_for(repository)?;
+            estate_on_github(declaration, repository, at, client).await
         }
     }
 }
@@ -909,3 +920,15 @@ fn decoded_estate(
 
 #[cfg(test)]
 mod tests;
+
+impl SourceReaders {
+    fn client_for(
+        &self,
+        repository: &GitHubRepository,
+    ) -> Result<&Arc<Octocrab>, EnvironmentFailure> {
+        self.client(repository)
+            .ok_or_else(|| EnvironmentFailure::NoReader {
+                repository: repository.clone(),
+            })
+    }
+}
