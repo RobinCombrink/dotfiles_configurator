@@ -174,7 +174,7 @@ pub async fn apply(
 
     let mut unsigned: Vec<UnsignedIn> = Vec::new();
     let mut signed_in: Vec<Account> = Vec::new();
-    let mut unassessed: Vec<UnassessedSignIn> = Vec::new();
+    let mut unassessed: Vec<UnassessedSignIn>;
     let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
     let mut converged: Vec<ChangeSetResource> = Vec::new();
     let mut failed: Vec<Failure> = Vec::new();
