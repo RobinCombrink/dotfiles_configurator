@@ -121,6 +121,14 @@ pub struct WorkspaceOrigin {
     clone_directory: PathBuf,
 }
 
+impl WorkspaceOrigin {
+    fn resolves_alike(&self, other: &Self) -> bool {
+        self.configuration.account == other.configuration.account
+            && self.configuration.files_root == other.configuration.files_root
+            && self.clone_directory == other.clone_directory
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
     Configuration(ConfigurationOrigin),
@@ -188,6 +196,10 @@ impl<T> Resolved<T> {
 }
 
 impl ResolvedWorkspace {
+    pub fn resolves_alike(&self, other: &Self) -> bool {
+        self.value == other.value && self.origin.resolves_alike(&other.origin)
+    }
+
     pub fn files_root(&self) -> &Path {
         self.origin.configuration.files_root.path()
     }
@@ -221,6 +233,12 @@ pub struct WorkspaceMember {
 }
 
 impl WorkspaceMember {
+    fn resolves_alike(&self, other: &Self) -> bool {
+        self.crate_name == other.crate_name
+            && self.repository == other.repository
+            && self.origin.resolves_alike(&other.origin)
+    }
+
     pub fn crate_name(&self) -> &CrateName {
         &self.crate_name
     }
@@ -398,6 +416,20 @@ impl ChangeSetResource {
             ChangeSetResource::Member(member) => Some(member.identity()),
             #[cfg(target_family = "windows")]
             ChangeSetResource::CargoBinariesFirst => Some(Identity::CargoBinariesFirst),
+        }
+    }
+
+    pub fn resolves_alike(&self, other: &Self, home_directory: &Path) -> bool {
+        match (self, other) {
+            (ChangeSetResource::Declared(one), ChangeSetResource::Declared(another)) => {
+                one.resolves_alike(another, home_directory)
+            }
+            (ChangeSetResource::Member(one), ChangeSetResource::Member(another)) => {
+                one.resolves_alike(another)
+            }
+            #[cfg(target_family = "windows")]
+            (ChangeSetResource::CargoBinariesFirst, ChangeSetResource::CargoBinariesFirst) => true,
+            _ => false,
         }
     }
 
@@ -751,7 +783,10 @@ impl DesiredState {
             }
 
             for workspace in configuration.workspaces() {
-                if !workspaces.contains(&workspace) {
+                if !workspaces
+                    .iter()
+                    .any(|kept: &ResolvedWorkspace| kept.resolves_alike(&workspace))
+                {
                     workspaces.push(workspace);
                 }
             }
