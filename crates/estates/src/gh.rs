@@ -18,6 +18,16 @@ const GITHUB_HOST: &str = "github.com";
 const UNAUTHORISED: &str = "(HTTP 401)";
 const CREDENTIAL_URLS: [&str; 2] = ["https://github.com", "https://gist.github.com"];
 const GIT_CONFIG_KEY_UNSET: i32 = 1;
+const HELD_LOGINS: [&str; 8] = [
+    "auth",
+    "status",
+    "--hostname",
+    GITHUB_HOST,
+    "--json",
+    "hosts",
+    "--jq",
+    ".hosts[][].login",
+];
 
 /// A token gh's keyring holds for an account reached for an access. A token reached for a read
 /// is never handed to a write:
@@ -142,6 +152,34 @@ pub enum SignInRefused {
     LoginUnread { account: Account, detail: String },
     #[error("git's credential helper for {url} could not be kept across the sign-in: {cause}")]
     HelperUnkept { url: &'static str, cause: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AnyoneRefused {
+    #[error("gh could not be run to sign in: {cause}")]
+    NotRun { cause: String },
+    #[error("the sign-in did not finish within {} seconds", .within.as_secs())]
+    OutOfTime { within: Duration },
+    #[error("gh's sign-in ended unsuccessfully")]
+    NotSignedIn,
+    #[error("the login gh signed in could not be read: {detail}")]
+    LoginUnread { detail: String },
+    #[error("git's credential helper for {url} could not be kept across the sign-in: {cause}")]
+    HelperUnkept { url: &'static str, cause: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the accounts gh holds could not be read: {cause}")]
+pub struct HeldUnread {
+    cause: String,
+}
+
+enum Unfinished {
+    Helper(SignInRefused),
+    NotRun(String),
+    OutOfTime,
+    NotSignedIn,
+    LoginUnread(String),
 }
 
 pub(crate) struct Said {
@@ -282,47 +320,26 @@ impl Gh {
         account: &Account,
         within: Duration,
     ) -> Result<Reached<Read>, SignInRefused> {
-        let helpers = self.helpers()?;
-        let attended = self.runs.gh_attended(
-            &self.started,
-            &["auth", "login", "--hostname", GITHUB_HOST, "--web"],
-            within,
-        );
-        self.restore(&helpers)?;
-        match attended.map_err(|cause| SignInRefused::NotRun {
-            account: account.clone(),
-            cause,
-        })? {
-            Attended::OutOfTime => {
-                return Err(SignInRefused::OutOfTime {
+        let login = self
+            .attended_login(within)
+            .map_err(|unfinished| match unfinished {
+                Unfinished::Helper(refused) => refused,
+                Unfinished::NotRun(cause) => SignInRefused::NotRun {
+                    account: account.clone(),
+                    cause,
+                },
+                Unfinished::OutOfTime => SignInRefused::OutOfTime {
                     account: account.clone(),
                     within,
-                });
-            }
-            Attended::Finished { succeeded: false } => {
-                return Err(SignInRefused::NotSignedIn {
+                },
+                Unfinished::NotSignedIn => SignInRefused::NotSignedIn {
                     account: account.clone(),
-                });
-            }
-            Attended::Finished { succeeded: true } => {}
-        }
-        let unread = |detail: String| SignInRefused::LoginUnread {
-            account: account.clone(),
-            detail,
-        };
-        let said = self
-            .runs
-            .gh(&self.started, &login_arguments(), None)
-            .map_err(unread)?;
-        if !said.succeeded() {
-            return Err(unread(said.stderr.trim().to_owned()));
-        }
-        let Some(login) = login_in(&said.stdout) else {
-            return Err(unread(format!(
-                "{:?} is not a GitHub login",
-                String::from_utf8_lossy(&said.stdout).trim()
-            )));
-        };
+                },
+                Unfinished::LoginUnread(detail) => SignInRefused::LoginUnread {
+                    account: account.clone(),
+                    detail,
+                },
+            })?;
         if login != *account {
             return Err(SignInRefused::SignedInAsAnother {
                 account: account.clone(),
@@ -330,6 +347,74 @@ impl Gh {
             });
         }
         Ok(Reached::new(account.clone(), Reach::SignedIn))
+    }
+
+    pub fn sign_in_anyone(&self, within: Duration) -> Result<Reached<Read>, AnyoneRefused> {
+        let login = self
+            .attended_login(within)
+            .map_err(|unfinished| match unfinished {
+                Unfinished::Helper(SignInRefused::HelperUnkept { url, cause }) => {
+                    AnyoneRefused::HelperUnkept { url, cause }
+                }
+                Unfinished::Helper(refused) => AnyoneRefused::NotRun {
+                    cause: refused.to_string(),
+                },
+                Unfinished::NotRun(cause) => AnyoneRefused::NotRun { cause },
+                Unfinished::OutOfTime => AnyoneRefused::OutOfTime { within },
+                Unfinished::NotSignedIn => AnyoneRefused::NotSignedIn,
+                Unfinished::LoginUnread(detail) => AnyoneRefused::LoginUnread { detail },
+            })?;
+        Ok(Reached::new(login, Reach::SignedIn))
+    }
+
+    pub fn held_logins(&self) -> Result<Vec<Account>, HeldUnread> {
+        let said = self
+            .runs
+            .gh(&self.started, &HELD_LOGINS, None)
+            .map_err(|cause| HeldUnread { cause })?;
+        if !said.succeeded() {
+            return Err(HeldUnread {
+                cause: said.stderr.trim().to_owned(),
+            });
+        }
+        String::from_utf8_lossy(&said.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                Account::try_from(line).map_err(|_| HeldUnread {
+                    cause: format!("{line:?} is not a GitHub login"),
+                })
+            })
+            .collect()
+    }
+
+    fn attended_login(&self, within: Duration) -> Result<Account, Unfinished> {
+        let helpers = self.helpers().map_err(Unfinished::Helper)?;
+        let attended = self.runs.gh_attended(
+            &self.started,
+            &["auth", "login", "--hostname", GITHUB_HOST, "--web"],
+            within,
+        );
+        self.restore(&helpers).map_err(Unfinished::Helper)?;
+        match attended.map_err(Unfinished::NotRun)? {
+            Attended::OutOfTime => return Err(Unfinished::OutOfTime),
+            Attended::Finished { succeeded: false } => return Err(Unfinished::NotSignedIn),
+            Attended::Finished { succeeded: true } => {}
+        }
+        let said = self
+            .runs
+            .gh(&self.started, &login_arguments(), None)
+            .map_err(Unfinished::LoginUnread)?;
+        if !said.succeeded() {
+            return Err(Unfinished::LoginUnread(said.stderr.trim().to_owned()));
+        }
+        login_in(&said.stdout).ok_or_else(|| {
+            Unfinished::LoginUnread(format!(
+                "{:?} is not a GitHub login",
+                String::from_utf8_lossy(&said.stdout).trim()
+            ))
+        })
     }
 
     fn token_said(&self, account: &Account) -> Result<Said, TokenRefused> {
