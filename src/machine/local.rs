@@ -1314,7 +1314,7 @@ impl WriteMachine for LocalMachine<'_, '_> {
             fs::create_dir_all(directory)
                 .with_context(|| format!("Could not create {}", directory.display()))?;
         }
-        place_executable(destination, &contents)
+        placed_whole(destination, |incoming| place_executable(incoming, &contents))
     }
 
     fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {
@@ -1727,6 +1727,23 @@ fn read_archive_entry(archive_path: &Path, entry: &ArchiveEntry) -> Result<Vec<u
         .read_to_end(&mut contents)
         .with_context(|| format!("Could not read {entry} out of {}", archive_path.display()))?;
     Ok(contents)
+}
+
+fn placed_whole(
+    destination: &Path,
+    write_the_replacement: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    match swapped_in(destination, write_the_replacement)? {
+        Placement::Placed => Ok(()),
+        Placement::Held(reason) => Err(anyhow!(
+            "{} could not be replaced: {reason}",
+            destination.display()
+        )),
+        Placement::Refused(refusal) => Err(anyhow!(
+            "{} could not be replaced: {refusal}",
+            destination.display()
+        )),
+    }
 }
 
 fn place_executable(destination: &Path, contents: &[u8]) -> Result<()> {
