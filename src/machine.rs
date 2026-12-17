@@ -395,6 +395,15 @@ pub trait ReadMachine {
         account: &estates::Account,
     ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused>;
 
+    fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread>;
+
+    fn source_head_commit(
+        &self,
+        gh: &Path,
+        repository: &GitHubRepository,
+        reached: &estates::Reached<estates::Read>,
+    ) -> impl std::future::Future<Output = Result<crate::configuration::GitCommit, String>>;
+
     fn newest_published_crate(
         &self,
         crate_name: &CrateName,
@@ -446,6 +455,12 @@ pub trait ReadMachine {
 }
 
 pub trait WriteMachine: ReadMachine {
+    fn sign_in_anyone(
+        &self,
+        gh: &Path,
+        within: std::time::Duration,
+    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused>;
+
     fn sign_in(
         &self,
         gh: &Path,

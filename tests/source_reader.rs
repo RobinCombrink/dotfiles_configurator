@@ -49,7 +49,33 @@ fn reading(
     source: &ConfigurationSource,
     asking: Asking,
 ) -> Result<SourceReader, SourceReaderUnmet> {
-    source_reader(source, machine, asking, &mut |_| {})
+    reading_announced(machine, source, asking).0
+}
+
+fn reading_announced(
+    machine: &FakeMachine,
+    source: &ConfigurationSource,
+    asking: Asking,
+) -> (Result<SourceReader, SourceReaderUnmet>, Vec<String>) {
+    let mut announced = Vec::new();
+    let read = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime")
+        .block_on(source_reader(source, machine, asking, &mut |line| {
+            announced.push(line.to_owned());
+        }));
+    (read, announced)
+}
+
+fn signed_in_as(reader: &SourceReader) -> Option<&Account> {
+    match reader {
+        SourceReader::SignedIn(reached) => Some(reached.account()),
+        SourceReader::Local | SourceReader::Estated { .. } => None,
+    }
+}
+
+fn with_gh(machine: &FakeMachine) {
+    machine.holds_path(&gh_within(machine.home_directory()));
 }
 
 fn estated_as(reader: &SourceReader) -> Option<(&EstateName, &Account)> {
@@ -128,18 +154,106 @@ fn an_estated_source_needing_a_sign_in_on_a_run_that_cannot_ask_is_refused_namin
 }
 
 #[test]
-fn a_source_whose_owner_is_in_no_installed_estate_is_unestated() {
+fn a_source_no_estate_covers_reads_as_an_account_gh_holds_that_can_read_it() {
     let machine = FakeMachine::default();
-    installing_estate(&machine, "work", "Employer", "employer-login");
+    with_gh(&machine);
+    machine.holds_a_sign_in(&account("cannot-read"), SignInStanding::Held);
+    machine.holds_a_sign_in(&account("can-read"), SignInStanding::Held);
+    machine.lets_read(named_repository("Alice/dotfiles"), "can-read");
+
+    let reader =
+        reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible).expect("a reader");
+
+    assert_eq!(signed_in_as(&reader), Some(&account("can-read")));
+    assert!(machine.anyone_sign_in_attempts().is_empty());
+}
+
+#[test]
+fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.lets_read(named_repository("Alice/dotfiles"), "alice");
+    machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
+
+    let (read, announced) =
+        reading_announced(&machine, &on_github("Alice/dotfiles"), Asking::Possible);
+
+    assert_eq!(
+        signed_in_as(&read.expect("a reader")),
+        Some(&account("alice"))
+    );
+    assert!(
+        announced
+            .iter()
+            .any(|line| line == "Sign in to GitHub with an account that can read Alice/dotfiles"),
+        "{announced:#?}"
+    );
+    assert_eq!(machine.anyone_sign_in_attempts(), vec![SIGN_IN_DEADLINE]);
+}
+
+#[test]
+fn an_account_signed_in_that_cannot_read_the_source_is_reported_kept_and_asked_again() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.lets_read(named_repository("Alice/dotfiles"), "alice");
+    machine.signs_in(ScriptedSignIn::As("someone-else".to_owned()));
+    machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
+
+    let (read, announced) =
+        reading_announced(&machine, &on_github("Alice/dotfiles"), Asking::Possible);
+
+    assert_eq!(
+        signed_in_as(&read.expect("a reader")),
+        Some(&account("alice"))
+    );
+    assert!(
+        announced
+            .iter()
+            .any(|line| line.contains("someone-else cannot read Alice/dotfiles")),
+        "{announced:#?}"
+    );
+    assert_eq!(
+        machine
+            .sign_in_standing(
+                &gh_within(machine.home_directory()),
+                &account("someone-else")
+            )
+            .expect("a standing"),
+        SignInStanding::Held
+    );
+    assert_eq!(machine.anyone_sign_in_attempts().len(), 2);
+}
+
+#[test]
+fn a_run_that_cannot_ask_refuses_a_source_no_held_account_can_read_naming_it() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+
+    let refused = reading(&machine, &on_github("Alice/dotfiles"), Asking::Impossible);
+
+    let Err(unmet) = refused else {
+        panic!("a run that cannot ask read the source");
+    };
+    assert!(
+        matches!(&unmet, SourceReaderUnmet::NoOneToAsk { repository }
+            if *repository == named_repository("Alice/dotfiles")),
+        "{unmet:?}"
+    );
+    assert!(unmet.to_string().contains("Alice/dotfiles"));
+    assert!(machine.anyone_sign_in_attempts().is_empty());
+}
+
+#[test]
+fn a_sign_in_for_a_source_that_runs_past_its_deadline_is_abandoned() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.signs_in(ScriptedSignIn::OutOfTime);
 
     let refused = reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible);
 
     assert!(
-        matches!(
-            &refused,
-            Err(SourceReaderUnmet::Unestated { repository })
-                if *repository == named_repository("Alice/dotfiles")
-        ),
+        matches!(&refused, Err(SourceReaderUnmet::Abandoned { repository })
+            if *repository == named_repository("Alice/dotfiles")),
         "{refused:?}"
     );
 }

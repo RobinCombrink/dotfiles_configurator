@@ -1003,6 +1003,22 @@ impl ReadMachine for LocalMachine<'_, '_> {
         })
     }
 
+    fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
+        gh_at(gh).held_logins()
+    }
+
+    async fn source_head_commit(
+        &self,
+        gh: &Path,
+        repository: &GitHubRepository,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<crate::configuration::GitCommit, String> {
+        let client = reading_client(gh, reached)?;
+        crate::github::head_commit(repository, &client)
+            .await
+            .map_err(|failure| failure.to_string())
+    }
+
     async fn newest_published_crate(
         &self,
         crate_name: &CrateName,
@@ -1260,6 +1276,14 @@ impl WriteMachine for LocalMachine<'_, '_> {
         let archive_path = self.download_directory.join(&asset.name);
         self.download(&asset.download_url, &archive_path).await?;
         Ok(Downloaded::fetched(binary.clone(), archive_path))
+    }
+
+    fn sign_in_anyone(
+        &self,
+        gh: &Path,
+        within: std::time::Duration,
+    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused> {
+        gh_at(gh).sign_in_anyone(within)
     }
 
     fn sign_in(
@@ -1726,6 +1750,20 @@ fn create_link(link_path: &Path, target_path: &Path) -> Result<()> {
 }
 
 const GH_SHARED_CONFIGURATION: &str = "GH_CONFIG_DIR";
+
+pub(crate) fn reading_client(
+    gh: &Path,
+    reached: &estates::Reached<estates::Read>,
+) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
+    let token = gh_at(gh)
+        .token(reached)
+        .map_err(|refused| refused.to_string())?;
+    octocrab::Octocrab::builder()
+        .personal_token(token.secret().clone())
+        .build()
+        .map(std::sync::Arc::new)
+        .map_err(|failure| failure.to_string())
+}
 
 fn gh_at(gh: &Path) -> estates::Gh {
     estates::Gh::at(gh.to_path_buf()).clearing(GH_SHARED_CONFIGURATION)
