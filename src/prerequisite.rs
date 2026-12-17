@@ -38,9 +38,20 @@ pub fn gh_repository() -> GitHubRepository {
 /// assert!(gh.starts_with(Path::new("/home/alice").join(".dotconfig").join("bin")));
 /// ```
 pub fn gh_within(home: &Path) -> PathBuf {
-    home.join(MANIFEST_DIRECTORY)
-        .join(BINARIES_DIRECTORY)
-        .join(gh_file_name(std::env::consts::OS))
+    prerequisites_within(home).join(gh_file_name(std::env::consts::OS))
+}
+
+/// ```
+/// use std::path::Path;
+///
+/// use dotfiles_configurator::prerequisite::{gh_within, prerequisites_within};
+///
+/// let home = Path::new("/home/alice");
+///
+/// assert_eq!(gh_within(home).parent(), Some(prerequisites_within(home).as_path()));
+/// ```
+pub fn prerequisites_within(home: &Path) -> PathBuf {
+    home.join(MANIFEST_DIRECTORY).join(BINARIES_DIRECTORY)
 }
 
 fn gh_file_name(os: &str) -> &'static str {

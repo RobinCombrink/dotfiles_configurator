@@ -761,8 +761,9 @@ Feature: Planning what a machine needs
   Scenario: The directory this program installs binaries into is planned without being declared
     Given nothing is on Alice's search path
     When Alice plans
-    Then the change set reports 1 change
+    Then the change set reports 2 changes
     And the change set mentions "the directory this program installs binaries into"
+    And the change set mentions "the directory this program installs its prerequisites into"
 
   Scenario: A link already into the checkout a relative source names is planned as converged
     Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"

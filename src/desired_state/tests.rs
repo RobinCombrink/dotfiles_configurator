@@ -203,6 +203,23 @@ fn every_change_set_carries_the_directory_this_program_installs_binaries_into() 
 }
 
 #[test]
+fn every_change_set_carries_the_directory_this_program_installs_its_prerequisites_into() {
+    let desired_state = a_readable_set(EMPTY).unwrap();
+
+    let claimed: Vec<Identity> = desired_state
+        .resources
+        .iter()
+        .filter_map(|resource| resource.identity(Path::new(HOME_DIRECTORY)))
+        .collect();
+    assert!(
+        claimed.contains(&Identity::SearchPathEntry(
+            SearchPathDirectory::Prerequisites
+        )),
+        "{claimed:?}"
+    );
+}
+
+#[test]
 fn a_configuration_read_out_of_a_checkout_waits_for_no_clone() {
     let desired_state = merged(vec![
         read_from_a_checkout("everywhere", EMPTY),

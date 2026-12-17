@@ -808,6 +808,9 @@ pub enum SearchPathDirectory {
     #[serde(skip_deserializing)]
     #[schemars(skip)]
     ToolBinaries,
+    #[serde(skip_deserializing)]
+    #[schemars(skip)]
+    Prerequisites,
     Repository {
         repository: GitHubRepository,
         path: PathBuf,
@@ -822,6 +825,9 @@ impl Display for SearchPathDirectory {
         match self {
             SearchPathDirectory::ToolBinaries => {
                 formatter.write_str("the directory this program installs binaries into")
+            }
+            SearchPathDirectory::Prerequisites => {
+                formatter.write_str("the directory this program installs its prerequisites into")
             }
             SearchPathDirectory::Repository { repository, path } => {
                 write!(formatter, "{} in {repository}", path.display())

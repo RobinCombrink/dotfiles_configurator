@@ -310,6 +310,9 @@ pub(crate) fn search_path_directory(
 ) -> std::path::PathBuf {
     match &entry.directory {
         crate::configuration::SearchPathDirectory::ToolBinaries => machine.binaries_directory(),
+        crate::configuration::SearchPathDirectory::Prerequisites => {
+            crate::prerequisite::prerequisites_within(machine.home_directory())
+        }
         crate::configuration::SearchPathDirectory::Repository { repository, path } => {
             resource.clone_directory(repository).join(path)
         }
