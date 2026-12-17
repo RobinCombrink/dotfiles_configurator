@@ -3,12 +3,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{Host, Labels, MachineManifest, RepositoriesRoot, SlotsPerBank, VERSION, v1};
+use crate::{Labels, MachineManifest, RepositoriesRoot, SlotsPerBank, VERSION, v1};
 
 const VERSION_FIELD: &str = "version";
 const V1_MACHINE_FIELD: &str = "machine";
 const V1_SLOTS_PER_BANK: SlotsPerBank = SlotsPerBank::Two;
-const V1_HOST: Host = Host::Workstation;
 
 /// ```
 /// use machine_manifest_document::{EitherGeneration, Host, MachineManifest};
@@ -65,7 +64,7 @@ impl TryFrom<v1::Document> for MachineManifest {
         Ok(Self {
             labels: Labels {
                 class: machine.recorded_run.class,
-                host: V1_HOST,
+                host: v1::HOST,
             },
             configuration_sources: machine.recorded_run.configuration_sources,
             repositories_root,

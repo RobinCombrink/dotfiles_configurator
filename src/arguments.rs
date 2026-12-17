@@ -6,7 +6,7 @@ use {
         machine::{ElevatedBatch, local::elevation},
         version::Version,
     },
-    clap::{Args, Parser, Subcommand},
+    clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind},
     std::{ffi::OsString, path::PathBuf},
 };
 
@@ -25,7 +25,6 @@ pub struct RunArguments {
         short = 'm',
         long = "machine",
         value_name = "MACHINE",
-        requires = "host",
         help = "Which class of machine this is — `personal` or `work`. Named together with \
                 --host or not at all; named nowhere, both labels the last apply recorded in the \
                 machine manifest are used. A configuration applies when its selector names this \
@@ -84,6 +83,18 @@ pub struct ApplyArguments {
     pub replaced: Option<Version>,
 }
 
+impl ApplyArguments {
+    pub fn labels(&self) -> Option<Labels> {
+        match (self.run.machine, self.run.host, &self.replaced) {
+            (Some(class), None, Some(_)) => Some(Labels {
+                class,
+                host: machine_manifest_document::v1::HOST,
+            }),
+            _ => self.run.labels(),
+        }
+    }
+}
+
 fn version_named(spelled: &str) -> Result<Version, String> {
     Version::try_from(spelled)
 }
@@ -135,6 +146,29 @@ pub struct Arguments {
         help = "Enable debug logging"
     )]
     pub debug: bool,
+}
+
+impl Arguments {
+    pub fn parsed_from(
+        arguments: impl IntoIterator<Item = impl Into<OsString> + Clone>,
+    ) -> Result<Self, clap::Error> {
+        let parsed = Self::try_parse_from(arguments)?;
+        let unpaired = match &parsed.task {
+            Task::Plan(run) => run.machine.is_some() && run.host.is_none(),
+            Task::Apply(apply) => {
+                apply.run.machine.is_some() && apply.run.host.is_none() && apply.replaced.is_none()
+            }
+            Task::ElevatedBatch(_) => false,
+        };
+        if unpaired {
+            return Err(Self::command().error(
+                ErrorKind::MissingRequiredArgument,
+                "--machine was named without --host: name both, or neither to use the labels \
+                 the last apply recorded",
+            ));
+        }
+        Ok(parsed)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
