@@ -389,6 +389,12 @@ pub trait ReadMachine {
         account: &estates::Account,
     ) -> Result<crate::prerequisite::SignInStanding, estates::TokenRefused>;
 
+    fn signed_in_reach(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused>;
+
     fn newest_published_crate(
         &self,
         crate_name: &CrateName,
@@ -445,7 +451,7 @@ pub trait WriteMachine: ReadMachine {
         gh: &Path,
         account: &estates::Account,
         within: std::time::Duration,
-    ) -> Result<(), estates::SignInRefused>;
+    ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused>;
 
     fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement>;
 

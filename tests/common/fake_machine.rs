@@ -1955,6 +1955,16 @@ impl ReadMachine for FakeMachine {
             .unwrap_or(dotfiles_configurator::prerequisite::SignInStanding::Absent))
     }
 
+    fn signed_in_reach(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused> {
+        Ok((self.sign_in_standing(gh, account)?
+            == dotfiles_configurator::prerequisite::SignInStanding::Held)
+            .then(|| estates::Reached::signed_in_through_a_fake(account.clone())))
+    }
+
     fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
         match self.state.borrow().dart_readings.get(&package.name) {
             None => Ok(DartReading::Drifted(DartDrift::NoBundle)),
@@ -2048,7 +2058,7 @@ impl WriteMachine for FakeMachine {
         _gh: &Path,
         account: &estates::Account,
         within: std::time::Duration,
-    ) -> Result<(), estates::SignInRefused> {
+    ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused> {
         self.worked(format!("sign in {account}"));
         let mut state = self.state.borrow_mut();
         state.sign_in_attempts.push((account.clone(), within));
@@ -2059,7 +2069,7 @@ impl WriteMachine for FakeMachine {
                     dotfiles_configurator::prerequisite::SignInStanding::Held,
                 );
                 if login.eq_ignore_ascii_case(account.as_declared()) {
-                    return Ok(());
+                    return Ok(estates::Reached::signed_in_through_a_fake(account.clone()));
                 }
                 Err(estates::SignInRefused::SignedInAsAnother {
                     account: account.clone(),

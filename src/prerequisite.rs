@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use estates::{Account, EstateFile, SignInRefused};
+use estates::{Account, EstateFile, Reached, Read, SignInRefused};
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
 use crate::{
@@ -234,6 +234,15 @@ async fn install_gh(machine: &impl WriteMachine, gh: &Path) -> Result<(), Prereq
 fn installed_estates(
     machine: &impl ReadMachine,
 ) -> Result<Vec<(EstateName, Account)>, PrerequisiteUnmet> {
+    Ok(installed_estate_files(machine)?
+        .into_iter()
+        .map(|(name, declared)| (name, declared.account().clone()))
+        .collect())
+}
+
+pub(crate) fn installed_estate_files(
+    machine: &impl ReadMachine,
+) -> Result<Vec<(EstateName, EstateFile)>, PrerequisiteUnmet> {
     let estates_directory = machine
         .home_directory()
         .join(MANIFEST_DIRECTORY)
@@ -269,7 +278,7 @@ fn installed_estates(
                 format!("at field `{}`: {}", misfit.field, misfit.cause),
             )
         })?;
-        installed.push((name, declared.account().clone()));
+        installed.push((name, declared));
     }
     installed.sort_by(|(one, _), (other, _)| one.cmp(other));
     Ok(installed)
@@ -297,7 +306,7 @@ pub fn signed_in(
     asking: Asking,
     account: &Account,
     announce: &mut impl FnMut(&str),
-) -> Result<(), SignInUnmet> {
+) -> Result<Reached<Read>, SignInUnmet> {
     if asking == Asking::Impossible {
         return Err(SignInUnmet::Failed(SignInFailure::NoOneToAsk {
             account: account.clone(),
@@ -309,7 +318,7 @@ pub fn signed_in(
             SIGN_IN_DEADLINE.as_secs() / 60
         ));
         match machine.sign_in(gh, account, SIGN_IN_DEADLINE) {
-            Ok(()) => return Ok(()),
+            Ok(reached) => return Ok(reached),
             Err(SignInRefused::OutOfTime { .. } | SignInRefused::NotSignedIn { .. }) => {
                 return Err(SignInUnmet::Failed(SignInFailure::Abandoned {
                     account: account.clone(),

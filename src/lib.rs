@@ -1,4 +1,4 @@
-﻿#![cfg_attr(test, allow(clippy::disallowed_macros))]
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
 
 pub mod arguments;
 pub mod conclusion;
@@ -14,6 +14,7 @@ pub mod newer_build;
 pub mod planned_run;
 pub mod prerequisite;
 pub mod reporting;
+pub mod source_reader;
 mod tool_directory;
 pub mod version;
 
