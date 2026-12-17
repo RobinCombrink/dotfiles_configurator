@@ -2,9 +2,9 @@ use {
     crate::{
         configuration::{
             Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
-            GitCommit, GitHubAccount, GitHubRepository, Host, Labels, MachineClass,
-            MachineManifest, Migration, Notice, ReadEstate, Reading, RecordedRun, RecordedSource,
-            RenderedManifest, RepositoriesDirectory, RepositoryName, RepositoryOwner, Selector,
+            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
+            ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
+            RepositoriesDirectory, RepositoryName, RepositoryOwner, Selector,
             SlotsPerBankDeclaredTwice, Unreadable, parse_configuration, resolve_estates,
             resolve_slots_per_bank,
         },
@@ -176,7 +176,7 @@ fn is_configuration_file(path: &str) -> bool {
 
 pub async fn load_desired_state(
     sources: &[ConfigurationSource],
-    machine: MachineClass,
+    labels: Labels,
     repositories_root: &Path,
     readers: &SourceReaders,
 ) -> Result<DesiredState, LoadFailure> {
@@ -225,17 +225,11 @@ pub async fn load_desired_state(
 
     let parsed_applicable: Vec<(ParsedConfiguration, ReadFrom)> = read
         .into_iter()
-        .filter(|(parsed, _)| {
-            parsed
-                .reading
-                .configuration
-                .applies_to
-                .selects(labels_of_this_run(machine))
-        })
+        .filter(|(parsed, _)| parsed.reading.configuration.applies_to.selects(labels))
         .collect();
 
     if parsed_applicable.is_empty() {
-        return Err(LoadFailure::NoneAppliesTo(machine));
+        return Err(LoadFailure::NoneAppliesTo(labels));
     }
 
     let mut applicable: Vec<(LoadedConfiguration, ReadFrom)> = Vec::new();
@@ -283,7 +277,7 @@ pub async fn load_desired_state(
     }
 
     let repositories_directory_path = RepositoriesDirectory::try_from(
-        repositories_root.join(Selector::of_class(machine).repositories_leaf()),
+        repositories_root.join(Selector::of_class(labels.class).repositories_leaf()),
     )
     .map_err(|refusal| {
         LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal))
@@ -294,7 +288,7 @@ pub async fn load_desired_state(
         estates,
         slots_per_bank,
         recorded_run: RecordedRun {
-            class: machine,
+            class: labels.class,
             configuration_sources: sources.iter().map(ConfigurationSource::recorded).collect(),
         },
     })
@@ -458,7 +452,7 @@ pub enum LoadFailure {
         unreadable: Option<Refusal>,
     },
     NoConfigurationFound(Vec<ConfigurationSource>),
-    NoneAppliesTo(MachineClass),
+    NoneAppliesTo(Labels),
     // ADR 0025
     TwoTrees {
         source: ConfigurationSource,
@@ -520,10 +514,11 @@ impl Display for LoadFailure {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            LoadFailure::NoneAppliesTo(machine) => write!(
+            LoadFailure::NoneAppliesTo(labels) => write!(
                 formatter,
-                "No configuration in any of the sources given applies to {}",
-                machine.described()
+                "No configuration in any of the sources given applies to {} on a {} host",
+                labels.class.described(),
+                labels.host
             ),
             LoadFailure::TwoTrees {
                 source,
@@ -550,13 +545,6 @@ impl Display for LoadFailure {
 }
 
 impl std::error::Error for LoadFailure {}
-
-pub fn labels_of_this_run(class: MachineClass) -> Labels {
-    Labels {
-        class,
-        host: Host::Workstation,
-    }
-}
 
 // ADR 0025
 fn refuse_two_trees_for_one_source(

@@ -19,13 +19,13 @@ use {
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
             ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
             DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-            Estates, GitHubAccount, Installer, LinkSource, MachineClass, MachineManifest, McpScope,
-            McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
-            PathInRepository, PresenceCheck, PythonInterpreter, RecordedRun, RecordedSource,
-            Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
-            SearchPathEntry, Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage,
-            UvToolVersion, Variable, VariableName, VariableValue, WingetVersion,
-            WithinTheRepository, recorded_run_in,
+            Estates, GitHubAccount, Host, Installer, Labels, LinkSource, MachineClass,
+            MachineManifest, McpScope, McpServerName, Migration, Notice,
+            OLDEST_READABLE_GENERATION, Package, PackageCurrency, PathInRepository, PresenceCheck,
+            PythonInterpreter, RecordedRun, RecordedSource, Registration, RepositoryClone,
+            Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector, Shell, Symlink,
+            Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName,
+            VariableValue, WingetVersion, WithinTheRepository, recorded_run_in,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
@@ -2538,7 +2538,7 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
 async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld) {
     world.fingerprint_before = Some(world.machine.fingerprint());
     let applied = PlannedRun {
-        machine: MachineClass::Personal,
+        labels: on_a_workstation(MachineClass::Personal),
         sources: write_the_configurations_alice_names(world),
     };
     let replaced = match &world.self_replacement {
@@ -2670,7 +2670,7 @@ async fn alice_loads(world: &mut MachineWorld, machine: MachineClass) {
     let sources = write_the_configurations_alice_names(world);
     match load_desired_state(
         &sources,
-        machine,
+        on_a_workstation(machine),
         &repositories_root_path(),
         &SourceReaders::local(),
     )
@@ -3676,14 +3676,21 @@ fn the_machine_holds_a_manifest_recording_no_run(world: &mut MachineWorld) {
         .expect("a manifest on the fake machine");
 }
 
+fn on_a_workstation(class: MachineClass) -> Labels {
+    Labels {
+        class,
+        host: Host::Workstation,
+    }
+}
+
 impl MachineWorld {
     fn resolve_the_run(
         &mut self,
         run: ResolvingRun,
-        named_machine: Option<MachineClass>,
+        named_labels: Option<Labels>,
         named_sources: Vec<ConfigurationSource>,
     ) {
-        match PlannedRun::resolved(run, named_machine, named_sources, &self.machine) {
+        match PlannedRun::resolved(run, named_labels, named_sources, &self.machine) {
             Ok(planned) => self.planned_run = Some(planned),
             Err(refusal) => self.loading_error = Some(refusal.to_string()),
         }
@@ -3702,7 +3709,11 @@ fn alice_applies_naming_nothing(world: &mut MachineWorld) {
 
 #[when(expr = "Alice plans a personal machine naming no source")]
 fn alice_plans_a_personal_machine_naming_no_source(world: &mut MachineWorld) {
-    world.resolve_the_run(ResolvingRun::Plan, Some(MachineClass::Personal), Vec::new());
+    world.resolve_the_run(
+        ResolvingRun::Plan,
+        Some(on_a_workstation(MachineClass::Personal)),
+        Vec::new(),
+    );
 }
 
 #[when(expr = "Alice plans naming only the source {string}")]
@@ -3724,7 +3735,7 @@ fn planning_is_refused(world: &mut MachineWorld) {
 #[then(expr = "the plan/apply is for a {word} machine reading {string}")]
 fn the_plan_is_for(world: &mut MachineWorld, class: String, source: String) {
     let expected = PlannedRun {
-        machine: MachineClass::from_str(&class).expect("a machine class"),
+        labels: on_a_workstation(MachineClass::from_str(&class).expect("a machine class")),
         sources: vec![
             ConfigurationSource::of_recorded(&RecordedSource::from(source))
                 .expect("a source written in full"),

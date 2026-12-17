@@ -1,6 +1,15 @@
 use super::*;
-use crate::configuration::{BUILD_GENERATION, OLDEST_READABLE_GENERATION, WithinTheRepository};
+use crate::configuration::{
+    BUILD_GENERATION, Host, MachineClass, OLDEST_READABLE_GENERATION, WithinTheRepository,
+};
 use std::{env, fs::File, io::Write, process};
+
+fn on_a_workstation(class: MachineClass) -> Labels {
+    Labels {
+        class,
+        host: Host::Workstation,
+    }
+}
 
 async fn files_root_of(source: &ConfigurationSource) -> ReadFrom {
     source
@@ -392,7 +401,7 @@ async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
         &[ConfigurationSource::LocalDirectory(absolute(
             env::temp_dir().join("no").join("such").join("directory"),
         ))],
-        MachineClass::Personal,
+        on_a_workstation(MachineClass::Personal),
         Path::new("/repositories"),
         &SourceReaders::local(),
     )
@@ -468,7 +477,7 @@ async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredStat
         &[ConfigurationSource::LocalDirectory(absolute(
             checkout.join("config"),
         ))],
-        machine,
+        on_a_workstation(machine),
         Path::new("/repositories"),
         &SourceReaders::local(),
     )
@@ -490,7 +499,7 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
         &[ConfigurationSource::LocalDirectory(absolute(
             env::temp_dir().join(&missing),
         ))],
-        MachineClass::Personal,
+        on_a_workstation(MachineClass::Personal),
         Path::new("/repositories"),
         &SourceReaders::local(),
     )
@@ -527,7 +536,7 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
         &[ConfigurationSource::LocalDirectory(absolute(
             checkout.join("config"),
         ))],
-        MachineClass::Personal,
+        on_a_workstation(MachineClass::Personal),
         &a_directory_not_spelled_in_utf8(),
         &SourceReaders::local(),
     )
@@ -550,7 +559,7 @@ async fn a_relative_repositories_root_is_refused_at_load_naming_the_directory() 
         &[ConfigurationSource::LocalDirectory(absolute(
             checkout.join("config"),
         ))],
-        MachineClass::Personal,
+        on_a_workstation(MachineClass::Personal),
         Path::new("Repositories"),
         &SourceReaders::local(),
     )

@@ -1,9 +1,10 @@
 use {
     crate::{
-        configuration::{MachineClass, MachineManifest, RecordedSource, recorded_run_in},
+        configuration::{Labels, RecordedSource},
         configuration_source::{ConfigurationSource, DEFAULT_SOURCE},
         machine::{FileReadFailure, ReadMachine},
     },
+    machine_manifest_document::{EitherGeneration, MachineManifest},
     std::{
         fmt::{Display, Formatter},
         path::PathBuf,
@@ -12,7 +13,7 @@ use {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedRun {
-    pub machine: MachineClass,
+    pub labels: Labels,
     pub sources: Vec<ConfigurationSource>,
 }
 
@@ -48,8 +49,8 @@ pub enum UnrecordedRun {
     },
 }
 
-const NAMING_THE_MACHINE: &str =
-    "name the machine with --machine, or apply once so that the run is recorded";
+const NAMING_THE_MACHINE: &str = "name the machine with --machine and --host together, or \
+                                  apply once so that the run is recorded";
 
 impl Display for UnrecordedRun {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
@@ -87,17 +88,17 @@ impl std::error::Error for UnrecordedRun {}
 impl PlannedRun {
     pub fn resolved(
         run: ResolvingRun,
-        named_machine: Option<MachineClass>,
+        named_labels: Option<Labels>,
         named_sources: Vec<ConfigurationSource>,
         machine: &impl ReadMachine,
     ) -> Result<Self, UnrecordedRun> {
-        if let Some(named) = named_machine {
+        if let Some(named) = named_labels {
             let sources = match named_sources.is_empty() {
                 true => vec![default_source()],
                 false => named_sources,
             };
             return Ok(Self {
-                machine: named,
+                labels: named,
                 sources,
             });
         }
@@ -106,7 +107,7 @@ impl PlannedRun {
         match named_sources.is_empty() {
             true => Ok(recorded),
             false => Ok(Self {
-                machine: recorded.machine,
+                labels: recorded.labels,
                 sources: named_sources,
             }),
         }
@@ -119,8 +120,9 @@ impl PlannedRun {
             Ok(None) => return Err(UnrecordedRun::NoManifest { run, manifest }),
             Err(failure) => return Err(UnrecordedRun::ManifestUnreadable(failure)),
         };
-        let recorded =
-            recorded_run_in(&document).map_err(|error| UnrecordedRun::NoRecordedRun {
+        let recorded = serde_json::from_str::<EitherGeneration>(&document)
+            .map(MachineManifest::from)
+            .map_err(|error| UnrecordedRun::NoRecordedRun {
                 manifest: manifest.clone(),
                 cause: error.to_string(),
             })?;
@@ -134,7 +136,7 @@ impl PlannedRun {
                 cause,
             })?;
         Ok(Self {
-            machine: recorded.class,
+            labels: recorded.labels,
             sources,
         })
     }
