@@ -972,6 +972,30 @@ fn gh_is_read_out_of_the_bin_directory_of_its_release_zip() {
 }
 
 #[test]
+fn a_gh_whose_writing_is_cut_off_leaves_nothing_at_its_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let gh = directory.path().join("gh");
+
+    let placed = placed_whole(&gh, |incoming| {
+        fs::write(incoming, b"the first half")?;
+        Err(anyhow!("the write was cut off"))
+    });
+
+    assert!(placed.is_err());
+    assert!(gh.symlink_metadata().is_err());
+}
+
+#[test]
+fn a_gh_written_whole_is_in_place_under_its_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let gh = directory.path().join("gh");
+
+    placed_whole(&gh, |incoming| place_executable(incoming, b"the gh binary")).unwrap();
+
+    assert_eq!(fs::read(&gh).unwrap(), b"the gh binary");
+}
+
+#[test]
 fn a_release_archive_without_gh_in_a_bin_directory_is_refused() {
     let directory = tempfile::tempdir().unwrap();
     let archive_path = tarball_holding(directory.path(), &[("gh_2.89.0/gh", b"misplaced")]);
