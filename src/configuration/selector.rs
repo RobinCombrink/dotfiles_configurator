@@ -62,20 +62,6 @@ impl Selector {
             host: None,
         }
     }
-
-    /// ```
-    /// use dotfiles_configurator::configuration::{MachineClass, Selector};
-    ///
-    /// assert_eq!(Selector::default().repositories_leaf(), "Personal");
-    /// assert_eq!(Selector::of_class(MachineClass::Work).repositories_leaf(), "Work");
-    /// assert_eq!(Selector::of_class(MachineClass::Personal).repositories_leaf(), "Personal");
-    /// ```
-    pub fn repositories_leaf(self) -> &'static str {
-        match self.class {
-            Some(MachineClass::Work) => "Work",
-            Some(MachineClass::Personal) | None => "Personal",
-        }
-    }
 }
 
 impl Display for Selector {

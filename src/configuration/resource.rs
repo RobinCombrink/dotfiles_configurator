@@ -65,6 +65,23 @@ impl Display for ResourceKind {
 }
 
 impl Resource {
+    pub fn repository_named(&self) -> Option<&GitHubRepository> {
+        match self {
+            Resource::Repository(clone) => Some(&clone.repository),
+            Resource::Symlink(symlink) => symlink.source.declared_repository(),
+            Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(
+                SearchPathEntry {
+                    directory: SearchPathDirectory::Repository { repository, .. },
+                },
+            )) => Some(repository),
+            Resource::Application(_)
+            | Resource::Package(_)
+            | Resource::EnvironmentVariable(_)
+            | Resource::Registration(_)
+            | Resource::Command(_) => None,
+        }
+    }
+
     pub fn kind(&self) -> ResourceKind {
         ResourceKind::from(self)
     }

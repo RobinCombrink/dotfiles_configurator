@@ -146,7 +146,7 @@ impl SourceReadings {
         let mut workspaces = BTreeMap::new();
         let mut own_copies = BTreeMap::new();
         for workspace in &desired_state.workspaces {
-            let repository_path = workspace.clone_directory(&workspace.declared().repository);
+            let repository_path = workspace.clone_directory();
             let reading = match machine.read_cargo_workspace(&repository_path) {
                 Ok(reading) => SourceReading::Read(reading),
                 Err(failure) => SourceReading::Unreadable(UnreadableReason::read_failed(failure)),

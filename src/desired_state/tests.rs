@@ -1,11 +1,40 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, MachineClass, RepositoryName, RepositoryOwner, Unreadable,
+        BUILD_GENERATION, EstateDeclaration, MachineClass, RepositoryName, RepositoryOwner,
+        Unreadable,
     },
 };
 
 const REPOSITORIES_ROOT: &str = "/repositories";
+
+fn estate(name: &str) -> EstateName {
+    EstateName::try_from(name).expect("an estate name")
+}
+
+fn owner(login: &str) -> Owner {
+    Owner::try_from(login).expect("an owner")
+}
+
+fn roots() -> Arc<EstateRoots> {
+    EstateRoots::under(
+        Path::new(REPOSITORIES_ROOT),
+        Estates::default()
+            .with(
+                estate("personal"),
+                [owner("Alice")],
+                machine_manifest_document::v1::Account::try_from("Alice").unwrap(),
+            )
+            .and_then(|estates| {
+                estates.with(
+                    estate("work"),
+                    [owner("Employer")],
+                    machine_manifest_document::v1::Account::try_from("Employer").unwrap(),
+                )
+            })
+            .expect("two estates of distinct owners"),
+    )
+}
 const HOME_DIRECTORY: &str = HOME_DIRECTORY_IN_TESTS;
 
 fn dotfiles() -> GitHubRepository {
@@ -45,8 +74,9 @@ fn read_from_the_repository_of(
             owner: RepositoryOwner::from(account),
             repository: RepositoryName::from("dotfiles"),
         }),
-        Path::new(REPOSITORIES_ROOT),
+        &roots(),
     )
+    .unwrap_or_else(|refusal| panic!("{refusal}"))
 }
 
 fn read_from_the_dotfiles_repository(applies_to: &str, body: &str) -> ResolvedConfiguration {
@@ -61,8 +91,9 @@ fn read_from_a_checkout(applies_to: &str, body: &str) -> ResolvedConfiguration {
             AbsoluteDirectory::of(std::env::temp_dir().join("checkout"))
                 .expect("a temporary directory is absolute"),
         ),
-        Path::new(REPOSITORIES_ROOT),
+        &roots(),
     )
+    .unwrap_or_else(|refusal| panic!("{refusal}"))
 }
 
 fn merged(configurations: Vec<ResolvedConfiguration>) -> Result<DesiredState, Irreconcilable> {
@@ -70,8 +101,7 @@ fn merged(configurations: Vec<ResolvedConfiguration>) -> Result<DesiredState, Ir
         configurations,
         RenderedManifest::try_from(crate::configuration::MachineManifest {
             repositories_directory_path: crate::configuration::RepositoriesDirectory::try_from(
-                Path::new(REPOSITORIES_ROOT)
-                    .join(Selector::of_class(MachineClass::Personal).repositories_leaf()),
+                Path::new(REPOSITORIES_ROOT).join("Personal"),
             )
             .expect("a rooted directory"),
             estates: crate::configuration::Estates::default(),
@@ -127,7 +157,7 @@ fn every_change_set_carries_the_machine_manifest() {
 }
 
 #[test]
-fn the_machine_manifest_names_the_repositories_directory_of_the_class_the_run_is_for() {
+fn the_machine_manifest_names_the_repositories_directory_it_was_given() {
     let desired_state = a_readable_set(EMPTY).unwrap();
 
     let manifests: Vec<String> = desired_state
@@ -142,9 +172,7 @@ fn the_machine_manifest_names_the_repositories_directory_of_the_class_the_run_is
         manifests,
         vec![format!(
             "registration machine manifest naming {}",
-            Path::new(REPOSITORIES_ROOT)
-                .join(Selector::of_class(MachineClass::Personal).repositories_leaf())
-                .display()
+            Path::new(REPOSITORIES_ROOT).join("Personal").display()
         )]
     );
 }
@@ -253,7 +281,7 @@ fn a_symlink_out_of_a_clone_waits_for_the_repository_that_holds_it() {
         vec![Requirement::ClonedRepository {
             repository: dotfiles(),
             clone_directory: Path::new(REPOSITORIES_ROOT)
-                .join("Personal")
+                .join("personal")
                 .join("dotfiles"),
         }]
     );
@@ -291,36 +319,114 @@ fn a_symlink_sourced_in_a_declared_repository_waits_for_that_repositorys_clone()
                 owner: RepositoryOwner::from("Alice"),
                 repository: RepositoryName::from("notes"),
             },
-            clone_directory: Path::new(REPOSITORIES_ROOT).join("Personal").join("notes"),
+            clone_directory: Path::new(REPOSITORIES_ROOT).join("personal").join("notes"),
         }]
     );
 }
 
-#[test]
-fn a_configuration_for_work_clones_into_the_work_tree() {
-    let work = ResolvedConfiguration::read(
-        ConfigurationName::from("work"),
-        document("work", EMPTY),
-        SourceLocation::Repository(dotfiles()),
-        Path::new(REPOSITORIES_ROOT),
-    );
-
-    let desired_state = merged(vec![
-        read_from_the_dotfiles_repository("everywhere", EMPTY),
-        work,
-    ])
-    .unwrap();
-
-    let claimed: Vec<Identity> = desired_state
+fn cloned_repositories(desired_state: &DesiredState) -> Vec<Identity> {
+    desired_state
         .resources
         .iter()
         .filter_map(|resource| resource.identity(Path::new(HOME_DIRECTORY)))
-        .collect();
+        .filter(|identity| matches!(identity, Identity::ClonedRepository(_)))
+        .collect()
+}
+
+fn checkout() -> SourceLocation {
+    SourceLocation::Checkout(
+        AbsoluteDirectory::of(std::env::temp_dir().join("checkout"))
+            .expect("a temporary directory is absolute"),
+    )
+}
+
+const DECLARING_STRANGERS_TOOLS: &str = r#""resources": [{
+        "kind": "repository", "owner": "Stranger", "repository": "tools"
+    }]"#;
+
+#[test]
+fn a_repository_clones_into_the_root_of_the_estate_holding_its_owner() {
+    let desired_state = merged(vec![
+        read_from_the_repository_of("Alice", "everywhere", EMPTY),
+        read_from_the_repository_of("Employer", "everywhere", EMPTY),
+    ])
+    .unwrap();
+
+    assert_eq!(
+        cloned_repositories(&desired_state),
+        vec![
+            Identity::ClonedRepository(
+                Path::new(REPOSITORIES_ROOT)
+                    .join("personal")
+                    .join("dotfiles")
+            ),
+            Identity::ClonedRepository(Path::new(REPOSITORIES_ROOT).join("work").join("dotfiles")),
+        ]
+    );
+}
+
+#[test]
+fn a_repository_whose_owner_is_in_no_estate_clones_into_the_estate_its_configuration_declares() {
+    let mut declaring = document("work", DECLARING_STRANGERS_TOOLS);
+    declaring.estate = Some(EstateDeclaration {
+        name: estate("work"),
+        folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from("estates/work"))
+            .expect("a folder within the repository"),
+    });
+    let work = ResolvedConfiguration::read(
+        ConfigurationName::from("work"),
+        declaring,
+        checkout(),
+        &roots(),
+    )
+    .unwrap();
+
+    let desired_state = merged(vec![work]).unwrap();
+
+    assert_eq!(
+        cloned_repositories(&desired_state),
+        vec![Identity::ClonedRepository(
+            Path::new(REPOSITORIES_ROOT).join("work").join("tools")
+        )]
+    );
+}
+
+#[test]
+fn a_configuration_declaring_no_estate_is_refused_for_a_repository_whose_owner_is_in_none() {
+    let refusal = ResolvedConfiguration::read(
+        ConfigurationName::from("personal"),
+        document("personal", DECLARING_STRANGERS_TOOLS),
+        checkout(),
+        &roots(),
+    )
+    .err()
+    .expect("the repository has no estate root");
+
+    assert_eq!(
+        refusal.to_string(),
+        "personal declares repository Stranger/tools, whose owner Stranger is in no estate, and \
+         declares no estate of its own to clone Stranger/tools into. Key Stranger in an \
+         estate's owners, or declare an estate in personal."
+    );
+}
+
+#[test]
+fn a_configuration_read_from_a_repository_whose_owner_is_in_no_estate_is_refused() {
+    let refusal = ResolvedConfiguration::read(
+        ConfigurationName::from("everywhere"),
+        document_acting_as("Stranger", "everywhere", EMPTY),
+        SourceLocation::Repository(GitHubRepository {
+            owner: RepositoryOwner::from("Stranger"),
+            repository: RepositoryName::from("dotfiles"),
+        }),
+        &roots(),
+    )
+    .err()
+    .expect("the source has no estate root");
+
     assert!(
-        claimed.contains(&Identity::ClonedRepository(
-            Path::new(REPOSITORIES_ROOT).join("Work").join("dotfiles")
-        )),
-        "{claimed:?}"
+        matches!(&refusal, Unplaced::Source { repository, .. } if repository.owner.as_ref() == "Stranger"),
+        "{refusal}"
     );
 }
 

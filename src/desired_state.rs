@@ -11,10 +11,13 @@ use {
         currency,
         machine::workspace_reading::WorkspaceReading,
     },
+    github_owner::Owner,
+    machine_manifest_document::{EstateName, v1::Estates},
     std::{
         collections::BTreeMap,
         fmt::{Display, Formatter},
         path::{Path, PathBuf},
+        sync::Arc,
     },
 };
 
@@ -66,19 +69,56 @@ impl FilesRoot {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EstateRoots {
+    root: PathBuf,
+    estates: Estates,
+}
+
+impl EstateRoots {
+    pub fn under(root: &Path, estates: Estates) -> Arc<Self> {
+        Arc::new(Self {
+            root: root.to_path_buf(),
+            estates,
+        })
+    }
+
+    fn estate_holding(&self, owner: &crate::configuration::RepositoryOwner) -> Option<&EstateName> {
+        match Owner::try_from(owner.as_ref()) {
+            Ok(owner) => self.estates.estate_of(&owner),
+            Err(_) => None,
+        }
+    }
+
+    fn clone_directory_in(&self, estate: &EstateName, repository: &GitHubRepository) -> PathBuf {
+        self.root
+            .join(estate.as_str())
+            .join(repository.repository.as_ref())
+    }
+}
+
 // ADR 0027
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigurationOrigin {
     account: GitHubAccount,
     files_root: FilesRoot,
-    repositories_directory: PathBuf,
+    roots: Arc<EstateRoots>,
+    declared_estate: Option<EstateName>,
 }
 
 impl ConfigurationOrigin {
-    fn clone_directory(&self, repository: &GitHubRepository) -> PathBuf {
-        self.repositories_directory
-            .join(repository.repository.as_ref())
+    fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
+        self.roots
+            .estate_holding(&repository.owner)
+            .or(self.declared_estate.as_ref())
+            .map(|estate| self.roots.clone_directory_in(estate, repository))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceOrigin {
+    configuration: ConfigurationOrigin,
+    clone_directory: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +134,7 @@ pub struct Resolved<T, O = Origin> {
 }
 
 pub type ResolvedResource = Resolved<Resource>;
-pub type ResolvedWorkspace = Resolved<CargoWorkspace, ConfigurationOrigin>;
+pub type ResolvedWorkspace = Resolved<CargoWorkspace, WorkspaceOrigin>;
 pub type ResolvedNotice = Resolved<DeclaredNotice, ConfigurationOrigin>;
 
 impl<T, O> Resolved<T, O> {
@@ -110,10 +150,6 @@ impl<T> Resolved<T, ConfigurationOrigin> {
 
     pub fn account(&self) -> &GitHubAccount {
         &self.origin.account
-    }
-
-    pub fn clone_directory(&self, repository: &GitHubRepository) -> PathBuf {
-        self.origin.clone_directory(repository)
     }
 }
 
@@ -147,11 +183,23 @@ impl<T> Resolved<T> {
 
     pub fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
         self.configuration_origin()
-            .map(|origin| origin.clone_directory(repository))
+            .and_then(|origin| origin.clone_directory(repository))
     }
 }
 
 impl ResolvedWorkspace {
+    pub fn files_root(&self) -> &Path {
+        self.origin.configuration.files_root.path()
+    }
+
+    pub fn account(&self) -> &GitHubAccount {
+        &self.origin.configuration.account
+    }
+
+    pub fn clone_directory(&self) -> PathBuf {
+        self.origin.clone_directory.clone()
+    }
+
     pub fn members(&self, reading: &WorkspaceReading) -> Vec<WorkspaceMember> {
         reading
             .members
@@ -169,7 +217,7 @@ impl ResolvedWorkspace {
 pub struct WorkspaceMember {
     crate_name: CrateName,
     repository: GitHubRepository,
-    origin: ConfigurationOrigin,
+    origin: WorkspaceOrigin,
 }
 
 impl WorkspaceMember {
@@ -182,11 +230,11 @@ impl WorkspaceMember {
     }
 
     pub fn account(&self) -> &GitHubAccount {
-        &self.origin.account
+        &self.origin.configuration.account
     }
 
     pub fn clone_directory(&self) -> PathBuf {
-        self.origin.clone_directory(&self.repository)
+        self.origin.clone_directory.clone()
     }
 
     pub fn identity(&self) -> Identity {
@@ -223,8 +271,7 @@ impl ResolvedResource {
 
     pub fn identity(&self, home_directory: &Path) -> Option<Identity> {
         self.value.identity_within(
-            self.configuration_origin()
-                .map(|origin| origin.repositories_directory.as_path()),
+            |repository| self.clone_directory(repository),
             home_directory,
         )
     }
@@ -427,7 +474,7 @@ pub struct ResolvedConfiguration {
     name: ConfigurationName,
     origin: ConfigurationOrigin,
     selector: Selector,
-    workspaces: Vec<CargoWorkspace>,
+    workspaces: Vec<(CargoWorkspace, PathBuf)>,
     resources: Vec<Resource>,
     notices: Vec<DeclaredNotice>,
 }
@@ -437,39 +484,76 @@ impl ResolvedConfiguration {
         name: ConfigurationName,
         configuration: Configuration,
         location: SourceLocation,
-        repositories_root: &Path,
-    ) -> Self {
-        let repositories_directory =
-            repositories_root.join(configuration.applies_to.repositories_leaf());
+        roots: &Arc<EstateRoots>,
+    ) -> Result<Self, Unplaced> {
         let files_root = match location {
-            SourceLocation::Repository(repository) => FilesRoot::Clone {
-                directory: repositories_directory.join(repository.repository.as_ref()),
-                repository,
-            },
+            SourceLocation::Repository(repository) => {
+                let Some(estate) = roots.estate_holding(&repository.owner) else {
+                    return Err(Unplaced::Source {
+                        configuration: name,
+                        repository,
+                    });
+                };
+                FilesRoot::Clone {
+                    directory: roots.clone_directory_in(estate, &repository),
+                    repository,
+                }
+            }
             SourceLocation::Checkout(directory) => FilesRoot::Checkout(directory),
         };
+        let origin = ConfigurationOrigin {
+            account: configuration.github_account,
+            files_root,
+            roots: Arc::clone(roots),
+            declared_estate: configuration
+                .estate
+                .as_ref()
+                .map(|estate| estate.name.clone()),
+        };
 
-        Self {
-            name,
-            origin: ConfigurationOrigin {
-                account: configuration.github_account,
-                files_root,
-                repositories_directory,
-            },
-            selector: configuration.applies_to,
-            workspaces: configuration.workspaces,
-            resources: configuration
-                .resources
-                .into_iter()
-                .chain(
-                    configuration
-                        .estate
-                        .as_ref()
-                        .map(|estate| Resource::Symlink(estate.link())),
-                )
-                .collect(),
-            notices: configuration.notices,
+        let resources: Vec<Resource> = configuration
+            .resources
+            .into_iter()
+            .chain(
+                configuration
+                    .estate
+                    .as_ref()
+                    .map(|estate| Resource::Symlink(estate.link())),
+            )
+            .collect();
+        if let Some((resource, repository)) = resources.iter().find_map(|resource| {
+            resource
+                .repository_named()
+                .filter(|repository| origin.clone_directory(repository).is_none())
+                .map(|repository| (resource, repository))
+        }) {
+            return Err(Unplaced::Declared {
+                configuration: name,
+                declared: resource.to_string(),
+                repository: repository.clone(),
+            });
         }
+
+        let mut workspaces = Vec::new();
+        for workspace in configuration.workspaces {
+            let Some(clone_directory) = origin.clone_directory(&workspace.repository) else {
+                return Err(Unplaced::Declared {
+                    configuration: name,
+                    declared: workspace.to_string(),
+                    repository: workspace.repository,
+                });
+            };
+            workspaces.push((workspace, clone_directory));
+        }
+
+        Ok(Self {
+            name,
+            origin,
+            selector: configuration.applies_to,
+            workspaces,
+            resources,
+            notices: configuration.notices,
+        })
     }
 
     pub fn name(&self) -> &ConfigurationName {
@@ -516,7 +600,13 @@ impl ResolvedConfiguration {
         self.workspaces
             .iter()
             .cloned()
-            .map(|workspace| self.pair(workspace))
+            .map(|(workspace, clone_directory)| Resolved {
+                value: workspace,
+                origin: WorkspaceOrigin {
+                    configuration: self.origin.clone(),
+                    clone_directory,
+                },
+            })
             .collect()
     }
 
@@ -675,6 +765,49 @@ pub struct Claim {
     by: ConfigurationName,
     resource: ResolvedResource,
 }
+
+// ADR 0025
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unplaced {
+    Source {
+        configuration: ConfigurationName,
+        repository: GitHubRepository,
+    },
+    Declared {
+        configuration: ConfigurationName,
+        declared: String,
+        repository: GitHubRepository,
+    },
+}
+
+impl Display for Unplaced {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unplaced::Source {
+                configuration,
+                repository,
+            } => write!(
+                formatter,
+                "{configuration} is read from {repository}, whose owner {} is in no estate, so \
+                 there is no estate root to clone it into. Key {} in an estate's owners.",
+                repository.owner, repository.owner
+            ),
+            Unplaced::Declared {
+                configuration,
+                declared,
+                repository,
+            } => write!(
+                formatter,
+                "{configuration} declares {declared}, whose owner {} is in no estate, and \
+                 declares no estate of its own to clone {repository} into. Key {} in an \
+                 estate's owners, or declare an estate in {configuration}.",
+                repository.owner, repository.owner
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Unplaced {}
 
 #[derive(Debug)]
 pub enum Irreconcilable {
