@@ -534,6 +534,12 @@ impl DesiredState {
             }),
         ));
 
+        let prerequisites_are_reachable = for_every_machine.pair(Resource::EnvironmentVariable(
+            EnvironmentVariable::SearchPathEntry(SearchPathEntry {
+                directory: SearchPathDirectory::Prerequisites,
+            }),
+        ));
+
         // ADR 0030
         let machine_manifest = for_every_machine.pair(Resource::Registration(
             Registration::MachineManifest(machine_manifest),
@@ -541,7 +547,12 @@ impl DesiredState {
 
         let mut resources: Vec<ResolvedResource> = Vec::new();
         let mut undeclared: Vec<Identity> = Vec::new();
-        for carried in [own_currency, own_binaries_are_reachable, machine_manifest] {
+        for carried in [
+            own_currency,
+            own_binaries_are_reachable,
+            prerequisites_are_reachable,
+            machine_manifest,
+        ] {
             if let Some(identity) = carried.identity(home_directory) {
                 claimed.insert(
                     identity.clone(),

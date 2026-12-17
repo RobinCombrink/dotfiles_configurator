@@ -274,6 +274,9 @@ impl Default for FakeMachine {
         );
         machine.hold_user_search_path_entry(machine.binaries_directory());
         machine.hold_user_search_path_entry(machine.cargo_binaries_directory());
+        machine.hold_user_search_path_entry(
+            dotfiles_configurator::prerequisite::prerequisites_within(machine.home_directory()),
+        );
         machine.hold_machine_search_path_entry(machine.cargo_binaries_directory());
         machine.hold_machine_manifest(MachineClass::Personal);
 
