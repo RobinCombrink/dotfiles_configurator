@@ -23,6 +23,7 @@ use {
             dart_reading::DartReading, environment_reading::SearchPathReading,
             release_reading::ReleaseReading, workspace_reading::WorkspaceReading,
         },
+        prerequisite::{self, Prerequisites, SignIn, SignInStanding},
         version::Version,
     },
     std::{
@@ -46,6 +47,7 @@ pub struct SourceReadings {
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
     newest_crates: BTreeMap<CrateName, SourceReading<CrateVersion>>,
     search_path: SourceReading<SearchPathReading>,
+    sign_ins: SourceReading<Vec<SignIn>>,
 }
 
 impl SourceReadings {
@@ -188,7 +190,17 @@ impl SourceReadings {
                     }
                 },
             },
+            sign_ins: read_sign_ins(machine),
         }
+    }
+
+    pub fn sign_in_of(&self, account: &GitHubAccount) -> Result<Option<&SignIn>, Impediment> {
+        Ok(self.sign_ins.read()?.iter().find(|sign_in| {
+            sign_in
+                .account
+                .as_declared()
+                .eq_ignore_ascii_case(account.as_ref())
+        }))
     }
 
     pub fn search_path(&self) -> Result<&SearchPathReading, Impediment> {
@@ -566,13 +578,32 @@ fn assess_declared(
     }
 }
 
+fn read_sign_ins(machine: &impl ReadMachine) -> SourceReading<Vec<SignIn>> {
+    match prerequisite::assessed(machine) {
+        Ok(Prerequisites::Ready { sign_ins, .. }) => SourceReading::Read(sign_ins),
+        Ok(Prerequisites::GhAbsent { .. }) => SourceReading::Read(Vec::new()),
+        Err(unmet) => SourceReading::Unreadable(UnreadableReason::SignInsUnassessed {
+            cause: unmet.to_string(),
+        }),
+    }
+}
+
 // ADR 0004
 fn readiness(
     resource: &ChangeSetResource,
     machine: &impl ReadMachine,
     readings: &SourceReadings,
 ) -> Result<(), Impediment> {
-    for requirement in resource.requirements() {
+    let mut requirements = resource.requirements();
+    if let Some(account) = resource.reaches_github_as()
+        && let Some(sign_in) = readings.sign_in_of(account)?
+    {
+        requirements.push(Requirement::SignedIn {
+            estate: sign_in.estate.clone(),
+            account: account.clone(),
+        });
+    }
+    for requirement in requirements {
         if !requirement_is_met(&requirement, machine, readings)? {
             return Err(Impediment::Absent(requirement));
         }
@@ -596,6 +627,15 @@ fn requirement_is_met(
         Requirement::DartBinariesOnSearchPath => Ok(readings
             .search_path()?
             .carries(&machine.dart_locations().binaries())),
+        Requirement::SignedIn { account, .. } => {
+            Ok(readings.sign_ins.read()?.iter().any(|sign_in| {
+                sign_in
+                    .account
+                    .as_declared()
+                    .eq_ignore_ascii_case(account.as_ref())
+                    && sign_in.standing == SignInStanding::Held
+            }))
+        }
     }
 }
 

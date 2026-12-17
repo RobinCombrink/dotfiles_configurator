@@ -1,5 +1,6 @@
 use {
-    super::resource::GitHubRepository,
+    super::{names::GitHubAccount, resource::GitHubRepository},
+    machine_manifest_document::EstateName,
     std::{fmt::Display, path::PathBuf},
 };
 
@@ -51,6 +52,10 @@ pub enum Requirement {
     // ADR 0040
     CargoBinariesOnSearchPath,
     DartBinariesOnSearchPath,
+    SignedIn {
+        estate: EstateName,
+        account: GitHubAccount,
+    },
 }
 
 impl Display for Requirement {
@@ -66,6 +71,10 @@ impl Display for Requirement {
             Requirement::DartBinariesOnSearchPath => {
                 formatter.write_str("the bin directory dart install writes to is missing from PATH")
             }
+            Requirement::SignedIn { estate, account } => write!(
+                formatter,
+                "{account}, the {estate} estate's account, is not signed in to gh"
+            ),
         }
     }
 }

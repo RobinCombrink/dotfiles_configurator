@@ -363,6 +363,10 @@ impl SignInsDue {
         }
     }
 
+    pub fn are_due(&self) -> bool {
+        !self.sign_ins.is_empty()
+    }
+
     pub fn converged(
         &self,
         machine: &impl WriteMachine,

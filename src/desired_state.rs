@@ -1,10 +1,11 @@
 use {
     crate::{
         configuration::{
-            Application, CargoWorkspace, Configuration, ConfigurationName, CrateName,
-            DeclaredNotice, EnvironmentVariable, GitHubAccount, GitHubRepository, Identity,
-            LinkSource, Migration, NotRooted, Notice, Registration, RenderedManifest, Requirement,
-            Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
+            Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
+            CrateName, DeclaredNotice, EnvironmentVariable, GitHubAccount, GitHubRepository,
+            Identity, LinkSource, Migration, NotRooted, Notice, Registration, RenderedManifest,
+            Requirement, Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector,
+            Tool,
         },
         configuration_source::AbsoluteDirectory,
         currency,
@@ -207,6 +208,22 @@ impl ResolvedResource {
         }
     }
 
+    pub fn reaches_github_as(&self) -> Option<&GitHubAccount> {
+        let reaches = match &self.value {
+            Resource::Repository(_) | Resource::Application(Application::ReleasedBinary(_)) => true,
+            Resource::Application(Application::Installer(installer)) => match installer.source {
+                ApplicationSource::GitHubRelease { .. } => true,
+                ApplicationSource::Uri { .. } => false,
+            },
+            Resource::Package(_)
+            | Resource::EnvironmentVariable(_)
+            | Resource::Symlink(_)
+            | Resource::Registration(_)
+            | Resource::Command(_) => false,
+        };
+        reaches.then(|| self.account())
+    }
+
     pub fn requirements(&self) -> Vec<Requirement> {
         let mut requirements = self.value.tool_requirements();
         requirements.extend(self.files_requirement());
@@ -285,6 +302,15 @@ impl ChangeSetResource {
             ChangeSetResource::Member(member) => member.requirements(),
             #[cfg(target_family = "windows")]
             ChangeSetResource::CargoBinariesFirst => Vec::new(),
+        }
+    }
+
+    pub fn reaches_github_as(&self) -> Option<&GitHubAccount> {
+        match self {
+            ChangeSetResource::Declared(resource) => resource.reaches_github_as(),
+            ChangeSetResource::Member(member) => Some(member.account()),
+            #[cfg(target_family = "windows")]
+            ChangeSetResource::CargoBinariesFirst => None,
         }
     }
 
