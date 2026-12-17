@@ -992,6 +992,17 @@ impl ReadMachine for LocalMachine<'_, '_> {
         })
     }
 
+    fn signed_in_reach(
+        &self,
+        gh: &Path,
+        account: &estates::Account,
+    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused> {
+        Ok(match gh_at(gh).assess(account)? {
+            estates::Assessment::Held(reached) => Some(reached),
+            estates::Assessment::Expired | estates::Assessment::Absent => None,
+        })
+    }
+
     async fn newest_published_crate(
         &self,
         crate_name: &CrateName,
@@ -1256,8 +1267,8 @@ impl WriteMachine for LocalMachine<'_, '_> {
         gh: &Path,
         account: &estates::Account,
         within: std::time::Duration,
-    ) -> Result<(), estates::SignInRefused> {
-        gh_at(gh).sign_in(account, within).map(|_| ())
+    ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused> {
+        gh_at(gh).sign_in(account, within)
     }
 
     async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {

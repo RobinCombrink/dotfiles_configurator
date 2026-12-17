@@ -249,7 +249,10 @@ fn signing_in(
     machine: &FakeMachine,
     asking: Asking,
     as_account: &str,
-) -> (Result<(), SignInUnmet>, Vec<String>) {
+) -> (
+    Result<estates::Reached<estates::Read>, SignInUnmet>,
+    Vec<String>,
+) {
     let gh = with_gh(machine);
     let mut announced = Vec::new();
     let signed = signed_in(machine, &gh, asking, &account(as_account), &mut |line| {
