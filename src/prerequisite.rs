@@ -18,8 +18,6 @@ use crate::{
 const GH_OWNER: &str = "cli";
 const GH_REPOSITORY: &str = "cli";
 const BINARIES_DIRECTORY: &str = "bin";
-const ESTATES_DIRECTORY: &str = "estates";
-const ESTATE_FILE: &str = "estate.json";
 
 pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
@@ -282,10 +280,8 @@ fn installed_estates(
 pub(crate) fn installed_estate_files(
     machine: &impl ReadMachine,
 ) -> Result<Vec<(EstateName, EstateFile)>, PrerequisiteUnmet> {
-    let estates_directory = machine
-        .home_directory()
-        .join(MANIFEST_DIRECTORY)
-        .join(ESTATES_DIRECTORY);
+    let home = machine.home_directory();
+    let estates_directory = estates::estates_directory_within(home);
     if !machine.path_exists(&estates_directory) {
         return Ok(Vec::new());
     }
@@ -304,7 +300,7 @@ pub(crate) fn installed_estate_files(
         else {
             continue;
         };
-        let file = folder.join(ESTATE_FILE);
+        let file = estates::estate_file_within(home, &name);
         let Some(text) = machine
             .text_file_at(&file)
             .map_err(|failure| unread(&folder, failure.to_string()))?

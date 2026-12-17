@@ -256,9 +256,12 @@ impl Estates {
     }
 }
 
+pub fn estates_directory_within(home: &Path) -> PathBuf {
+    home.join(MANIFEST_DIRECTORY).join(ESTATES_DIRECTORY)
+}
+
 pub fn estate_file_within(home: &Path, estate: &EstateName) -> PathBuf {
-    home.join(MANIFEST_DIRECTORY)
-        .join(ESTATES_DIRECTORY)
+    estates_directory_within(home)
         .join(estate.as_str())
         .join(ESTATE_FILE)
 }

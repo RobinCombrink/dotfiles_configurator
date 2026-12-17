@@ -568,3 +568,26 @@ fn a_listed_estate_naming_no_account_refuses_the_load() {
 
     assert_eq!(field, ".");
 }
+
+#[test]
+fn the_estates_directory_is_the_estates_folder_of_the_manifest_directory() {
+    let home = PathBuf::from("home");
+
+    assert_eq!(
+        estates_directory_within(&home),
+        home.join(".dotconfig").join("estates")
+    );
+}
+
+#[test]
+fn an_estates_file_is_its_estate_json_in_its_folder_of_the_estates_directory() {
+    let home = PathBuf::from("home");
+    let estate = EstateName::try_from("work").expect("an estate name");
+
+    assert_eq!(
+        estate_file_within(&home, &estate),
+        estates_directory_within(&home)
+            .join("work")
+            .join("estate.json")
+    );
+}
