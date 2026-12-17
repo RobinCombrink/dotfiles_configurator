@@ -455,12 +455,27 @@ fn temporary_checkout(name: &str) -> PathBuf {
 }
 
 fn write_configuration(checkout: &Path, file_name: &str, applies_to: &str, resources: &str) {
+    let slots = match applies_to {
+        "everywhere" => r#""slots_per_bank": 2,"#,
+        _ => "",
+    };
+    write_configuration_declaring(checkout, file_name, applies_to, slots, resources);
+}
+
+fn write_configuration_declaring(
+    checkout: &Path,
+    file_name: &str,
+    applies_to: &str,
+    slots: &str,
+    resources: &str,
+) {
     let applies_to = selector_written(applies_to);
     let contents = format!(
         r#"{{
                 "version": "{BUILD_GENERATION}",
                 "applies_to": {applies_to},
                 "github_account": "Alice",
+                {slots}
                 "resources": [{resources}]
             }}"#
     );
@@ -939,4 +954,20 @@ fn selector_written(applies_to: &str) -> String {
         "everywhere" => "{}".to_owned(),
         class => format!(r#"{{ "class": "{class}" }}"#),
     }
+}
+
+#[tokio::test]
+async fn a_set_declaring_no_slots_per_bank_is_refused_at_load() {
+    let checkout = temporary_checkout("a_set_declaring_no_slots_per_bank_is_refused_at_load");
+    write_configuration_declaring(&checkout, "everywhere.dotconfig.json", "everywhere", "", "");
+    write_configuration_declaring(&checkout, "personal.dotconfig.json", "personal", "", "");
+
+    let error = load_from(&checkout, MachineClass::Personal)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        LoadFailure::SlotsPerBank(SlotsPerBankUnsettled::Undeclared)
+    ));
 }

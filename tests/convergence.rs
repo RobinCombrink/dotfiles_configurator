@@ -1973,11 +1973,6 @@ fn manifest_gives_each_bank(world: &mut MachineWorld, slots: u64) {
     );
 }
 
-#[then(expr = "the machine's manifest names no slots per bank")]
-fn manifest_names_no_slots_per_bank(world: &mut MachineWorld) {
-    assert_eq!(slots_per_bank_in(&world.loaded_manifest()), None);
-}
-
 #[then(expr = "Alice's machine holds a manifest giving each bank {int} slots")]
 fn machine_holds_a_manifest_giving_each_bank(world: &mut MachineWorld, slots: u64) {
     let held = world
@@ -2616,8 +2611,9 @@ async fn alice_plans_her_configurations_for_a_personal_machine(world: &mut Machi
 }
 
 fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<ConfigurationSource> {
+    let documents = declaring_slots_where_none_do(&world.documents, &world.employers_documents);
     let directory = write_configurations(
-        &world.documents,
+        &documents,
         &world.stray_file_names,
         world.configurations_are_inside_a_checkout,
     );
@@ -2721,6 +2717,59 @@ fn named_from_a_checkout_beside(checkout: &Path) -> ConfigurationSource {
         &AbsoluteDirectory::of(beside).expect("a temporary directory is absolute"),
     )
     .expect("a local source names a directory relative to the working directory")
+}
+
+const SLOTS_PER_BANK: &str = "slots_per_bank";
+
+fn declares_slots(document: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(document)
+        .is_ok_and(|parsed| parsed.get(SLOTS_PER_BANK).is_some())
+}
+
+fn selects_every_machine(document: &serde_json::Value) -> bool {
+    match document.get("applies_to") {
+        Some(serde_json::Value::Object(axes)) => axes.is_empty(),
+        Some(serde_json::Value::String(written)) => written == "everywhere",
+        _ => false,
+    }
+}
+
+fn parsed_if_json(document: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(document).ok()
+}
+
+fn declaring_slots_where_none_do(documents: &[String], others: &[String]) -> Vec<String> {
+    if documents
+        .iter()
+        .chain(others)
+        .any(|document| declares_slots(document))
+    {
+        return documents.to_vec();
+    }
+    let parsed: Vec<Option<serde_json::Value>> = documents
+        .iter()
+        .map(|document| parsed_if_json(document))
+        .collect();
+    let chosen = parsed
+        .iter()
+        .position(|document| document.as_ref().is_some_and(selects_every_machine))
+        .or_else(|| {
+            parsed
+                .iter()
+                .position(|document| document.as_ref().is_some_and(serde_json::Value::is_object))
+        });
+    documents
+        .iter()
+        .zip(parsed)
+        .enumerate()
+        .map(|(position, (written, parsed))| match (chosen, parsed) {
+            (Some(chosen), Some(mut document)) if chosen == position => {
+                document[SLOTS_PER_BANK] = serde_json::json!(2);
+                document.to_string()
+            }
+            _ => written.clone(),
+        })
+        .collect()
 }
 
 fn write_configurations(

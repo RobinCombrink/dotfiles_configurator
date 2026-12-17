@@ -318,12 +318,6 @@ Feature: Loading a configuration
       | 2     |
       | 3     |
 
-  Scenario: Configurations declaring no slots per bank leave the manifest naming none
-    Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
-    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then the machine's manifest names no slots per bank
-
   Scenario: Two configurations declaring how many slots a bank holds are refused
     Given Alice has a configuration for every machine giving each bank 2 slots
     And Alice has a configuration for personal machines giving each bank 2 slots

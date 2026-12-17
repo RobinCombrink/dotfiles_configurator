@@ -5,7 +5,7 @@ use {
             GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
             ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
             RepositoriesDirectory, RepositoryName, RepositoryOwner, Selector,
-            SlotsPerBankDeclaredTwice, Unreadable, parse_configuration, resolve_estates,
+            SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
             resolve_slots_per_bank,
         },
         desired_state::{DesiredState, Irreconcilable, ResolvedConfiguration, SourceLocation},
@@ -286,7 +286,7 @@ pub async fn load_desired_state(
     let machine_manifest = RenderedManifest::try_from(MachineManifest {
         repositories_directory_path,
         estates,
-        slots_per_bank,
+        slots_per_bank: Some(slots_per_bank),
         recorded_run: RecordedRun {
             class: labels.class,
             configuration_sources: sources.iter().map(ConfigurationSource::recorded).collect(),
@@ -461,7 +461,7 @@ pub enum LoadFailure {
     },
     SourceOutsideACheckout(PathBuf),
     Estates(EstateConflict),
-    SlotsPerBank(SlotsPerBankDeclaredTwice),
+    SlotsPerBank(SlotsPerBankUnsettled),
     Irreconcilable(Irreconcilable),
 }
 
