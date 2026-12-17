@@ -72,9 +72,9 @@ the zip-only reader of
   `Personal` and `Work` directories are the same paths, so no clone moves. On Linux they are new
   directories, and a clone under the old `Personal` or `Work` is not moved.
 - **The program's own resources belong to the run**, which carries no account, files root or
-  estate root. The configurator's release is read without an account unless a configuration also
-  declares a binary released from the configurator's repository; that configuration's account then
-  reads it, as any repository is read as the first configuration declaring a binary from it.
+  estate root. The configurator's release is read without an account, even where a configuration
+  also declares a binary released from the configurator's repository, and so is the newer build a
+  configuration this build cannot read asks for.
 - **Until the manifest is written at version 2**, the version 1 manifest a run writes names the
   repositories root joined with `Personal` or `Work` as its repositories directory, so a version 1
   reader still recovers the root as that directory's parent; nothing clones there.
