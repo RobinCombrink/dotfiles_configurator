@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A configuration selects the machines it applies to by their labels
@@ -63,6 +63,18 @@ the zip-only reader of
 - **One source may hold configurations for several estates**, since each repository's estate root
   follows its owner's estate; the refusal of a source spanning two estate roots goes.
 - **Every repository a loaded set declares has an estate root**, or the set is refused when it
-  loads.
+  loads. A repository clones into the root of the estate whose owners include its owner; one whose
+  owner no estate holds clones into the estate its declaring configuration declares, and a
+  configuration declaring none is refused naming the resource. A configuration read from a
+  repository clones that repository into the root of the estate holding its owner, and is refused
+  when no estate does: a configuration's own estate never places its source.
 - **An estate root's name keeps the estate's spelling**, `personal` and `work`; on Windows the existing
-  `Personal` and `Work` directories are the same paths, so no clone moves.
+  `Personal` and `Work` directories are the same paths, so no clone moves. On Linux they are new
+  directories, and a clone under the old `Personal` or `Work` is not moved.
+- **The program's own resources belong to the run**, which carries no account, files root or
+  estate root. The configurator's release is read without an account unless a configuration also
+  declares a binary released from the configurator's repository; that configuration's account then
+  reads it, as any repository is read as the first configuration declaring a binary from it.
+- **Until the manifest is written at version 2**, the version 1 manifest a run writes names the
+  repositories root joined with `Personal` or `Work` as its repositories directory, so a version 1
+  reader still recovers the root as that directory's parent; nothing clones there.

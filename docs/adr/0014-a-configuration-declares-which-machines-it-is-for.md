@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0051](0051-a-machine-applies-a-configuration-for-its-host.md)
 ---
 
 # A configuration declares which machines it is for
