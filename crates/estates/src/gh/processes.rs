@@ -66,9 +66,12 @@ pub(crate) fn attended_within(
     }
 }
 
-fn gh_command(started: &Started, arguments: &[&str]) -> Command {
+pub(crate) fn gh_command(started: &Started, arguments: &[&str]) -> Command {
     let mut command = unredirected(&started.program);
     for variable in TOKEN_VARIABLES {
+        command.env_remove(variable);
+    }
+    for variable in &started.cleared {
         command.env_remove(variable);
     }
     command.envs(started.variables.iter().map(|(name, value)| (name, value)));

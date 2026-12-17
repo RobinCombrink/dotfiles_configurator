@@ -3,8 +3,10 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use clock::{Clock, FakeClock};
 
-use super::{Attending, POLLED_EVERY, attended_within};
-use crate::gh::Attended;
+use std::{ffi::OsStr, path::PathBuf};
+
+use super::{Attending, POLLED_EVERY, attended_within, gh_command};
+use crate::gh::{Attended, Started};
 
 const DEADLINE: Duration = Duration::from_secs(600);
 
@@ -81,4 +83,25 @@ fn a_sign_in_finishing_before_its_deadline_is_left_to_finish() {
         Ok(Attended::Finished { succeeded: true })
     ));
     assert!(!sign.ended);
+}
+
+#[test]
+fn a_gh_started_clearing_a_variable_is_started_without_it() {
+    let started = Started {
+        program: PathBuf::from("gh"),
+        variables: vec![("SAMPLE_MARK".into(), "1".into())],
+        cleared: vec!["GH_CONFIG_DIR".into()],
+    };
+
+    let command = gh_command(&started, &["auth", "status"]);
+
+    let environment: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+    assert!(
+        environment.contains(&(OsStr::new("GH_CONFIG_DIR"), None)),
+        "{environment:?}"
+    );
+    assert!(
+        environment.contains(&(OsStr::new("SAMPLE_MARK"), Some(OsStr::new("1")))),
+        "{environment:?}"
+    );
 }
