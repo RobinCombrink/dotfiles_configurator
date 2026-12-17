@@ -963,8 +963,8 @@ fn gh_is_read_out_of_the_bin_directory_of_its_release_zip() {
     let archive_path = archive_holding(
         directory.path(),
         &[
-            ("gh_2.89.0_windows_amd64/LICENSE", b"license"),
-            ("gh_2.89.0_windows_amd64/bin/gh.exe", b"the gh binary"),
+            ("LICENSE", b"license"),
+            ("bin/gh.exe", b"the gh binary"),
         ],
     );
 
