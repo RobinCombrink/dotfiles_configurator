@@ -18,7 +18,7 @@ use {
         confirmation::Operator,
         convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::SelfReplacement,
-        desired_state::{DesiredState, ResolvedConfiguration, SourceLocation},
+        desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
         prerequisite::SignInsDue,
         reporting::{RunKind, RunReport, Screen},
     },
@@ -124,12 +124,42 @@ pub async fn enacted_signing_in(
     }
 }
 
+pub fn estate_roots() -> Arc<EstateRoots> {
+    let account = |login: &str| {
+        machine_manifest_document::v1::Account::try_from(login).expect("an account login")
+    };
+    let owner = |login: &str| github_owner::Owner::try_from(login).expect("an owner login");
+    let estate = |name: &str| {
+        dotfiles_configurator::configuration::EstateName::try_from(name).expect("an estate name")
+    };
+    EstateRoots::under(
+        &repositories_root_path(),
+        Estates::default()
+            .with(
+                estate("personal"),
+                ["Alice", "AliceTools", "flutter"].map(owner),
+                account("Alice"),
+            )
+            .and_then(|estates| {
+                estates.with(
+                    estate("work"),
+                    ["Employer", "Vendor"].map(owner),
+                    account("Employer"),
+                )
+            })
+            .expect("two estates of distinct owners"),
+    )
+}
+
 pub const RECORDED_SOURCE: &str = "github:Alice/dotfiles/config";
 
 pub fn manifest_for(machine: MachineClass) -> MachineManifest {
     MachineManifest {
         repositories_directory_path: RepositoriesDirectory::try_from(
-            repositories_root_path().join(Selector::of_class(machine).repositories_leaf()),
+            repositories_root_path().join(match machine {
+                MachineClass::Personal => "Personal",
+                MachineClass::Work => "Work",
+            }),
         )
         .expect("a rooted directory"),
         estates: Estates::default(),
@@ -243,14 +273,16 @@ pub fn read_as_two_accounts(
                 ConfigurationName::from("everywhere.dotconfig.json"),
                 everywhere,
                 SourceLocation::Checkout(dotfiles_checkout()),
-                &repositories_root_path(),
-            ),
+                &estate_roots(),
+            )
+            .unwrap_or_else(|refusal| panic!("{refusal}")),
             ResolvedConfiguration::read(
                 ConfigurationName::from("work.dotconfig.json"),
                 work,
                 SourceLocation::Repository(employers_repository()),
-                &repositories_root_path(),
-            ),
+                &estate_roots(),
+            )
+            .unwrap_or_else(|refusal| panic!("{refusal}")),
         ],
         rendered(manifest_for(MachineClass::Work)),
         &home_directory_path(),
@@ -291,14 +323,16 @@ fn read_from(
                 ConfigurationName::from("everywhere.dotconfig.json"),
                 everywhere,
                 location.clone(),
-                &repositories_root_path(),
-            ),
+                &estate_roots(),
+            )
+            .unwrap_or_else(|refusal| panic!("{refusal}")),
             ResolvedConfiguration::read(
                 ConfigurationName::from("personal.dotconfig.json"),
                 personal,
                 location,
-                &repositories_root_path(),
-            ),
+                &estate_roots(),
+            )
+            .unwrap_or_else(|refusal| panic!("{refusal}")),
         ],
         rendered(manifest_for(MachineClass::Personal)),
         &home_directory_path(),

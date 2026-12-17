@@ -2,13 +2,15 @@ use {
     crate::{
         configuration::{
             Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
-            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
-            ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
-            RepositoriesDirectory, RepositoryName, RepositoryOwner, Selector,
-            SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
-            resolve_slots_per_bank,
+            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineClass, MachineManifest,
+            Migration, Notice, ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
+            RepositoriesDirectory, RepositoryName, RepositoryOwner, SlotsPerBankUnsettled,
+            Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
         },
-        desired_state::{DesiredState, Irreconcilable, ResolvedConfiguration, SourceLocation},
+        desired_state::{
+            DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, SourceLocation,
+            Unplaced,
+        },
         github,
         source_reader::SourceReaders,
     },
@@ -209,8 +211,7 @@ pub async fn load_desired_state(
     }
 
     let mut read: Vec<(ParsedConfiguration, ReadFrom)> = Vec::new();
-    for (source, pinned, from_this_source) in per_source {
-        refuse_two_trees_for_one_source(source, &from_this_source)?;
+    for (_, pinned, from_this_source) in per_source {
         let read_from = pinned.files_come_from()?;
         read.extend(
             from_this_source
@@ -261,6 +262,7 @@ pub async fn load_desired_state(
 
     let mut migrations: Vec<Migration> = Vec::new();
     let mut announcements: Vec<Notice> = Vec::new();
+    let roots = EstateRoots::under(repositories_root, estates.clone());
     let mut resolved: Vec<ResolvedConfiguration> = Vec::new();
     for (loaded, read_from) in applicable {
         match loaded.pending {
@@ -268,16 +270,19 @@ pub async fn load_desired_state(
             Pending::Rewriting(migration) => migrations.push(migration),
             Pending::Announcing(notice) => announcements.push(notice),
         }
-        resolved.push(ResolvedConfiguration::read(
-            loaded.name,
-            loaded.configuration,
-            read_from.location(),
-            repositories_root,
-        ));
+        resolved.push(
+            ResolvedConfiguration::read(
+                loaded.name,
+                loaded.configuration,
+                read_from.location(),
+                &roots,
+            )
+            .map_err(LoadFailure::Unplaced)?,
+        );
     }
 
     let repositories_directory_path = RepositoriesDirectory::try_from(
-        repositories_root.join(Selector::of_class(labels.class).repositories_leaf()),
+        repositories_root.join(version_1_directory_leaf(labels.class)),
     )
     .map_err(|refusal| {
         LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal))
@@ -453,14 +458,9 @@ pub enum LoadFailure {
     },
     NoConfigurationFound(Vec<ConfigurationSource>),
     NoneAppliesTo(Labels),
-    // ADR 0025
-    TwoTrees {
-        source: ConfigurationSource,
-        first: Selector,
-        second: Selector,
-    },
     SourceOutsideACheckout(PathBuf),
     Estates(EstateConflict),
+    Unplaced(Unplaced),
     SlotsPerBank(SlotsPerBankUnsettled),
     Irreconcilable(Irreconcilable),
 }
@@ -482,7 +482,7 @@ impl LoadFailure {
             }
             | LoadFailure::NoConfigurationFound(_)
             | LoadFailure::NoneAppliesTo(_)
-            | LoadFailure::TwoTrees { .. }
+            | LoadFailure::Unplaced(_)
             | LoadFailure::SourceOutsideACheckout(_)
             | LoadFailure::Estates(_)
             | LoadFailure::SlotsPerBank(_)
@@ -520,17 +520,6 @@ impl Display for LoadFailure {
                 labels.class.described(),
                 labels.host
             ),
-            LoadFailure::TwoTrees {
-                source,
-                first,
-                second,
-            } => write!(
-                formatter,
-                "{source} holds a configuration for {first}, which clones under {}, and one for \
-                 {second}, which clones under {}. One source cannot be cloned into two trees.",
-                first.repositories_leaf(),
-                second.repositories_leaf()
-            ),
             LoadFailure::SourceOutsideACheckout(directory) => write!(
                 formatter,
                 "{} is inside no checkout, so there is nothing to read a configuration's files \
@@ -538,6 +527,7 @@ impl Display for LoadFailure {
                 directory.display()
             ),
             LoadFailure::Estates(conflict) => Display::fmt(conflict, formatter),
+            LoadFailure::Unplaced(unplaced) => Display::fmt(unplaced, formatter),
             LoadFailure::SlotsPerBank(conflict) => Display::fmt(conflict, formatter),
             LoadFailure::Irreconcilable(reason) => Display::fmt(reason, formatter),
         }
@@ -546,30 +536,11 @@ impl Display for LoadFailure {
 
 impl std::error::Error for LoadFailure {}
 
-// ADR 0025
-fn refuse_two_trees_for_one_source(
-    source: &ConfigurationSource,
-    parsed: &[ParsedConfiguration],
-) -> Result<(), LoadFailure> {
-    let contexts = parsed
-        .iter()
-        .map(|parsed| parsed.reading.configuration.applies_to);
-
-    let Some(first) = contexts.clone().next() else {
-        return Ok(());
-    };
-    let Some(second) = contexts
-        .into_iter()
-        .find(|context| context.repositories_leaf() != first.repositories_leaf())
-    else {
-        return Ok(());
-    };
-
-    Err(LoadFailure::TwoTrees {
-        source: source.clone(),
-        first,
-        second,
-    })
+fn version_1_directory_leaf(class: MachineClass) -> &'static str {
+    match class {
+        MachineClass::Personal => "Personal",
+        MachineClass::Work => "Work",
+    }
 }
 
 // ADR 0020

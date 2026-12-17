@@ -27,14 +27,6 @@ Feature: Loading a configuration
     Then loading is refused
     And the refusal mentions "personal"
 
-  Scenario: A source whose configurations belong in two trees is refused
-    Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
-    And Alice has a configuration for work machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then loading is refused
-    And the refusal mentions "two trees"
-    And the refusal mentions "and one for machines of class work, which clones under Work"
-
   Scenario: A file that is not a configuration is left where it lies
     Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
     And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
@@ -321,7 +313,8 @@ Feature: Loading a configuration
     And the refusal mentions "two or three"
 
   Scenario: A symlink sourced in a repository its configuration declares is read
-    Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
+    Given Alice has a configuration for every machine declaring the estate "personal"
+    And the estate "personal" keys the owners "Alice"
     And Alice has a configuration for personal machines declaring "Alice/notes" and linking ".claude/skills/common" to "plugins/common" in it
     When Alice loads her configurations for a personal machine
     Then the desired state links ".claude/skills/common"

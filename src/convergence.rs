@@ -482,7 +482,7 @@ fn planned_withdrawals(
     let mut declared = BTreeSet::new();
     for workspace in &desired_state.workspaces {
         let repository = &workspace.declared().repository;
-        let clone_directory = workspace.clone_directory(repository);
+        let clone_directory = workspace.clone_directory();
         match readings.workspace(&clone_directory) {
             Ok(Some(reading)) => {
                 declared.extend(

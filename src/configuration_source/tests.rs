@@ -586,11 +586,7 @@ async fn a_relative_repositories_root_is_refused_at_load_naming_the_directory() 
     else {
         panic!("expected the relative directory to be refused, got {error:?}");
     };
-    assert_eq!(
-        refusal.0,
-        Path::new("Repositories")
-            .join(Selector::of_class(MachineClass::Personal).repositories_leaf())
-    );
+    assert_eq!(refusal.0, Path::new("Repositories").join("Personal"));
 }
 
 #[tokio::test]
@@ -673,17 +669,14 @@ async fn a_file_without_the_configuration_suffix_is_not_read_at_all() {
 }
 
 #[tokio::test]
-async fn a_source_holding_configurations_of_two_trees_is_refused_by_the_trees_it_names() {
-    let checkout = temporary_checkout("two_trees");
+async fn a_source_holding_configurations_for_every_machine_and_for_work_loads() {
+    let checkout = temporary_checkout("two_classes");
     write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
     write_configuration(&checkout, "work.dotconfig.json", "work", "");
 
-    let error = load_from(&checkout, MachineClass::Work).await.unwrap_err();
+    let loaded = load_from(&checkout, MachineClass::Work).await;
 
-    assert!(
-        error.to_string().contains("Personal") && error.to_string().contains("Work"),
-        "{error}"
-    );
+    assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
 
 #[tokio::test]

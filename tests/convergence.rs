@@ -3604,9 +3604,14 @@ fn under_alices_home(world: &MachineWorld, path: &str) -> PathBuf {
 }
 
 fn clone_directory_of(owner_and_name: &str) -> PathBuf {
+    let repository = named_repository(owner_and_name);
+    let estate = match repository.owner.as_ref() {
+        "Employer" | "Vendor" => "work",
+        _ => "personal",
+    };
     repositories_root_path()
-        .join("Personal")
-        .join(named_repository(owner_and_name).repository.as_ref())
+        .join(estate)
+        .join(repository.repository.as_ref())
 }
 
 fn inside_the_clone_of(owner_and_name: &str, path: &str) -> PathBuf {

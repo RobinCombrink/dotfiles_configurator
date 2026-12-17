@@ -28,8 +28,7 @@ pub fn resolve(
         .collect();
 
     for workspace in &desired_state.workspaces {
-        let repository = &workspace.declared().repository;
-        match readings.workspace(&workspace.clone_directory(repository)) {
+        match readings.workspace(&workspace.clone_directory()) {
             Ok(Some(reading)) => resources.extend(
                 workspace
                     .members(reading)

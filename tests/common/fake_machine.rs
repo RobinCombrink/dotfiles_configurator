@@ -226,7 +226,7 @@ pub fn repositories_root_path() -> PathBuf {
 }
 
 pub fn dotfiles_repository_path() -> PathBuf {
-    repositories_root_path().join("Personal").join("dotfiles")
+    repositories_root_path().join("personal").join("dotfiles")
 }
 
 impl Default for FakeMachine {
