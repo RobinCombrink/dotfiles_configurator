@@ -107,7 +107,7 @@ pub async fn head_commit(
 }
 
 pub fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
-    let detail = failure.to_string();
+    let detail = told_with_causes(failure);
     match failure {
         octocrab::Error::GitHub { source, .. }
             if refuses_the_account(source.status_code.as_u16(), &source.message) =>
@@ -116,6 +116,17 @@ pub fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
         }
         _ => HeadUnread::Unasked(detail),
     }
+}
+
+fn told_with_causes(failure: &(dyn std::error::Error + 'static)) -> String {
+    let mut told = failure.to_string();
+    let mut cause = failure.source();
+    while let Some(current) = cause {
+        told.push_str(": ");
+        told.push_str(&current.to_string());
+        cause = current.source();
+    }
+    told
 }
 
 fn refuses_the_account(status: u16, message: &str) -> bool {

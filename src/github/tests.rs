@@ -59,3 +59,18 @@ fn a_rate_limited_read_is_a_failure_to_ask_and_not_a_refusal() {
 fn a_server_failure_is_a_failure_to_ask_and_not_a_refusal() {
     assert!(!refuses_the_account(502, "Bad Gateway"));
 }
+
+#[test]
+fn a_failure_to_ask_github_is_told_with_its_causes() {
+    let failure = octocrab::Error::Other {
+        source: Box::new(std::io::Error::other("the connection was reset")),
+        backtrace: std::backtrace::Backtrace::disabled(),
+    };
+
+    let unread = head_unread_of(&failure);
+
+    assert!(
+        matches!(&unread, HeadUnread::Unasked(detail) if detail.contains("the connection was reset")),
+        "{unread:?}"
+    );
+}
