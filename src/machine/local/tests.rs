@@ -978,3 +978,12 @@ fn a_release_archive_without_gh_in_a_bin_directory_is_refused() {
 
     assert!(gh_out_of(&archive_path).is_err());
 }
+
+#[test]
+fn a_gh_the_configurator_starts_runs_without_its_own_configuration_directory() {
+    let gh = gh_at(&crate::prerequisite::gh_within(Path::new("home")));
+
+    let cleared: Vec<&std::ffi::OsStr> = gh.cleared().collect();
+
+    assert_eq!(cleared, vec![std::ffi::OsStr::new("GH_CONFIG_DIR")]);
+}

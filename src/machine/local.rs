@@ -985,7 +985,7 @@ impl ReadMachine for LocalMachine<'_, '_> {
         gh: &Path,
         account: &estates::Account,
     ) -> Result<SignInStanding, estates::TokenRefused> {
-        Ok(match estates::Gh::at(gh.to_path_buf()).assess(account)? {
+        Ok(match gh_at(gh).assess(account)? {
             estates::Assessment::Held(_) => SignInStanding::Held,
             estates::Assessment::Expired => SignInStanding::Expired,
             estates::Assessment::Absent => SignInStanding::Absent,
@@ -1257,9 +1257,7 @@ impl WriteMachine for LocalMachine<'_, '_> {
         account: &estates::Account,
         within: std::time::Duration,
     ) -> Result<(), estates::SignInRefused> {
-        estates::Gh::at(gh.to_path_buf())
-            .sign_in(account, within)
-            .map(|_| ())
+        gh_at(gh).sign_in(account, within).map(|_| ())
     }
 
     async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
@@ -1714,6 +1712,12 @@ fn create_link(link_path: &Path, target_path: &Path) -> Result<()> {
 #[cfg(target_family = "unix")]
 fn create_link(link_path: &Path, target_path: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target_path, link_path).map_err(Into::into)
+}
+
+const GH_SHARED_CONFIGURATION: &str = "GH_CONFIG_DIR";
+
+fn gh_at(gh: &Path) -> estates::Gh {
+    estates::Gh::at(gh.to_path_buf()).clearing(GH_SHARED_CONFIGURATION)
 }
 
 #[cfg(test)]
