@@ -17,6 +17,7 @@ use {
             member_currency::{OwnCopies, OwnCopy, judged, own_copies_of, resolution_of},
             search_path_directory, symlink_location,
         },
+        currency::own_release_repository,
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
@@ -1277,8 +1278,9 @@ fn read_as(
     repository: GitHubRepository,
     account: Option<&GitHubAccount>,
 ) {
+    let is_the_configurators_own = repository == own_release_repository();
     let reader = released_from.entry(repository).or_insert(None);
-    if reader.is_none() {
+    if reader.is_none() && !is_the_configurators_own {
         *reader = account.cloned();
     }
 }
