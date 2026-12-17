@@ -23,8 +23,17 @@ pub enum SourceReader {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceReaderUnmet {
-    #[error("{repository}'s owner is in no estate installed on this machine")]
-    Unestated { repository: GitHubRepository },
+    #[error(
+        "{repository} needs an account that can read it signed in, and this run has no \
+         terminal to ask at: run it from one"
+    )]
+    NoOneToAsk { repository: GitHubRepository },
+    #[error("signing in an account that can read {repository} was abandoned")]
+    Abandoned { repository: GitHubRepository },
+    #[error(transparent)]
+    HeldUnread(estates::HeldUnread),
+    #[error(transparent)]
+    AnyoneRefused(estates::AnyoneRefused),
     #[error(transparent)]
     EstatesUnread(PrerequisiteUnmet),
     #[error("the sign-in of {account} could not be assessed: {cause}")]
@@ -36,7 +45,7 @@ pub enum SourceReaderUnmet {
     SignIn(SignInUnmet),
 }
 
-pub fn source_reader(
+pub async fn source_reader(
     source: &ConfigurationSource,
     machine: &impl WriteMachine,
     asking: Asking,
@@ -45,12 +54,12 @@ pub fn source_reader(
     let ConfigurationSource::GitHubRepository { repository, .. } = source else {
         return Ok(SourceReader::Local);
     };
-    let Some((estate, account)) = estate_owning(machine, repository)? else {
-        return Err(SourceReaderUnmet::Unestated {
-            repository: repository.clone(),
-        });
-    };
     let gh = gh_within(machine.home_directory());
+    let Some((estate, account)) = estate_owning(machine, repository)? else {
+        return signed_in_reader(machine, &gh, repository, asking, announce)
+            .await
+            .map(SourceReader::SignedIn);
+    };
     let reached = match signed_in_reach(machine, &gh, &account)? {
         Some(reached) => reached,
         None => prerequisite::signed_in(machine, &gh, asking, &account, announce)
@@ -87,4 +96,54 @@ fn signed_in_reach(
             account: account.clone(),
             cause,
         })
+}
+
+async fn signed_in_reader(
+    machine: &impl WriteMachine,
+    gh: &Path,
+    repository: &GitHubRepository,
+    asking: Asking,
+    announce: &mut impl FnMut(&str),
+) -> Result<Reached<Read>, SourceReaderUnmet> {
+    for login in machine
+        .held_logins(gh)
+        .map_err(SourceReaderUnmet::HeldUnread)?
+    {
+        let Some(reached) = signed_in_reach(machine, gh, &login)? else {
+            continue;
+        };
+        if machine
+            .source_head_commit(gh, repository, &reached)
+            .await
+            .is_ok()
+        {
+            return Ok(reached);
+        }
+    }
+    if asking == Asking::Impossible {
+        return Err(SourceReaderUnmet::NoOneToAsk {
+            repository: repository.clone(),
+        });
+    }
+    loop {
+        announce(&format!(
+            "Sign in to GitHub with an account that can read {repository}"
+        ));
+        let reached = match machine.sign_in_anyone(gh, prerequisite::SIGN_IN_DEADLINE) {
+            Ok(reached) => reached,
+            Err(estates::AnyoneRefused::OutOfTime { .. } | estates::AnyoneRefused::NotSignedIn) => {
+                return Err(SourceReaderUnmet::Abandoned {
+                    repository: repository.clone(),
+                });
+            }
+            Err(refused) => return Err(SourceReaderUnmet::AnyoneRefused(refused)),
+        };
+        match machine.source_head_commit(gh, repository, &reached).await {
+            Ok(_) => return Ok(reached),
+            Err(cause) => announce(&format!(
+                "{} cannot read {repository}: {cause}. gh keeps {0}; sign in with another account.",
+                reached.account()
+            )),
+        }
+    }
 }

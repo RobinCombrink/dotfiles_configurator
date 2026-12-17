@@ -119,6 +119,8 @@ struct MachineState {
     gh_installs: Vec<PathBuf>,
     scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
     sign_in_attempts: Vec<(estates::Account, std::time::Duration)>,
+    anyone_sign_in_attempts: Vec<std::time::Duration>,
+    readable_sources: BTreeMap<GitHubRepository, BTreeSet<String>>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
@@ -855,6 +857,19 @@ impl FakeMachine {
             .push_back(scripted);
     }
 
+    pub fn lets_read(&self, repository: GitHubRepository, login: &str) {
+        self.state
+            .borrow_mut()
+            .readable_sources
+            .entry(repository)
+            .or_default()
+            .insert(login.to_ascii_lowercase());
+    }
+
+    pub fn anyone_sign_in_attempts(&self) -> Vec<std::time::Duration> {
+        self.state.borrow().anyone_sign_in_attempts.clone()
+    }
+
     pub fn sign_in_attempts(&self) -> Vec<(estates::Account, std::time::Duration)> {
         self.state.borrow().sign_in_attempts.clone()
     }
@@ -1362,6 +1377,8 @@ impl FakeMachine {
             gh_installs: _,
             scripted_sign_ins: _,
             sign_in_attempts: _,
+            anyone_sign_in_attempts: _,
+            readable_sources: _,
         } = &*state;
         format!(
             "{paths:?}|{links:?}|{unreadable_directories:?}|{link_removals_refused:?}|\
@@ -1965,6 +1982,36 @@ impl ReadMachine for FakeMachine {
             .then(|| estates::Reached::signed_in_through_a_fake(account.clone())))
     }
 
+    fn held_logins(&self, _gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
+        Ok(self
+            .state
+            .borrow()
+            .sign_ins
+            .iter()
+            .filter(|(_, standing)| {
+                **standing != dotfiles_configurator::prerequisite::SignInStanding::Absent
+            })
+            .map(|(login, _)| estates::Account::try_from(login.as_str()).expect("a login"))
+            .collect())
+    }
+
+    async fn source_head_commit(
+        &self,
+        _gh: &Path,
+        repository: &GitHubRepository,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<dotfiles_configurator::configuration::GitCommit, String> {
+        let state = self.state.borrow();
+        let login = reached.account().as_declared().to_ascii_lowercase();
+        match state.readable_sources.get(repository) {
+            Some(readers) if readers.contains(&login) => Ok(
+                dotfiles_configurator::configuration::GitCommit::try_from(SOURCE_HEAD)
+                    .expect("a commit"),
+            ),
+            _ => Err(format!("{login} cannot read {repository} (HTTP 404)")),
+        }
+    }
+
     fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
         match self.state.borrow().dart_readings.get(&package.name) {
             None => Ok(DartReading::Drifted(DartDrift::NoBundle)),
@@ -2045,6 +2092,8 @@ impl ReadMachine for FakeMachine {
     }
 }
 
+pub const SOURCE_HEAD: &str = "5e1f0c0de5e1f0c0de5e1f0c0de5e1f0c0de5e1f";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptedSignIn {
     As(String),
@@ -2053,6 +2102,32 @@ pub enum ScriptedSignIn {
 }
 
 impl WriteMachine for FakeMachine {
+    fn sign_in_anyone(
+        &self,
+        _gh: &Path,
+        within: std::time::Duration,
+    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused> {
+        self.worked("sign in whoever answers".to_owned());
+        let mut state = self.state.borrow_mut();
+        state.anyone_sign_in_attempts.push(within);
+        match state.scripted_sign_ins.pop_front() {
+            Some(ScriptedSignIn::As(login)) => {
+                state.sign_ins.insert(
+                    login.to_ascii_lowercase(),
+                    dotfiles_configurator::prerequisite::SignInStanding::Held,
+                );
+                Ok(estates::Reached::signed_in_through_a_fake(
+                    estates::Account::try_from(login.as_str()).expect("a login"),
+                ))
+            }
+            Some(ScriptedSignIn::OutOfTime) => Err(estates::AnyoneRefused::OutOfTime { within }),
+            Some(ScriptedSignIn::Ended) => Err(estates::AnyoneRefused::NotSignedIn),
+            None => Err(estates::AnyoneRefused::NotRun {
+                cause: "no sign-in was scripted".to_owned(),
+            }),
+        }
+    }
+
     fn sign_in(
         &self,
         _gh: &Path,
