@@ -15,7 +15,7 @@ use {
             ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, HeldReason, Placement,
             PrivilegeRefusal, ReadMachine, WriteInvocation, WriteMachine,
         },
-        prerequisite::{SigningIn, UnsignedIn},
+        prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport},
     },
     anyhow::anyhow,
@@ -57,6 +57,7 @@ pub struct ApplyOutcome {
     pub notices: Vec<Notice>,
     pub migrated: Vec<Migration>,
     pub unsigned: Vec<UnsignedIn>,
+    pub unassessed: Vec<UnassessedSignIn>,
     pub passes: usize,
 }
 
@@ -69,6 +70,7 @@ impl ApplyOutcome {
             && self.unverified.is_empty()
             && self.unremoved.is_empty()
             && self.unsigned.is_empty()
+            && self.unassessed.is_empty()
     }
 }
 
@@ -76,7 +78,10 @@ impl ApplyOutcome {
     fn closing(&self) -> Closing {
         Closing {
             converged: self.converged.len(),
-            failed: self.failed.len() + self.unremoved.len() + self.unsigned.len(),
+            failed: self.failed.len()
+                + self.unremoved.len()
+                + self.unsigned.len()
+                + self.unassessed.len(),
             held: self.held.len(),
             removed: self.removed.len(),
             blocked: self
@@ -101,6 +106,7 @@ impl ApplyOutcome {
                 .iter()
                 .map(ToString::to_string)
                 .chain(self.unsigned.iter().map(ToString::to_string))
+                .chain(self.unassessed.iter().map(ToString::to_string))
                 .collect(),
             passes: self.passes,
         }
@@ -154,6 +160,7 @@ pub async fn apply(
     }
 
     let mut unsigned: Vec<UnsignedIn> = Vec::new();
+    let mut unassessed: Vec<UnassessedSignIn> = Vec::new();
     let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
     let mut converged: Vec<ChangeSetResource> = Vec::new();
     let mut failed: Vec<Failure> = Vec::new();
@@ -175,6 +182,7 @@ pub async fn apply(
                 report.announce(line)
             });
         unsigned.extend(sign_ins_of_this_pass.unsigned);
+        unassessed = sign_ins_of_this_pass.unassessed;
         let (change_set, readings) =
             match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
                 (Some(already_planned), false) => already_planned,
@@ -219,6 +227,7 @@ pub async fn apply(
                 notices: Vec::new(),
                 migrated: desired_state.migrations.clone(),
                 unsigned,
+                unassessed,
                 passes,
             };
             report.conclude(handed_over.closing());
@@ -264,6 +273,7 @@ pub async fn apply(
         notices,
         migrated: desired_state.migrations.clone(),
         unsigned,
+        unassessed,
         passes,
     };
     report.conclude(outcome.closing());

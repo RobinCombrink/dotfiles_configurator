@@ -788,3 +788,35 @@ async fn an_entry_that_fails_in_one_lane_lets_every_other_lane_finish() {
         "{outcome:#?}"
     );
 }
+
+async fn applying_nothing_beside_an_estate_of(account: &str, assessable: bool) -> ApplyOutcome {
+    let machine = FakeMachine::default();
+    machine.holds_path(&gh_within(machine.home_directory()));
+    installing_an_estate(&machine, "work", account);
+    let account = estates::Account::try_from(account).unwrap();
+    machine.holds_a_sign_in(&account, SignInStanding::Held);
+    if !assessable {
+        machine.cannot_assess_the_sign_in_of(&account);
+    }
+    enacted_signing_in(
+        &declaring(Vec::new(), Vec::new()),
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+        &SigningIn::none(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_apply_with_a_sign_in_it_could_not_assess_is_unconverged_naming_it() {
+    let assessed = applying_nothing_beside_an_estate_of("Stranger", true).await;
+    let outcome = applying_nothing_beside_an_estate_of("Stranger", false).await;
+
+    assert!(assessed.is_converged(), "{assessed:#?}");
+    assert!(!outcome.is_converged());
+    let named: Vec<String> = outcome.unassessed.iter().map(ToString::to_string).collect();
+    assert!(
+        named.len() == 1 && named[0].contains("Stranger") && named[0].contains("work"),
+        "{named:#?}"
+    );
+}
