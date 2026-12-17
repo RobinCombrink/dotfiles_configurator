@@ -94,6 +94,7 @@ fn standing_of_one_estate(standing: SignInStanding) -> Prerequisites {
                 account: account("Sample-Person"),
                 standing,
             }],
+            unassessed: Vec::new(),
         }
     );
     prerequisites
@@ -191,6 +192,7 @@ async fn gh_is_installed_from_its_latest_release_read_anonymously_before_sign_in
     let Prerequisites::Ready {
         gh: assessed_with,
         sign_ins,
+        ..
     } = prerequisites
     else {
         panic!("gh was installed but assessed as absent");
@@ -351,4 +353,40 @@ fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
     );
     assert!(failure.to_string().contains("sample-account"));
     assert!(machine.sign_in_attempts().is_empty());
+}
+
+#[test]
+fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    installing_estate(&machine, "personal", "Sample-Person");
+    installing_estate(&machine, "work", "Sample-Worker");
+    machine.holds_a_sign_in(&account("Sample-Person"), SignInStanding::Held);
+    machine.cannot_assess_the_sign_in_of(&account("Sample-Worker"));
+
+    let prerequisites = assessed(&machine).expect("one sign-in assessed is enough");
+
+    let Prerequisites::Ready {
+        sign_ins,
+        unassessed,
+        ..
+    } = &prerequisites
+    else {
+        panic!("gh is installed");
+    };
+    assert_eq!(
+        sign_ins
+            .iter()
+            .map(|sign_in| (sign_in.account.clone(), sign_in.standing))
+            .collect::<Vec<_>>(),
+        vec![(account("Sample-Person"), SignInStanding::Held)]
+    );
+    assert_eq!(
+        unassessed
+            .iter()
+            .map(|sign_in| (sign_in.estate.clone(), sign_in.account.clone()))
+            .collect::<Vec<_>>(),
+        vec![(estate("work"), account("Sample-Worker"))]
+    );
+    assert!(!prerequisites.are_met());
 }

@@ -15,7 +15,7 @@ use {
             ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, HeldReason, Placement,
             PrivilegeRefusal, ReadMachine, WriteInvocation, WriteMachine,
         },
-        prerequisite::{SignInsDue, UnsignedIn},
+        prerequisite::{SigningIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport},
     },
     anyhow::anyhow,
@@ -116,13 +116,26 @@ pub enum Enactment {
 
 const ENACT_THE_CHANGE_SET: &str = "Enact this change set?";
 
+fn confirming(
+    change_set: &ChangeSet,
+    report: &RunReport,
+    operator: &impl Confirm,
+) -> Option<Enactment> {
+    report.announce(&change_set.to_string());
+    if operator.confirmation(ENACT_THE_CHANGE_SET) == Confirmation::Declined {
+        report.announce("Declined. Nothing on this machine was changed.");
+        return Some(Enactment::Declined);
+    }
+    None
+}
+
 // ADR 0004, ADR 0013
 pub async fn apply(
     desired_state: &DesiredState,
     machine: &(impl WriteMachine + WriteSource),
     report: &RunReport,
     operator: &impl Confirm,
-    sign_ins: &SignInsDue,
+    sign_ins: &SigningIn,
     self_replacement: &SelfReplacement,
 ) -> anyhow::Result<Enactment> {
     {
@@ -132,17 +145,16 @@ pub async fn apply(
 
     let (first_change_set, first_readings) = plan(desired_state, machine, report).await?;
 
+    let mut confirmed = false;
     if first_change_set.would_enact_something() {
-        report.announce(&first_change_set.to_string());
-
-        if operator.confirmation(ENACT_THE_CHANGE_SET) == Confirmation::Declined {
-            report.announce("Declined. Nothing on this machine was changed.");
-            return Ok(Enactment::Declined);
+        if let Some(declined) = confirming(&first_change_set, report, operator) {
+            return Ok(declined);
         }
+        confirmed = true;
     }
 
-    let unsigned = sign_ins.converged(machine, &mut |line| report.announce(line));
-
+    let mut unsigned: Vec<UnsignedIn> = Vec::new();
+    let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
     let mut converged: Vec<ChangeSetResource> = Vec::new();
     let mut failed: Vec<Failure> = Vec::new();
     let mut held: Vec<Held> = Vec::new();
@@ -156,15 +168,24 @@ pub async fn apply(
         machine.rewrite(migration)?;
     }
 
-    let mut confirmed = match sign_ins.are_due() {
-        true => None,
-        false => Some((first_change_set, first_readings)),
-    };
+    let mut first_planned = Some((first_change_set, first_readings));
     let change_set = loop {
-        let (change_set, readings) = match confirmed.take() {
-            Some(already_planned) => already_planned,
-            None => plan(desired_state, machine, report).await?,
-        };
+        let sign_ins_of_this_pass =
+            sign_ins.converged_in_pass(machine, &mut signed_in_or_tried, &mut |line| {
+                report.announce(line)
+            });
+        unsigned.extend(sign_ins_of_this_pass.unsigned);
+        let (change_set, readings) =
+            match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
+                (Some(already_planned), false) => already_planned,
+                _ => plan(desired_state, machine, report).await?,
+            };
+        if !confirmed && change_set.would_enact_something() {
+            if let Some(declined) = confirming(&change_set, report, operator) {
+                return Ok(declined);
+            }
+            confirmed = true;
+        }
         passes += 1;
 
         let pass = attempt(

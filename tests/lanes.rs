@@ -10,11 +10,11 @@ use {
         Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
         reporting_its_version_in_the_second_word,
     },
-    dotfiles_configurator::prerequisite::{
-        Prerequisites, SignIn, SignInStanding, SignInsDue, assessed, gh_within,
-    },
+    dotfiles_configurator::prerequisite::{SignInStanding, SigningIn, gh_within},
     dotfiles_configurator::{
-        configuration::Requirement, convergence::Impediment, machine::ReadMachine,
+        configuration::Requirement,
+        convergence::{Impediment, UnreadableReason},
+        machine::ReadMachine,
     },
     dotfiles_configurator::{
         configuration::{
@@ -24,9 +24,9 @@ use {
             Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
             Variable, VariableName, VariableValue, WingetPackage,
         },
-        confirmation::Asking,
-        convergence::ApplyOutcome,
-        currency::own_currency,
+        confirmation::{Asking, Confirm, Confirmation},
+        convergence::{ApplyOutcome, Enactment, apply::apply},
+        currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
@@ -38,7 +38,6 @@ use {
         version::Version,
     },
     fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
-    machine_manifest_document::EstateName,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -163,13 +162,13 @@ async fn applying(machine: &FakeMachine) -> ApplyOutcome {
 }
 
 async fn applying_also(machine: &FakeMachine, also_declared: Vec<Resource>) -> ApplyOutcome {
-    applying_with(machine, also_declared, &SignInsDue::none()).await
+    applying_with(machine, also_declared, &SigningIn::none()).await
 }
 
 async fn applying_with(
     machine: &FakeMachine,
     also_declared: Vec<Resource>,
-    sign_ins: &SignInsDue,
+    sign_ins: &SigningIn,
 ) -> ApplyOutcome {
     let reporting = Reporting::opening(RunKind::Apply);
     let mut declared = one_entry_of_every_kind();
@@ -246,24 +245,13 @@ async fn journal_of_applying(machine: &FakeMachine) -> Journal {
 #[tokio::test]
 async fn an_estates_sign_in_converges_before_any_entry_begins() {
     let machine = machine_lacking_every_entry();
-    let account = estates::Account::try_from("sample-account").unwrap();
-    machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
-    let sign_ins = SignInsDue::of(
-        &Prerequisites::Ready {
-            gh: PathBuf::from("gh"),
-            sign_ins: vec![SignIn {
-                estate: EstateName::try_from("work").unwrap(),
-                account: account.clone(),
-                standing: SignInStanding::Absent,
-            }],
-        },
-        Asking::Possible,
-    );
+    installing_alices_estate(&machine, SignInStanding::Absent);
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
 
-    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
     let journal = Journal(machine.journal());
 
-    let signed_in = journal.ended(&format!("sign in {account}"));
+    let signed_in = journal.ended("sign in Alice");
     let others: Vec<&str> = journal
         .work()
         .into_iter()
@@ -281,42 +269,178 @@ async fn an_estates_sign_in_converges_before_any_entry_begins() {
 #[tokio::test]
 async fn an_estates_sign_in_left_unconverged_leaves_the_run_unconverged() {
     let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Expired);
     machine.signs_in(ScriptedSignIn::OutOfTime);
-    let sign_ins = SignInsDue::of(
-        &Prerequisites::Ready {
-            gh: PathBuf::from("gh"),
-            sign_ins: vec![SignIn {
-                estate: EstateName::try_from("work").unwrap(),
-                account: estates::Account::try_from("sample-account").unwrap(),
-                standing: SignInStanding::Expired,
-            }],
-        },
-        Asking::Possible,
-    );
 
-    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
 
     assert_eq!(outcome.unsigned.len(), 1);
     assert!(!outcome.is_converged());
     assert!(!outcome.converged.is_empty());
 }
 
-fn installing_alices_estate(machine: &FakeMachine, standing: SignInStanding) -> SignInsDue {
+#[tokio::test]
+async fn an_account_gh_already_holds_when_a_pass_begins_is_not_asked_to_sign_in() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Held);
+
+    applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
+
+    assert!(machine.sign_in_attempts().is_empty());
+}
+
+#[tokio::test]
+async fn estates_sharing_an_account_ask_it_to_sign_in_once() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Absent);
+    installing_an_estate(&machine, "work", "Alice");
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
+
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
+
+    assert_eq!(machine.sign_in_attempts().len(), 1);
+    assert!(outcome.unsigned.is_empty());
+}
+
+#[tokio::test]
+async fn an_entry_reaching_github_as_an_account_whose_sign_in_cannot_be_assessed_waits_alone() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Held);
+    machine.cannot_assess_the_sign_in_of(&estates::Account::try_from("Alice").unwrap());
+
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::none()).await;
+
+    let unassessed: Vec<String> = outcome
+        .blocked
+        .iter()
+        .filter(|blocked| {
+            matches!(
+                &blocked.impediment,
+                Impediment::ActualStateUnreadable(UnreadableReason::SignInsUnassessed { .. })
+            )
+        })
+        .map(|blocked| blocked.resource.name())
+        .collect();
+    assert!(
+        unassessed.contains(&Resource::Application(Application::ReleasedBinary(ripgrep())).name()),
+        "{:#?}",
+        outcome.blocked
+    );
+    assert!(
+        outcome
+            .converged
+            .iter()
+            .any(|resource| resource.reaches_github_as().is_none()),
+        "{:#?}",
+        outcome.converged
+    );
+}
+
+#[tokio::test]
+async fn an_estate_linked_during_the_run_has_its_account_signed_in_in_the_next_pass() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Held);
+    let linked = machine
+        .home_directory()
+        .join(".dotconfig")
+        .join("estates")
+        .join("work");
+    machine.holds_path(&dotfiles_repository_path().join("estates").join("work"));
+    machine.holds_text_file(
+        &linked.join("estate.json"),
+        r#"{ "owners": { "Bob": { "tracker": "github" } }, "account": "Bob" }"#,
+    );
+    machine.signs_in(ScriptedSignIn::As("Bob".to_owned()));
+
+    let outcome = applying_with(
+        &machine,
+        vec![Resource::Symlink(Symlink {
+            source: LinkSource::DotfilesRepository(PathBuf::from("estates").join("work")),
+            link_path: PathBuf::from(".dotconfig").join("estates").join("work"),
+        })],
+        &SigningIn::asking(Asking::Possible),
+    )
+    .await;
+
+    assert_eq!(
+        machine
+            .sign_in_attempts()
+            .into_iter()
+            .map(|(account, _)| account)
+            .collect::<Vec<_>>(),
+        vec![estates::Account::try_from("Bob").unwrap()]
+    );
+    assert!(outcome.unsigned.is_empty());
+}
+
+struct Declining;
+
+impl Confirm for Declining {
+    fn confirmation(&self, _question: &str) -> Confirmation {
+        Confirmation::Declined
+    }
+}
+
+#[tokio::test]
+async fn a_change_set_first_planned_after_a_sign_in_is_shown_and_asked_before_it_is_enacted() {
+    let machine = FakeMachine::default();
+    machine.publish_release(
+        named_repository(RIPGREP_RELEASE),
+        ReleaseReading {
+            version: Version::try_from("v15.1.0").unwrap(),
+            assets: vec![ReleaseAsset {
+                name: "ripgrep-windows-x86_64.zip".to_owned(),
+                download_url: Url::parse("https://example.invalid/release.zip").unwrap(),
+            }],
+        },
+    );
+    installing_alices_estate(&machine, SignInStanding::Absent);
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
+    let desired_state = declaring(
+        vec![Resource::Application(
+            Application::ReleasedBinary(ripgrep()),
+        )],
+        Vec::new(),
+    );
+    let reporting = Reporting::opening(RunKind::Apply);
+
+    let enactment = apply(
+        &desired_state,
+        &machine,
+        reporting.report(),
+        &Declining,
+        &SigningIn::asking(Asking::Possible),
+        &SelfReplacement::Available,
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(enactment, Enactment::Declined));
+    assert!(
+        !machine
+            .journal()
+            .iter()
+            .any(|step| matches!(step, Step::Began(work) if work == &ripgrep_download())),
+        "{:#?}",
+        machine.journal()
+    );
+}
+
+fn installing_an_estate(machine: &FakeMachine, estate: &str, account: &str) {
     let estates = machine.home_directory().join(".dotconfig").join("estates");
-    let folder = estates.join("personal");
+    let folder = estates.join(estate);
     machine.holds_path(&estates);
     machine.holds_path(&folder);
     machine.holds_text_file(
         &folder.join("estate.json"),
-        r#"{ "owners": { "Alice": { "tracker": "github" } }, "account": "Alice" }"#,
+        &format!(r#"{{ "owners": {{ "{account}": {{ "tracker": "github" }} }}, "account": "{account}" }}"#),
     );
+}
+
+fn installing_alices_estate(machine: &FakeMachine, standing: SignInStanding) {
+    installing_an_estate(machine, "personal", "Alice");
     machine.holds_path(&gh_within(machine.home_directory()));
-    let account = estates::Account::try_from("Alice").unwrap();
-    machine.holds_a_sign_in(&account, standing);
-    SignInsDue::of(
-        &assessed(machine).expect("the estate's sign-in is assessed"),
-        Asking::Impossible,
-    )
+    machine.holds_a_sign_in(&estates::Account::try_from("Alice").unwrap(), standing);
 }
 
 fn blocked_awaiting_a_sign_in(outcome: &ApplyOutcome) -> Vec<String> {
@@ -336,9 +460,9 @@ fn blocked_awaiting_a_sign_in(outcome: &ApplyOutcome) -> Vec<String> {
 #[tokio::test]
 async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_converge() {
     let machine = machine_lacking_every_entry();
-    let sign_ins = installing_alices_estate(&machine, SignInStanding::Absent);
+    installing_alices_estate(&machine, SignInStanding::Absent);
 
-    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::none()).await;
 
     let waiting = blocked_awaiting_a_sign_in(&outcome);
     assert!(
@@ -367,9 +491,9 @@ async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_co
 #[tokio::test]
 async fn an_entry_reaching_github_as_an_estates_account_gh_holds_converges() {
     let machine = machine_lacking_every_entry();
-    let sign_ins = installing_alices_estate(&machine, SignInStanding::Held);
+    installing_alices_estate(&machine, SignInStanding::Held);
 
-    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::none()).await;
 
     assert!(blocked_awaiting_a_sign_in(&outcome).is_empty());
     assert!(
@@ -385,7 +509,7 @@ async fn an_entry_reaching_github_converges_in_the_pass_after_its_estates_sign_i
     let machine = machine_lacking_every_entry();
     installing_alices_estate(&machine, SignInStanding::Expired);
     machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
-    let sign_ins = SignInsDue::of(&assessed(&machine).unwrap(), Asking::Possible);
+    let sign_ins = SigningIn::asking(Asking::Possible);
 
     let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
 
@@ -414,7 +538,7 @@ async fn an_entry_reaching_github_alone_converges_on_the_sign_in_its_apply_made(
     );
     installing_alices_estate(&machine, SignInStanding::Absent);
     machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
-    let sign_ins = SignInsDue::of(&assessed(&machine).unwrap(), Asking::Possible);
+    let sign_ins = SigningIn::asking(Asking::Possible);
     let desired_state = declaring(
         vec![Resource::Application(
             Application::ReleasedBinary(ripgrep()),

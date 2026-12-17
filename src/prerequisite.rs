@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fmt::{self, Display},
     path::{Path, PathBuf},
     time::Duration,
@@ -114,9 +115,22 @@ pub struct SignIn {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnassessedSignIn {
+    pub estate: EstateName,
+    pub account: Account,
+    pub cause: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prerequisites {
-    GhAbsent { gh: PathBuf },
-    Ready { gh: PathBuf, sign_ins: Vec<SignIn> },
+    GhAbsent {
+        gh: PathBuf,
+    },
+    Ready {
+        gh: PathBuf,
+        sign_ins: Vec<SignIn>,
+        unassessed: Vec<UnassessedSignIn>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -133,11 +147,6 @@ pub enum PrerequisiteUnmet {
     NotInstalled { gh: PathBuf, cause: anyhow::Error },
     #[error("the {estate} estate's estate.json could not be read: {cause}")]
     EstateUnread { estate: String, cause: String },
-    #[error("the sign-in of {account} could not be assessed: {cause}")]
-    Unassessed {
-        account: Account,
-        cause: estates::TokenRefused,
-    },
 }
 
 impl Display for Prerequisites {
@@ -148,7 +157,11 @@ impl Display for Prerequisites {
                 "  install gh from cli/cli's latest release at {}",
                 gh.display()
             ),
-            Self::Ready { sign_ins, .. } => {
+            Self::Ready {
+                sign_ins,
+                unassessed,
+                ..
+            } => {
                 for sign_in in sign_ins {
                     let verb = match sign_in.standing {
                         SignInStanding::Held => "  signed in",
@@ -158,6 +171,13 @@ impl Display for Prerequisites {
                         formatter,
                         "{verb} {} for the {} estate ({})",
                         sign_in.account, sign_in.estate, sign_in.standing
+                    )?;
+                }
+                for sign_in in unassessed {
+                    writeln!(
+                        formatter,
+                        "  {} for the {} estate could not be assessed: {}",
+                        sign_in.account, sign_in.estate, sign_in.cause
                     )?;
                 }
                 Ok(())
@@ -170,9 +190,16 @@ impl Prerequisites {
     pub fn are_met(&self) -> bool {
         match self {
             Self::GhAbsent { .. } => false,
-            Self::Ready { sign_ins, .. } => sign_ins
-                .iter()
-                .all(|sign_in| sign_in.standing == SignInStanding::Held),
+            Self::Ready {
+                sign_ins,
+                unassessed,
+                ..
+            } => {
+                unassessed.is_empty()
+                    && sign_ins
+                        .iter()
+                        .all(|sign_in| sign_in.standing == SignInStanding::Held)
+            }
         }
     }
 }
@@ -182,20 +209,27 @@ pub fn assessed(machine: &impl ReadMachine) -> Result<Prerequisites, Prerequisit
     if !machine.path_exists(&gh) {
         return Ok(Prerequisites::GhAbsent { gh });
     }
-    let sign_ins = installed_estates(machine)?
-        .into_iter()
-        .map(|(estate, account)| {
-            machine
-                .sign_in_standing(&gh, &account)
-                .map(|standing| SignIn {
-                    estate,
-                    account: account.clone(),
-                    standing,
-                })
-                .map_err(|cause| PrerequisiteUnmet::Unassessed { account, cause })
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(Prerequisites::Ready { gh, sign_ins })
+    let mut sign_ins = Vec::new();
+    let mut unassessed = Vec::new();
+    for (estate, account) in installed_estates(machine)? {
+        match machine.sign_in_standing(&gh, &account) {
+            Ok(standing) => sign_ins.push(SignIn {
+                estate,
+                account,
+                standing,
+            }),
+            Err(cause) => unassessed.push(UnassessedSignIn {
+                estate,
+                account,
+                cause: cause.to_string(),
+            }),
+        }
+    }
+    Ok(Prerequisites::Ready {
+        gh,
+        sign_ins,
+        unassessed,
+    })
 }
 
 pub async fn installed(machine: &impl WriteMachine) -> Result<Prerequisites, PrerequisiteUnmet> {
@@ -348,61 +382,48 @@ impl Display for UnsignedIn {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SignInsDue {
-    gh: PathBuf,
-    sign_ins: Vec<SignIn>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SigningIn {
     asking: Asking,
 }
 
-impl SignInsDue {
-    pub fn of(prerequisites: &Prerequisites, asking: Asking) -> Self {
-        let (gh, sign_ins) = match prerequisites {
-            Prerequisites::GhAbsent { gh } => (gh.clone(), Vec::new()),
-            Prerequisites::Ready { gh, sign_ins } => (
-                gh.clone(),
-                sign_ins
-                    .iter()
-                    .filter(|sign_in| sign_in.standing != SignInStanding::Held)
-                    .cloned()
-                    .collect(),
-            ),
-        };
-        Self {
-            gh,
-            sign_ins,
-            asking,
-        }
+#[derive(Debug, Default)]
+pub struct PassSignIns {
+    pub signed_any_in: bool,
+    pub unsigned: Vec<UnsignedIn>,
+}
+
+impl SigningIn {
+    pub fn asking(asking: Asking) -> Self {
+        Self { asking }
     }
 
     pub fn none() -> Self {
-        Self {
-            gh: PathBuf::new(),
-            sign_ins: Vec::new(),
-            asking: Asking::Impossible,
-        }
+        Self::asking(Asking::Impossible)
     }
 
-    pub fn are_due(&self) -> bool {
-        !self.sign_ins.is_empty()
-    }
-
-    pub fn converged(
+    pub fn converged_in_pass(
         &self,
         machine: &impl WriteMachine,
+        attempted: &mut BTreeSet<String>,
         announce: &mut impl FnMut(&str),
-    ) -> Vec<UnsignedIn> {
-        let mut unsigned = Vec::new();
-        for sign_in in &self.sign_ins {
-            if let Err(unmet) =
-                signed_in(machine, &self.gh, self.asking, &sign_in.account, announce)
-            {
-                unsigned.push(UnsignedIn {
-                    sign_in: sign_in.clone(),
-                    unmet,
-                });
+    ) -> PassSignIns {
+        let mut pass = PassSignIns::default();
+        let Ok(Prerequisites::Ready { gh, sign_ins, .. }) = assessed(machine) else {
+            return pass;
+        };
+        for sign_in in sign_ins
+            .into_iter()
+            .filter(|sign_in| sign_in.standing != SignInStanding::Held)
+        {
+            if !attempted.insert(sign_in.account.as_declared().to_ascii_lowercase()) {
+                continue;
+            }
+            match signed_in(machine, &gh, self.asking, &sign_in.account, announce) {
+                Ok(_) => pass.signed_any_in = true,
+                Err(unmet) => pass.unsigned.push(UnsignedIn { sign_in, unmet }),
             }
         }
-        unsigned
+        pass
     }
 }

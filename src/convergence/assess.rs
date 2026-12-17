@@ -23,7 +23,7 @@ use {
             dart_reading::DartReading, environment_reading::SearchPathReading,
             release_reading::ReleaseReading, workspace_reading::WorkspaceReading,
         },
-        prerequisite::{self, Prerequisites, SignIn, SignInStanding},
+        prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
         version::Version,
     },
     std::{
@@ -47,7 +47,13 @@ pub struct SourceReadings {
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
     newest_crates: BTreeMap<CrateName, SourceReading<CrateVersion>>,
     search_path: SourceReading<SearchPathReading>,
-    sign_ins: SourceReading<Vec<SignIn>>,
+    sign_ins: SourceReading<SignInReadings>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SignInReadings {
+    assessed: Vec<SignIn>,
+    unassessed: Vec<UnassessedSignIn>,
 }
 
 impl SourceReadings {
@@ -199,12 +205,27 @@ impl SourceReadings {
     }
 
     pub fn sign_in_of(&self, account: &GitHubAccount) -> Result<Option<&SignIn>, Impediment> {
-        Ok(self.sign_ins.read()?.iter().find(|sign_in| {
-            sign_in
-                .account
-                .as_declared()
-                .eq_ignore_ascii_case(account.as_ref())
-        }))
+        let readings = self.sign_ins.read()?;
+        let naming =
+            |named: &estates::Account| named.as_declared().eq_ignore_ascii_case(account.as_ref());
+        if let Some(unassessed) = readings
+            .unassessed
+            .iter()
+            .find(|unassessed| naming(&unassessed.account))
+        {
+            return Err(Impediment::ActualStateUnreadable(
+                UnreadableReason::SignInsUnassessed {
+                    cause: format!(
+                        "{} could not be assessed: {}",
+                        unassessed.account, unassessed.cause
+                    ),
+                },
+            ));
+        }
+        Ok(readings
+            .assessed
+            .iter()
+            .find(|sign_in| naming(&sign_in.account)))
     }
 
     pub fn search_path(&self) -> Result<&SearchPathReading, Impediment> {
@@ -583,12 +604,19 @@ fn assess_declared(
     }
 }
 
-fn read_sign_ins(machine: &impl ReadMachine) -> SourceReading<Vec<SignIn>> {
+fn read_sign_ins(machine: &impl ReadMachine) -> SourceReading<SignInReadings> {
     match prerequisite::assessed(machine) {
-        Ok(Prerequisites::Ready { sign_ins, .. }) => SourceReading::Read(sign_ins),
-        Ok(Prerequisites::GhAbsent { .. }) => SourceReading::Read(Vec::new()),
+        Ok(Prerequisites::Ready {
+            sign_ins,
+            unassessed,
+            ..
+        }) => SourceReading::Read(SignInReadings {
+            assessed: sign_ins,
+            unassessed,
+        }),
+        Ok(Prerequisites::GhAbsent { .. }) => SourceReading::Read(SignInReadings::default()),
         Err(unmet) => SourceReading::Unreadable(UnreadableReason::SignInsUnassessed {
-            cause: unmet.to_string(),
+            cause: format!("every estate's account could not be assessed: {unmet}"),
         }),
     }
 }
@@ -633,7 +661,7 @@ fn requirement_is_met(
             .search_path()?
             .carries(&machine.dart_locations().binaries())),
         Requirement::SignedIn { account, .. } => {
-            Ok(readings.sign_ins.read()?.iter().any(|sign_in| {
+            Ok(readings.sign_ins.read()?.assessed.iter().any(|sign_in| {
                 sign_in
                     .account
                     .as_declared()

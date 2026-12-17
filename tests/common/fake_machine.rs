@@ -116,6 +116,7 @@ struct MachineState {
     release_reads: Vec<(GitHubRepository, Option<GitHubAccount>)>,
     anonymous_release_reads: Vec<GitHubRepository>,
     sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
+    unassessable_sign_ins: BTreeSet<String>,
     gh_installs: Vec<PathBuf>,
     scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
     sign_in_attempts: Vec<(estates::Account, std::time::Duration)>,
@@ -851,6 +852,13 @@ impl FakeMachine {
             .insert(account.as_declared().to_ascii_lowercase(), standing);
     }
 
+    pub fn cannot_assess_the_sign_in_of(&self, account: &estates::Account) {
+        self.state
+            .borrow_mut()
+            .unassessable_sign_ins
+            .insert(account.as_declared().to_ascii_lowercase());
+    }
+
     pub fn signs_in(&self, scripted: ScriptedSignIn) {
         self.state
             .borrow_mut()
@@ -1381,6 +1389,7 @@ impl FakeMachine {
             sign_ins,
             gh_installs: _,
             scripted_sign_ins: _,
+            unassessable_sign_ins: _,
             sign_in_attempts: _,
             anyone_sign_in_attempts: _,
             reading_clients: _,
@@ -1969,6 +1978,18 @@ impl ReadMachine for FakeMachine {
         _gh: &Path,
         account: &estates::Account,
     ) -> Result<dotfiles_configurator::prerequisite::SignInStanding, estates::TokenRefused> {
+        let declared = account.as_declared().to_ascii_lowercase();
+        if self
+            .state
+            .borrow()
+            .unassessable_sign_ins
+            .contains(&declared)
+        {
+            return Err(estates::TokenRefused::NotRun {
+                account: account.clone(),
+                cause: "gh could not reach GitHub".to_owned(),
+            });
+        }
         Ok(self
             .state
             .borrow()
