@@ -1669,7 +1669,11 @@ async fn latest_release_through(
 
 fn is_gh_entry(name: &str) -> bool {
     let name = name.replace('\\', "/");
-    name.ends_with("/bin/gh") || name.ends_with("/bin/gh.exe")
+    let mut components = name.rsplit('/').filter(|component| !component.is_empty());
+    let (Some(file), Some(directory)) = (components.next(), components.next()) else {
+        return false;
+    };
+    directory == "bin" && (file == "gh" || file == "gh.exe")
 }
 
 fn gh_out_of(archive_path: &Path) -> Result<Vec<u8>> {
