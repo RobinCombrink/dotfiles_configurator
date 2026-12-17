@@ -39,18 +39,24 @@ is.
 
 The newest commit that changed the crate's build closure: `git log -1 --format=%H` over the
 crate's own directory, every directory its normal and build path dependencies reach
-transitively, `Cargo.lock` and the root `Cargo.toml`. The closure is `workspace-lock`'s
-`BuildClosure`, read from the manifests in the working tree being built. A commit touching
+transitively, the workspace's `Cargo.lock` and root `Cargo.toml`. The closure is `cargo-workspace`'s
+`closure::<Build>`, from the workspace model loaded out of the working tree being built. A
+workspace rooted below the repository's top level is stamped from paths beneath that root. A commit touching
 nothing in that set leaves the stamp where it was, so two builds carrying one stamp were built
 from the same closure.
 
 The path set covers the configurator's `Fingerprint` by construction: the lock and root manifest
-are in it whatever the closure holds, which is why a move of `workspace-lock`'s own pin, a change
-to `Cargo.lock` alone, restamps every crate.
+are in it whatever the closure holds, which is why a change to `Cargo.lock` alone, such as a moved
+dependency pin, restamps every crate.
 
-A closure that cannot be derived fails the build, naming the manifest: the root `Cargo.toml` or a
-manifest the closure reaches that is absent or unreadable, or one `workspace-lock` refuses. There
-is no fallback to the repository's `HEAD`.
+A closure that cannot be derived fails the build with the model's own load refusal, which names
+the manifest or directory it could not read: no workspace root above the crate, or a manifest that
+is absent, unreadable or unparsable. A manifest stating an edition other than the one
+`cargo-workspace` supports, or using a layout it does not support, fails the build the same way,
+naming that manifest. A lock that is out of date or does not parse fails no build,
+since the closure does not read it. A crate the workspace does not hold as a member, or a
+workspace rooted above the checkout git reads, fails the same way.
+There is no fallback to the repository's `HEAD`.
 
 The commit is reachable under `cargo install --git`, not only from a working tree. Measured
 2026-08-09: `git rev-parse HEAD`, run from the crate subdirectory a build script

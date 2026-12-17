@@ -6,16 +6,13 @@ mod declarations;
 mod fake_machine;
 
 use {
-    declarations::{Reporting, declaring, dotfiles_repository},
-    dotfiles_configurator::prerequisite::SignInsDue,
+    declarations::{Reporting, declaring, dotfiles_repository, enacted},
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package,
             PackageCurrency, Resource, WingetPackage,
         },
-        confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
-        currency::SelfReplacement,
+        convergence::ApplyOutcome,
         machine::ReadMachine,
         machine::workspace_reading::{
             Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
@@ -68,7 +65,9 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
                         CrateName::from(*name),
                         MemberReading {
                             desired: content_held_now(),
-                            binaries: BTreeSet::from([BinaryName::from(*name)]),
+                            binaries: BTreeSet::from([
+                                BinaryName::try_from(*name).expect("a binary name")
+                            ]),
                         },
                     )
                 })
@@ -99,23 +98,7 @@ async fn applying_reported_to(
         }],
     );
 
-    let enactment = apply(
-        &desired_state,
-        machine,
-        reporting.report(),
-        &Operator::AnsweredInAdvance,
-        &SignInsDue::none(),
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, reporting).await
 }
 
 fn built(members: &[&str]) -> CargoCommand {

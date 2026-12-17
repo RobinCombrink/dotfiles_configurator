@@ -7,20 +7,17 @@ mod declarations;
 mod fake_machine;
 
 use {
-    declarations::{Reporting, declaring, dotfiles_repository},
-    dotfiles_configurator::prerequisite::SignInsDue,
+    declarations::{Reporting, declaring, dotfiles_repository, enacted},
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, EnvironmentVariable,
             Package, PackageCurrency, Resource, Variable, VariableName, VariableValue,
             WingetPackage,
         },
-        confirmation::Operator,
         convergence::{
-            ApplyOutcome, Assessment, ChangeSet, Enactment, Impediment, SourceReadings,
-            UnreadableReason, apply::apply, assess, plan, source_reading::ReadFailure,
+            ApplyOutcome, Assessment, ChangeSet, Impediment, SourceReadings, UnreadableReason,
+            assess, plan, source_reading::ReadFailure,
         },
-        currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
             HeldReason, ReadMachine,
@@ -130,7 +127,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
                         lock_closure: ObjectHash::from("the lock closure"),
                         dependency_subtrees: BTreeMap::new(),
                     },
-                    binaries: BTreeSet::from([BinaryName::from("gh")]),
+                    binaries: BTreeSet::from([BinaryName::try_from("gh").expect("a binary name")]),
                 },
             )]),
         },
@@ -219,23 +216,7 @@ async fn applied(machine: &FakeMachine) -> ApplyOutcome {
         vec![cargo_package("ripgrep"), editor_variable()],
         Vec::new(),
     );
-    let enactment = apply(
-        &desired_state,
-        machine,
-        Reporting::opening(RunKind::Apply).report(),
-        &Operator::AnsweredInAdvance,
-        &SignInsDue::none(),
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted(&desired_state, machine, &Reporting::opening(RunKind::Apply)).await
 }
 
 fn converged_cargo_binaries_first(outcome: &ApplyOutcome) -> bool {

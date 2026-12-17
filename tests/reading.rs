@@ -178,7 +178,9 @@ fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
                             lock_closure: ObjectHash::from("the lock closure"),
                             dependency_subtrees: BTreeMap::new(),
                         },
-                        binaries: BTreeSet::from([BinaryName::from(*crate_name)]),
+                        binaries: BTreeSet::from([
+                            BinaryName::try_from(*crate_name).expect("a binary name")
+                        ]),
                     },
                 )
             })
@@ -301,7 +303,11 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     machine.hold_machine_search_path_entry_first(elsewhere.clone());
     for binary in ["shadowed", "shadowed-and-behind"] {
         machine.hold_binary(
-            elsewhere.join(BinaryName::from(binary).file_name()),
+            elsewhere.join(
+                BinaryName::try_from(binary)
+                    .expect("a binary name")
+                    .file_name(),
+            ),
             format!("{binary} 1.0.0\n"),
         );
     }

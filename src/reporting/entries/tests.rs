@@ -3,6 +3,9 @@ use {
     crate::configuration::{
         CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
     },
+    chrono::DateTime,
+    clock::{FakeClock, SystemClock, TimeControl},
+    indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
 };
 
@@ -42,11 +45,15 @@ fn winget_package(id: &str) -> Resource {
     }))
 }
 
-fn written_without_a_terminal(transcript: &Transcript, began: Instant) -> Presentation {
+fn written_without_a_terminal(
+    transcript: &Transcript,
+    began: Instant,
+) -> Presentation<SystemClock> {
     Presentation::new(
         Screen::Lines(Box::new(transcript.clone())),
         MultiProgress::with_draw_target(ProgressDrawTarget::hidden()),
         began,
+        SystemClock,
     )
 }
 
@@ -264,6 +271,437 @@ fn a_duration_is_written_in_the_largest_units_it_reaches() {
     assert_eq!(Elapsed(Duration::from_secs(41)).to_string(), "41s");
     assert_eq!(Elapsed(Duration::from_secs(100)).to_string(), "1m40s");
     assert_eq!(Elapsed(Duration::from_secs(3_605)).to_string(), "1h0m5s");
+}
+
+pub(in crate::reporting) fn status_of<C: Clock>(
+    presentation: &Presentation<C>,
+    entry: &Entry,
+    now: Instant,
+) -> Option<EntryStatus> {
+    presentation
+        .board
+        .rows
+        .iter()
+        .rfind(|row| row.entry == *entry)
+        .map(|row| row.status(now))
+}
+
+const WIDE_ENOUGH: u16 = 200;
+
+fn prefix(lane: &str, kind: &str, name: &str) -> String {
+    format!("{lane:<12} {kind:<20} {name:<32}")
+}
+
+struct Drawn {
+    presentation: Presentation<FakeClock>,
+    time: TimeControl,
+    began: Instant,
+}
+
+fn drawn_on(terminal: &InMemoryTerm) -> Drawn {
+    let (clock, time) = FakeClock::at(DateTime::UNIX_EPOCH);
+    let began = clock.instant();
+    Drawn {
+        presentation: Presentation::new(
+            Screen::Terminal,
+            MultiProgress::with_draw_target(ProgressDrawTarget::term_like(Box::new(
+                terminal.clone(),
+            ))),
+            began,
+            clock,
+        ),
+        time,
+        began,
+    }
+}
+
+fn screen_after_the_spinner(
+    presentation: &Presentation<FakeClock>,
+    terminal: &InMemoryTerm,
+) -> String {
+    for (_, row) in &presentation.table {
+        row.force_draw();
+    }
+    terminal
+        .contents()
+        .split_once(' ')
+        .map(|(_, after)| after.to_owned())
+        .unwrap_or_default()
+}
+
+fn link(name: &str) -> Entry {
+    Entry::resource(Lane::Instant, ResourceKind::Symlink, name.to_owned())
+}
+
+#[test]
+fn a_running_row_shows_the_latest_line_its_child_emitted_after_its_timer() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    time.advance(Duration::from_secs(72));
+    presentation.spoke(&stop_gate, "Compiling serde v1.0.219");
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} installing… 1m12s  Compiling serde v1.0.219",
+            prefix("cargo", "package", "stop-gate")
+        )
+    );
+}
+
+#[test]
+fn a_running_rows_timer_moves_on_as_time_passes_between_two_draws() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    let first = screen_after_the_spinner(&presentation, &terminal);
+    time.advance(Duration::from_secs(41));
+    let second = screen_after_the_spinner(&presentation, &terminal);
+
+    assert_eq!(
+        (first, second),
+        (
+            format!("{} installing… 0s", prefix("cargo", "package", "stop-gate")),
+            format!(
+                "{} installing… 41s",
+                prefix("cargo", "package", "stop-gate")
+            )
+        )
+    );
+}
+
+#[test]
+fn a_running_row_replaces_its_child_line_with_each_line_that_arrives() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    presentation.spoke(&stop_gate, "Compiling serde v1.0.219");
+    presentation.spoke(&stop_gate, "Compiling stop-gate v0.1.0");
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} installing… 0s  Compiling stop-gate v0.1.0",
+            prefix("cargo", "package", "stop-gate")
+        )
+    );
+}
+
+const CUT_WIDTH: u16 = 120;
+
+fn drawn_with_a_child_line_at_the_cut_width(line: &str) -> String {
+    let terminal = InMemoryTerm::new(4, CUT_WIDTH);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    presentation.spoke(&stop_gate, line);
+    screen_after_the_spinner(&presentation, &terminal)
+}
+
+fn before_the_child_line() -> String {
+    format!(
+        "{} installing… 0s  ",
+        prefix("cargo", "package", "stop-gate")
+    )
+}
+
+fn columns_left_for_the_child_line() -> usize {
+    let spinner_and_space = 2;
+    usize::from(CUT_WIDTH) - spinner_and_space - before_the_child_line().chars().count()
+}
+
+#[test]
+fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
+    let line = format!("Compiling {}", "a".repeat(usize::from(CUT_WIDTH)));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            line.chars()
+                .take(columns_left_for_the_child_line())
+                .collect::<String>()
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_block_characters_is_cut_at_the_terminals_width_in_columns() {
+    let line = "█".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "█".repeat(columns_left_for_the_child_line())
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_accented_characters_is_cut_at_the_terminals_width_in_columns() {
+    let line = "é".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "é".repeat(columns_left_for_the_child_line())
+        )
+    );
+}
+
+#[test]
+fn a_child_line_of_double_width_characters_is_cut_without_splitting_one() {
+    let line = "漢".repeat(usize::from(CUT_WIDTH));
+
+    assert_eq!(
+        drawn_with_a_child_line_at_the_cut_width(&line),
+        format!(
+            "{}{}",
+            before_the_child_line(),
+            "漢".repeat(columns_left_for_the_child_line() / 2)
+        )
+    );
+}
+
+#[test]
+fn a_child_line_redrawn_over_itself_shows_only_its_newest_text_on_the_row() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        began,
+        ..
+    } = drawn_on(&terminal);
+    let build = Entry::workspace_build("tools");
+
+    presentation.started(&build, began);
+    presentation.spoke(
+        &build,
+        "Updating files:  39% (1494/3796)\rUpdating files:  40% (1519/3796)\r",
+    );
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} building… 0s  Updating files:  40% (1519/3796)",
+            prefix("cargo", "workspace build", "build")
+        )
+    );
+}
+
+#[test]
+fn of_a_line_redrawn_several_times_the_newest_text_is_shown() {
+    assert_eq!(
+        newest_text("Receiving objects:  10%\rReceiving objects:  55%\rReceiving objects: 100%"),
+        Some("Receiving objects: 100%".to_owned())
+    );
+}
+
+#[test]
+fn a_line_ending_in_a_carriage_return_shows_the_text_before_it() {
+    assert_eq!(
+        newest_text("Resolving deltas:  50%\rResolving deltas: 100%\r"),
+        Some("Resolving deltas: 100%".to_owned())
+    );
+}
+
+#[test]
+fn a_line_of_nothing_but_carriage_returns_shows_no_text() {
+    assert_eq!(newest_text("\r\r"), None);
+}
+
+#[test]
+fn control_characters_are_left_out_of_the_shown_text() {
+    assert_eq!(
+        newest_text("\u{1b}[1mCompiling\u{7}\tserde"),
+        Some("Compiling serde".to_owned())
+    );
+}
+
+#[test]
+fn a_tab_is_shown_as_one_space() {
+    assert_eq!(newest_text("name\t1.2.3"), Some("name 1.2.3".to_owned()));
+}
+
+#[test]
+fn an_escape_sequence_is_left_out_of_the_shown_text_whole() {
+    assert_eq!(
+        newest_text("\u{1b}[33;1mWARNING: careful\u{1b}[0m"),
+        Some("WARNING: careful".to_owned())
+    );
+}
+
+#[test]
+fn a_part_holding_only_a_reset_code_leaves_the_text_before_it_shown() {
+    assert_eq!(
+        newest_text("\u{1b}[33;1mWARNING: careful\r\u{1b}[0m"),
+        Some("WARNING: careful".to_owned())
+    );
+}
+
+#[test]
+fn block_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("██▌      25%\r█████▏   60%"),
+        Some("█████▏   60%".to_owned())
+    );
+}
+
+#[test]
+fn accented_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("Téléchargement\rTéléchargé café"),
+        Some("Téléchargé café".to_owned())
+    );
+}
+
+#[test]
+fn double_width_characters_are_shown_as_they_were_written() {
+    assert_eq!(
+        newest_text("ダウンロード中\rダウンロード完了 漢字"),
+        Some("ダウンロード完了 漢字".to_owned())
+    );
+}
+
+#[test]
+fn a_row_refused_for_elevation_reads_waiting_for_elevation_with_no_timer_or_child_line() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let gitconfig = link(".gitconfig");
+
+    presentation.started(&gitconfig, began);
+    presentation.spoke(&gitconfig, "A required privilege is not held by the client");
+    presentation.awaiting_elevation(&gitconfig);
+    time.advance(Duration::from_secs(200));
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} waiting for elevation",
+            prefix("instant", "symlink", ".gitconfig")
+        )
+    );
+}
+
+#[test]
+fn a_row_waiting_for_its_lane_reads_waiting_for_its_lane_with_no_timer_or_child_line() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&neovim, began);
+    presentation.spoke(&neovim, "Downloaded nvim-win64.msi");
+    presentation.awaiting_its_lane(&neovim);
+    time.advance(Duration::from_secs(200));
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} waiting for its lane",
+            prefix("install", "package", "Neovim.Neovim")
+        )
+    );
+}
+
+#[test]
+fn a_row_its_lane_has_reached_shows_its_timer_again() {
+    let terminal = InMemoryTerm::new(4, WIDE_ENOUGH);
+    let Drawn {
+        mut presentation,
+        time,
+        began,
+    } = drawn_on(&terminal);
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&neovim, began);
+    presentation.awaiting_its_lane(&neovim);
+    time.advance(Duration::from_secs(200));
+    presentation.resumed(&neovim);
+
+    assert_eq!(
+        screen_after_the_spinner(&presentation, &terminal),
+        format!(
+            "{} installing… 3m20s",
+            prefix("install", "package", "Neovim.Neovim")
+        )
+    );
+}
+
+#[test]
+fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevation() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let at = |seconds: u64| began + Duration::from_secs(seconds);
+    let mut presentation = written_without_a_terminal(&transcript, began);
+    let gitconfig = link(".gitconfig");
+
+    presentation.started(&gitconfig, at(10));
+    presentation.awaiting_elevation(&gitconfig);
+    presentation.finished(&gitconfig, EntryOutcome::Converged, at(100));
+
+    assert_eq!(
+        status_of(&presentation, &gitconfig, at(100)),
+        Some(EntryStatus::Converged {
+            took: Duration::from_secs(90)
+        })
+    );
+}
+
+#[test]
+fn without_a_terminal_a_wait_writes_no_line() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let mut presentation = written_without_a_terminal(&transcript, began);
+    let gitconfig = link(".gitconfig");
+    let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
+
+    presentation.started(&gitconfig, began);
+    presentation.awaiting_elevation(&gitconfig);
+    presentation.started(&neovim, began);
+    presentation.awaiting_its_lane(&neovim);
+    presentation.resumed(&neovim);
+
+    assert_eq!(
+        transcript.text(),
+        "[instant] .gitconfig: linking\n\
+         [install] Neovim.Neovim: installing\n"
+    );
 }
 
 #[test]

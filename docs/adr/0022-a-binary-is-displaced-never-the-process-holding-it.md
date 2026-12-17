@@ -32,7 +32,11 @@ extension. The directory cargo installs into is on the search path by constructi
 ending in `.exe` would become an invocable stale command. Displacement first deletes any earlier
 image of that exact name, which succeeds precisely when the old holder has exited, and `apply`
 sweeps the same suffix as a prepass over the directories this program displaces into. `plan`
-reports what survives as a notice and deletes nothing, per ADR 0006.
+reports what survives as a notice and deletes nothing, per ADR 0006. The notice names each
+surviving image by its path, filters none of them, and says that it is the old build of a binary
+replaced or removed while it was running, and that a program already running it goes on running
+that build until it stops; it names no command, because this program does not know how anyone
+restarts their programs or which of them are services.
 
 A resource whose displacement is itself refused reports `held`, which is neither `blocked` —
 something missing rather than in use — nor `failed`, which is a fault rather than an obstruction.
@@ -86,7 +90,10 @@ not a call a caller makes, it is what the operation does on its own failure path
   it from breakage is the category in the summary, not the exit status.
 - **A running process keeps executing the image that was moved.** The file on disk is current while
   the process is not, and since convergence's interest ends at the file, that staleness is not
-  drift and belongs to the program holding it.
+  drift and belongs to the program holding it. Apply's closing names every image the run's last
+  plan found, so a person learns which programs still run an old build, and it restarts none of
+  them. An image displaced by a pass that converged nothing is found by no later plan in that
+  run, so the next plan or apply names it.
 - **The self-update displaces the image its own run is executing**, and the process executing it
   waits on the build it installed, which carries on the run, as ADR 0035 records.
 - **Nothing is listed or removed that was not named.** Displacement touches the path being

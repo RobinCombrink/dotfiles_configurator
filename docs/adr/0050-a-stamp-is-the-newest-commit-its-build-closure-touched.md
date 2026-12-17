@@ -7,7 +7,8 @@ status: accepted
 A stamped binary's stamp is the newest commit that changed its build closure, `Cargo.lock` or the
 root `Cargo.toml`: `git log -1 --format=%H` over those paths. The closure is the crate's own
 directory and every directory its normal and build path dependencies reach transitively, as
-`workspace-lock`'s `BuildClosure` derives it from the manifests in the working tree being built.
+`cargo-workspace`'s workspace model derives it with `closure::<Build>` from the manifests in the
+working tree being built.
 The build script asks cargo to re-run only when one of those paths changes, never on `HEAD` or a
 branch ref.
 
@@ -23,8 +24,8 @@ build, since two builds of one closure commit compile the same sources against t
   over-sensitivity. Rejected because the cost is not the comparison but the rebuild: every commit
   re-runs every stamped crate's build script and recompiles it.
 - **Derive the closure in build-stamp itself, or from `cargo metadata`.** Rejected because
-  `workspace-lock` already owns path-closure derivation, and a second derivation would drift from
-  it.
+  `cargo-workspace`'s workspace model owns closure derivation, and a second derivation would drift
+  from it.
 - **Fall back to `HEAD` where the closure cannot be derived.** Rejected because a fallback turns an
   unreadable or refused manifest into a plausible stamp, which is the silent wrong answer
   [ADR 0049](0049-every-binary-of-a-workspace-taking-build-stamp-reports-its-build.md)'s no-commit
@@ -41,14 +42,14 @@ build, since two builds of one closure commit compile the same sources against t
 - **The stamp stays a full commit hash**, and the three no-commit cases carry over: no repository,
   or no commit touching the paths, is stamped `unrecorded`; an answer that is not a commit fails the
   build; git that cannot run fails the build.
-- **The workspace root is the repository's top level.** build-stamp places a crate with
-  `git rev-parse --show-toplevel --show-prefix` from its manifest directory and reads the root
-  manifest there.
+- **The workspace root is the one cargo finds for the crate**, which may lie below the
+  repository's top level. build-stamp loads the workspace containing its manifest directory, places
+  that root within the checkout with `git rev-parse --show-toplevel --show-prefix`, and stamps the
+  paths beneath it. A root above the checkout fails the build.
 - **A `target/` build of uncommitted edits keeps the previous closure commit after they are
   committed.** The edit re-runs the script while the closure's newest commit is still the old one,
   and committing changes no watched file. The stamp then reads older than the build, which errs
   toward a reinstall. An install builds a committed revision in a worktree of its own, so it
   carries no uncommitted edit.
-- **build-stamp keeps its three dependencies besides `workspace-lock`**, `child-answer`,
-  `git-names` and `persisted-file`, so that git is spawned only through `child-answer`. They moved
-  with it.
+- **build-stamp depends on `cargo-workspace`, `child-answer` and `git-names`**, so that git is
+  spawned only through `child-answer`.

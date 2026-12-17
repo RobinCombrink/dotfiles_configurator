@@ -1,6 +1,7 @@
 use {
     anyhow::{Context, Result},
     chrono::Local,
+    clock::SystemClock,
     entries::{Advance, Presentation},
     indicatif::{MultiProgress, ProgressBar, ProgressStyle},
     std::{
@@ -75,7 +76,7 @@ impl std::fmt::Debug for RunReport {
 struct Shared {
     log: Mutex<LogFile>,
     progress: MultiProgress,
-    presentation: Mutex<Presentation>,
+    presentation: Mutex<Presentation<SystemClock>>,
     speakers: Mutex<BTreeMap<Speaker, Activity>>,
 }
 
@@ -180,7 +181,12 @@ impl RunReport {
         let progress = MultiProgress::with_draw_target(screen.draw_target());
         let shared = Arc::new(Shared {
             log: Mutex::new(log),
-            presentation: Mutex::new(Presentation::new(screen, progress.clone(), Instant::now())),
+            presentation: Mutex::new(Presentation::new(
+                screen,
+                progress.clone(),
+                Instant::now(),
+                SystemClock,
+            )),
             progress,
             speakers: Mutex::new(BTreeMap::new()),
         });
@@ -230,6 +236,7 @@ impl RunReport {
 
     pub fn awaiting_its_lane(&self, entry: &Entry) {
         self.note(&format!("{entry}: waiting for its lane"));
+        self.shared.presenting().awaiting_its_lane(entry);
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
     }
@@ -239,6 +246,7 @@ impl RunReport {
         self.note(&format!(
             "{entry}: waiting for the elevated batch, having been refused: {refusal}"
         ));
+        self.shared.presenting().awaiting_elevation(entry);
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
     }
@@ -249,6 +257,7 @@ impl RunReport {
         work: impl Future<Output = Output>,
     ) -> Output {
         self.note(&format!("{entry}: resumed"));
+        self.shared.presenting().resumed(entry);
         self.shared
             .listening_to(Speaker::Entry(entry.clone()), entry.to_string());
 
@@ -357,7 +366,7 @@ impl RunReport {
 }
 
 impl Shared {
-    fn presenting(&self) -> MutexGuard<'_, Presentation> {
+    fn presenting(&self) -> MutexGuard<'_, Presentation<SystemClock>> {
         self.presentation
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

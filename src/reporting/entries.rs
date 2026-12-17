@@ -4,6 +4,7 @@ use {
         convergence::Lane,
         machine::{HeldReason, PrivilegeRefusal},
     },
+    clock::Clock,
     indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle},
     std::{
         fmt::{self, Display},
@@ -138,6 +139,8 @@ pub enum EntryStatus {
     Converged {
         took: Duration,
     },
+    WaitingForElevation,
+    WaitingForItsLane,
     Failed,
     Held,
     Blocked,
@@ -149,6 +152,8 @@ impl EntryStatus {
         match self {
             EntryStatus::Running { .. } => verb.present.to_owned(),
             EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed(took)),
+            EntryStatus::WaitingForElevation => "waiting for elevation".to_owned(),
+            EntryStatus::WaitingForItsLane => "waiting for its lane".to_owned(),
             EntryStatus::Failed => "failed".to_owned(),
             EntryStatus::Held => "held".to_owned(),
             EntryStatus::Blocked => "blocked".to_owned(),
@@ -178,11 +183,13 @@ impl EntryStatus {
                 elapsed,
                 advance: None,
             } => format!("{}… {}", verb.present, Elapsed(elapsed)),
-            EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed(took)),
-            EntryStatus::Failed => "failed".to_owned(),
-            EntryStatus::Held => "held".to_owned(),
-            EntryStatus::Blocked => "blocked".to_owned(),
-            EntryStatus::DidNotTake => "did not take".to_owned(),
+            not_running @ (EntryStatus::Converged { .. }
+            | EntryStatus::WaitingForElevation
+            | EntryStatus::WaitingForItsLane
+            | EntryStatus::Failed
+            | EntryStatus::Held
+            | EntryStatus::Blocked
+            | EntryStatus::DidNotTake) => not_running.as_a_line(verb),
         }
     }
 }
@@ -270,27 +277,55 @@ impl Advance {
     }
 }
 
-type SharedAdvance = Arc<Mutex<Option<Advance>>>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Working(Option<Advance>),
+    WaitingForElevation,
+    WaitingForItsLane,
+}
 
-fn read_advance(advance: &SharedAdvance) -> Option<Advance> {
-    *advance.lock().unwrap_or_else(PoisonError::into_inner)
+impl Phase {
+    fn status(self, began: Instant, now: Instant) -> EntryStatus {
+        match self {
+            Phase::Working(advance) => EntryStatus::Running {
+                elapsed: now.saturating_duration_since(began),
+                advance,
+            },
+            Phase::WaitingForElevation => EntryStatus::WaitingForElevation,
+            Phase::WaitingForItsLane => EntryStatus::WaitingForItsLane,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SharedPhase(Arc<Mutex<Phase>>);
+
+impl SharedPhase {
+    fn working() -> Self {
+        Self(Arc::new(Mutex::new(Phase::Working(None))))
+    }
+
+    fn read(&self) -> Phase {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn enter(&self, phase: Phase) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = phase;
+    }
 }
 
 struct Row {
     entry: Entry,
     began: Instant,
     output: Vec<String>,
-    advance: SharedAdvance,
+    phase: SharedPhase,
     ending: Option<(Ending, Instant)>,
 }
 
 impl Row {
     fn status(&self, now: Instant) -> EntryStatus {
         match &self.ending {
-            None => EntryStatus::Running {
-                elapsed: now.saturating_duration_since(self.began),
-                advance: read_advance(&self.advance),
-            },
+            None => self.phase.read().status(self.began, now),
             Some((Ending::Converged, ended)) => EntryStatus::Converged {
                 took: ended.saturating_duration_since(self.began),
             },
@@ -331,7 +366,7 @@ impl Board {
             entry: entry.clone(),
             began: at,
             output: Vec::new(),
-            advance: SharedAdvance::default(),
+            phase: SharedPhase::working(),
             ending: None,
         });
         &self.rows[self.rows.len() - 1]
@@ -343,12 +378,9 @@ impl Board {
         }
     }
 
-    fn advanced(&mut self, entry: &Entry, advance: Option<Advance>) {
+    fn became(&self, entry: &Entry, phase: Phase) {
         if let Some(position) = self.running(entry) {
-            *self.rows[position]
-                .advance
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = advance;
+            self.rows[position].phase.enter(phase);
         }
     }
 
@@ -488,18 +520,20 @@ impl Write for StandardError {
     }
 }
 
-pub(super) struct Presentation {
+pub(super) struct Presentation<C: Clock> {
     screen: Screen,
+    clock: C,
     progress: MultiProgress,
     board: Board,
     table: Vec<(Entry, ProgressBar)>,
     concluded: bool,
 }
 
-impl Presentation {
-    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant) -> Self {
+impl<C: Clock> Presentation<C> {
+    pub(super) fn new(screen: Screen, progress: MultiProgress, began: Instant, clock: C) -> Self {
         Self {
             screen,
+            clock,
             progress,
             board: Board {
                 began,
@@ -532,13 +566,15 @@ impl Presentation {
     pub(super) fn started(&mut self, entry: &Entry, at: Instant) -> String {
         let row = self.board.started(entry, at);
         let state_line = row.state_line(at);
-        let advance = Arc::clone(&row.advance);
+        let phase = row.phase.clone();
         match &mut self.screen {
             Screen::Lines(output) => {
                 let _ = writeln!(output, "{state_line}");
             }
             Screen::Terminal => {
-                let row = self.progress.add(running_row(entry, at, advance));
+                let row = self
+                    .progress
+                    .add(running_row(entry, at, phase, self.clock.clone()));
                 self.table.push((entry.clone(), row));
             }
         }
@@ -547,10 +583,42 @@ impl Presentation {
 
     pub(super) fn spoke(&mut self, entry: &Entry, line: &str) {
         self.board.spoke(entry, line);
+        let Some(text) = newest_text(line) else {
+            return;
+        };
+        if let Some(row) = self.running_on_the_table(entry) {
+            row.set_message(text);
+        }
     }
 
     pub(super) fn advanced(&mut self, entry: &Entry, advance: Option<Advance>) {
-        self.board.advanced(entry, advance);
+        self.board.became(entry, Phase::Working(advance));
+    }
+
+    pub(super) fn awaiting_elevation(&mut self, entry: &Entry) {
+        self.became(entry, Phase::WaitingForElevation);
+    }
+
+    pub(super) fn awaiting_its_lane(&mut self, entry: &Entry) {
+        self.became(entry, Phase::WaitingForItsLane);
+    }
+
+    pub(super) fn resumed(&mut self, entry: &Entry) {
+        self.became(entry, Phase::Working(None));
+    }
+
+    fn became(&mut self, entry: &Entry, phase: Phase) {
+        self.board.became(entry, phase);
+        if let Some(row) = self.running_on_the_table(entry) {
+            row.set_message("");
+        }
+    }
+
+    fn running_on_the_table(&self, entry: &Entry) -> Option<&ProgressBar> {
+        self.table
+            .iter()
+            .rfind(|(drawn, row)| drawn == entry && !row.is_finished())
+            .map(|(_, row)| row)
     }
 
     pub(super) fn finished(&mut self, entry: &Entry, outcome: EntryOutcome, at: Instant) -> String {
@@ -579,13 +647,14 @@ impl Presentation {
                 let _ = writeln!(output, "{state_line}");
             }
             Screen::Terminal => {
-                let drawn = self
-                    .table
-                    .iter()
-                    .rposition(|(drawn, row)| drawn == entry && !row.is_finished())
-                    .or_else(|| self.table.iter().rposition(|(drawn, _)| drawn == entry));
+                let drawn = self.running_on_the_table(entry).cloned().or_else(|| {
+                    self.table
+                        .iter()
+                        .rfind(|(drawn, _)| drawn == entry)
+                        .map(|(_, row)| row.clone())
+                });
                 let row = match drawn {
-                    Some(position) => self.table[position].1.clone(),
+                    Some(row) => row,
                     None => {
                         let row = self.progress.add(ProgressBar::new_spinner());
                         self.table.push((entry.clone(), row.clone()));
@@ -664,17 +733,34 @@ impl Presentation {
     }
 }
 
-fn running_row(entry: &Entry, began: Instant, advance: SharedAdvance) -> ProgressBar {
+fn newest_text(line: &str) -> Option<String> {
+    console::strip_ansi_codes(line)
+        .split('\r')
+        .map(|part| {
+            part.chars()
+                .map(|character| match character {
+                    '\t' => ' ',
+                    other => other,
+                })
+                .filter(|character| !character.is_control())
+                .collect::<String>()
+        })
+        .rfind(|text| !text.is_empty())
+}
+
+fn running_row(
+    entry: &Entry,
+    began: Instant,
+    phase: SharedPhase,
+    clock: impl Clock,
+) -> ProgressBar {
     let verb = entry.verb();
-    let style = ProgressStyle::with_template("{spinner:.green} {prefix} {status}")
+    let style = ProgressStyle::with_template("{spinner:.green} {prefix} {status}  {wide_msg}")
         .unwrap_or_else(|_| ProgressStyle::default_spinner())
         .with_key(
             "status",
             move |_: &ProgressState, written: &mut dyn fmt::Write| {
-                let status = EntryStatus::Running {
-                    elapsed: began.elapsed(),
-                    advance: read_advance(&advance),
-                };
+                let status = phase.read().status(began, clock.instant());
                 let _ = written.write_str(&status.on_the_table(verb));
             },
         );
@@ -692,4 +778,4 @@ fn finished_row_style() -> ProgressStyle {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

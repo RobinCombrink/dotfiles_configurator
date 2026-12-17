@@ -3,7 +3,9 @@
 #![allow(dead_code)]
 
 use {
-    crate::fake_machine::{dotfiles_repository_path, home_directory_path, repositories_root_path},
+    crate::fake_machine::{
+        FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root_path,
+    },
     dotfiles_configurator::{
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoWorkspace, Configuration,
@@ -13,7 +15,11 @@ use {
             Selector, VersionWord,
         },
         configuration_source::AbsoluteDirectory,
+        confirmation::Operator,
+        convergence::{ApplyOutcome, Enactment, apply::apply},
+        currency::SelfReplacement,
         desired_state::{DesiredState, ResolvedConfiguration, SourceLocation},
+        prerequisite::SignInsDue,
         reporting::{RunKind, RunReport, Screen},
     },
     std::{
@@ -82,6 +88,39 @@ impl Reporting {
 
     pub fn shown(&self) -> String {
         self.screen.text()
+    }
+}
+
+pub async fn enacted(
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    reporting: &Reporting,
+) -> ApplyOutcome {
+    enacted_signing_in(desired_state, machine, reporting, &SignInsDue::none()).await
+}
+
+pub async fn enacted_signing_in(
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    reporting: &Reporting,
+    sign_ins: &SignInsDue,
+) -> ApplyOutcome {
+    let enactment = apply(
+        desired_state,
+        machine,
+        reporting.report(),
+        &Operator::AnsweredInAdvance,
+        sign_ins,
+        &SelfReplacement::Available,
+    )
+    .await
+    .unwrap();
+
+    match enactment {
+        Enactment::Enacted(outcome) => *outcome,
+        Enactment::Declined | Enactment::ReplacedItself => {
+            panic!("the apply did not enact its change set")
+        }
     }
 }
 

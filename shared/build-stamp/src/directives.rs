@@ -1,15 +1,13 @@
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use cargo_workspace::{Build, LoadRefusal, MemberDirectory, Reached, WorkingTree, Workspace};
 use child_answer::{Answered, CouldNotAsk, NotText, git_environment::git_in};
-use workspace_lock::{BuildClosure, PathClosureRefusal, RepositoryDirectory};
 
 use crate::UNRECORDED;
 use git_names::{Commit, NotACommit};
 
-const MANIFEST: &str = "Cargo.toml";
 const LOCK: &str = "Cargo.lock";
 
 const PLACING: [&str; 3] = ["rev-parse", "--show-toplevel", "--show-prefix"];
@@ -24,11 +22,15 @@ pub enum Unstampable {
     },
     NotACommit(NotACommit),
     Unplaced(String),
-    ManifestUnreadable {
-        path: PathBuf,
-        cause: Option<std::io::Error>,
+    Unloaded(LoadRefusal),
+    NotAMember {
+        directory: PathBuf,
+        root: PathBuf,
     },
-    ClosureRefused(PathClosureRefusal),
+    RootedAboveTheCheckout {
+        prefix: String,
+        member: MemberDirectory,
+    },
 }
 
 impl fmt::Display for Unstampable {
@@ -56,26 +58,23 @@ impl fmt::Display for Unstampable {
                  cannot be stamped",
                 PLACING.join(" ")
             ),
-            Unstampable::ManifestUnreadable {
-                path,
-                cause: Some(cause),
-            } => write!(
+            Unstampable::Unloaded(refusal) => write!(
                 formatter,
-                "build-stamp could not read {}: {cause}, so the paths this build is stamped \
-                 from cannot be listed and it cannot be stamped",
-                path.display()
+                "build-stamp could not load this crate's workspace: {refusal}, so the paths \
+                 this build is stamped from cannot be listed and it cannot be stamped"
             ),
-            Unstampable::ManifestUnreadable { path, cause: None } => write!(
+            Unstampable::NotAMember { directory, root } => write!(
                 formatter,
-                "build-stamp found no {}, so the paths this build is stamped from cannot be \
-                 listed and it cannot be stamped",
-                path.display()
+                "{} is not a member of the workspace rooted at {}, so the paths this build is \
+                 stamped from cannot be listed and it cannot be stamped",
+                directory.display(),
+                root.display()
             ),
-            Unstampable::ClosureRefused(refusal) => write!(
+            Unstampable::RootedAboveTheCheckout { prefix, member } => write!(
                 formatter,
-                "build-stamp could not derive this crate's path-dependency closure: {refusal}, \
-                 so the paths this build is stamped from cannot be listed and it cannot be \
-                 stamped"
+                "git places this crate at {prefix:?} beneath its top level, which does not end \
+                 in {member}, where its workspace places it, so its workspace is rooted above the \
+                 checkout and the build cannot be stamped"
             ),
         }
     }
@@ -87,11 +86,10 @@ impl std::error::Error for Unstampable {
             Unstampable::CouldNotAsk(refusal) => Some(refusal),
             Unstampable::NotText { refusal, .. } => Some(refusal),
             Unstampable::NotACommit(refusal) => Some(refusal),
-            Unstampable::Unplaced(_) => None,
-            Unstampable::ManifestUnreadable { cause, .. } => cause
-                .as_ref()
-                .map(|cause| cause as &(dyn std::error::Error + 'static)),
-            Unstampable::ClosureRefused(refusal) => Some(refusal),
+            Unstampable::Unplaced(_)
+            | Unstampable::NotAMember { .. }
+            | Unstampable::RootedAboveTheCheckout { .. } => None,
+            Unstampable::Unloaded(refusal) => Some(refusal),
         }
     }
 }
@@ -121,7 +119,7 @@ pub fn directives(manifest_directory: &Path) -> Result<Directives, Unstampable> 
             watched: Vec::new(),
         });
     };
-    let stamped = checkout.stamped_paths()?;
+    let stamped = checkout.stamped_paths(manifest_directory)?;
     Ok(Directives {
         stamp: stamp_of(checkout.newest_commit_touching(&stamped)?),
         watched: stamped
@@ -149,25 +147,29 @@ impl Checkout {
         placed_by(said).map(Some)
     }
 
-    fn stamped_paths(&self) -> Result<BTreeSet<String>, Unstampable> {
-        let root_manifest = manifest_at(&self.top_level.join(MANIFEST))?;
-        let unread = RefCell::new(None);
-        let lookup = |directory: &RepositoryDirectory| match manifest_at(
-            &self.top_level.join(directory.manifest()),
-        ) {
-            Ok(manifest) => Some(manifest),
-            Err(refusal) => {
-                unread.borrow_mut().get_or_insert(refusal);
-                None
-            }
+    fn stamped_paths(&self, manifest_directory: &Path) -> Result<BTreeSet<String>, Unstampable> {
+        let source = WorkingTree::containing(manifest_directory).map_err(Unstampable::Unloaded)?;
+        let root = source.root().to_path_buf();
+        let workspace = Workspace::load(source).map_err(Unstampable::Unloaded)?;
+        let not_a_member = || Unstampable::NotAMember {
+            directory: manifest_directory.to_path_buf(),
+            root: root.clone(),
         };
-        let closure =
-            BuildClosure::of(&root_manifest, &self.member, lookup).map_err(|refusal| {
-                unread
-                    .take()
-                    .unwrap_or(Unstampable::ClosureRefused(refusal))
-            })?;
-        Ok(stamped_paths(&self.member, closure.directories()))
+        let within = match manifest_directory.strip_prefix(&root) {
+            Ok(relative) => MemberDirectory::of_relative(relative),
+            Err(_) => None,
+        }
+        .ok_or_else(not_a_member)?;
+        let member = workspace
+            .members()
+            .find(|member| member.directory() == &within)
+            .ok_or_else(not_a_member)?;
+        let workspace_prefix = workspace_prefix(&self.member, &within)?;
+        let reached = workspace.closure::<Build>(member);
+        Ok(stamped_paths(
+            &workspace_prefix,
+            std::iter::once(member.directory()).chain(reached.iter().map(Reached::directory)),
+        ))
     }
 
     fn newest_commit_touching(
@@ -184,16 +186,6 @@ impl Checkout {
     }
 }
 
-fn manifest_at(path: &Path) -> Result<String, Unstampable> {
-    let unreadable = |cause| Unstampable::ManifestUnreadable {
-        path: path.to_path_buf(),
-        cause,
-    };
-    persisted_file::read_if_present(path)
-        .map_err(|cause| unreadable(Some(cause)))?
-        .ok_or_else(|| unreadable(None))
-}
-
 fn placed_by(said: &str) -> Result<Checkout, Unstampable> {
     let mut lines = said.lines().map(str::trim);
     let Some(top_level) = lines.next().filter(|line| !line.is_empty()) else {
@@ -206,14 +198,41 @@ fn placed_by(said: &str) -> Result<Checkout, Unstampable> {
     })
 }
 
-fn stamped_paths(member: &str, closure: &BTreeSet<RepositoryDirectory>) -> BTreeSet<String> {
-    std::iter::once(member)
-        .chain(closure.iter().map(RepositoryDirectory::as_str))
-        .map(|directory| match directory {
-            "" => ".".to_owned(),
-            nested => nested.to_owned(),
+fn workspace_prefix(
+    prefix: &str,
+    member: &MemberDirectory,
+) -> Result<MemberDirectory, Unstampable> {
+    let above = || Unstampable::RootedAboveTheCheckout {
+        prefix: prefix.to_owned(),
+        member: member.clone(),
+    };
+    let placed = MemberDirectory::root().joined(prefix).ok_or_else(above)?;
+    let rooted = match member.is_root() {
+        true => Some(placed.as_str()),
+        false => placed
+            .as_str()
+            .strip_suffix(member.as_str())
+            .and_then(|rest| match rest {
+                "" => Some(""),
+                nested => nested.strip_suffix('/'),
+            }),
+    };
+    rooted
+        .and_then(|rooted| MemberDirectory::root().joined(rooted))
+        .ok_or_else(above)
+}
+
+fn stamped_paths<'reached>(
+    workspace_prefix: &MemberDirectory,
+    directories: impl Iterator<Item = &'reached MemberDirectory>,
+) -> BTreeSet<String> {
+    directories
+        .filter_map(|directory| workspace_prefix.joined(directory.as_str()))
+        .map(|directory| match directory.is_root() {
+            true => ".".to_owned(),
+            false => directory.as_str().to_owned(),
         })
-        .chain([LOCK.to_owned(), MANIFEST.to_owned()])
+        .chain([workspace_prefix.beneath(LOCK), workspace_prefix.manifest()])
         .collect()
 }
 

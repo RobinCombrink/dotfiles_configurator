@@ -7,27 +7,8 @@ edition = "2024"
 
 [workspace]
 members = [
-    "crates/estates",
-    "crates/github-owner",
-    "crates/machine-manifest-document",
-    "crates/workspace-lock",
-    "crates/workspace-members",
-    "shared/build-stamp",
-    "shared/child-answer",
-    "shared/claude-home",
-    "shared/clock",
-    "shared/git-names",
-    "shared/git-reading",
-    "shared/git-seeding",
-    "shared/libtest-filter",
-    "shared/non-empty",
-    "shared/persisted-file",
-    "shared/platform",
-    "shared/repository-file",
-    "shared/seeding",
-]
-default-members = [
-    ".",
+    "crates/cargo-names",
+    "crates/cargo-workspace",
     "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
@@ -59,7 +40,7 @@ reqwest = { version = "0.12.22", features = ["stream"] }
 dirs = "6.0.0"
 chrono = "0.4.41"
 git2="0.20.2"
-indicatif = { version = "0.18.0", features = ["tokio"] }
+indicatif = { version = "0.18.6", features = ["tokio"] }
 anyhow = "1.0.98"
 url = { version = "2.5.4", features = ["serde"] }
 secrecy = "0.10.3"
@@ -73,6 +54,9 @@ futures = "0.3.31"
 toml = "0.8.23"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 semver = "1.0.28"
+clock = { path = "shared/clock" }
+console = "0.16.8"
+cargo-names = { path = "crates/cargo-names" }
 workspace-lock = { path = "crates/workspace-lock" }
 workspace-members = { path = "crates/workspace-members" }
 sha2 = "0.11.0"
@@ -85,9 +69,11 @@ thiserror = "2.0.12"
 
 [dev-dependencies]
 bytes = "1.10.1"
+clock = { path = "shared/clock", features = ["fake"] }
 cucumber = "0.23.0"
 http = "1.3.1"
 http-body-util = "0.1.3"
+indicatif = { version = "0.18.6", features = ["tokio", "in_memory"] }
 proptest = "1.12.0"
 tempfile = "3.20.0"
 
@@ -97,6 +83,7 @@ harness = false
 
 [build-dependencies]
 anyhow = "1.0.98"
+cargo-names = { path = "crates/cargo-names" }
 schemars = { version = "1.0.4", features = ["url2"] }
 serde = "1.0.219"
 serde_json = "1.0.142"

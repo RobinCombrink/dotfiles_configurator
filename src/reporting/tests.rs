@@ -164,6 +164,55 @@ async fn an_entry_resumed_once_its_lane_reaches_it_is_watched_for_silence_again(
     assert!(watched);
 }
 
+fn shown_status(report: &RunReport, entry: &Entry) -> Option<entries::EntryStatus> {
+    entries::tests::status_of(&report.shared.presenting(), entry, Instant::now())
+}
+
+#[tokio::test]
+async fn an_entry_refused_for_elevation_is_shown_waiting_for_elevation() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+
+    report.converging(&stop_gate(), async {}).await;
+    report.awaiting_elevation(&stop_gate(), "os error 1314");
+
+    assert_eq!(
+        shown_status(&report, &stop_gate()),
+        Some(entries::EntryStatus::WaitingForElevation)
+    );
+}
+
+#[tokio::test]
+async fn an_entry_fetched_ahead_of_its_lane_is_shown_waiting_for_its_lane() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+
+    report.converging(&stop_gate(), async {}).await;
+    report.awaiting_its_lane(&stop_gate());
+
+    assert_eq!(
+        shown_status(&report, &stop_gate()),
+        Some(entries::EntryStatus::WaitingForItsLane)
+    );
+}
+
+#[tokio::test]
+async fn an_entry_resumed_once_its_lane_reaches_it_is_shown_running_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+    report.converging(&stop_gate(), async {}).await;
+    report.awaiting_its_lane(&stop_gate());
+
+    let shown = report
+        .resuming(&stop_gate(), async { shown_status(&report, &stop_gate()) })
+        .await;
+
+    assert!(
+        matches!(shown, Some(entries::EntryStatus::Running { .. })),
+        "{shown:?}"
+    );
+}
+
 fn ripgrep() -> Entry {
     Entry::new(
         Lane::Cargo,

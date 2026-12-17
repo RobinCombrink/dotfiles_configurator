@@ -7,7 +7,7 @@ mod fake_machine;
 
 use {
     declarations::{
-        Reporting, declaring, dotfiles_repository, named_repository,
+        Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
         reporting_its_version_in_the_second_word,
     },
     dotfiles_configurator::prerequisite::{Prerequisites, SignIn, SignInStanding, SignInsDue},
@@ -19,9 +19,9 @@ use {
             Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
             Variable, VariableName, VariableValue, WingetPackage,
         },
-        confirmation::{Asking, Operator},
-        convergence::{ApplyOutcome, Enactment, apply::apply},
-        currency::{SelfReplacement, own_currency},
+        confirmation::Asking,
+        convergence::ApplyOutcome,
+        currency::own_currency,
         desired_state::ChangeSetResource,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
@@ -130,7 +130,9 @@ fn machine_lacking_every_entry() -> FakeMachine {
                         lock_closure: ObjectHash::from("the lock closure"),
                         dependency_subtrees: BTreeMap::new(),
                     },
-                    binaries: BTreeSet::from([BinaryName::from("claude-session")]),
+                    binaries: BTreeSet::from([
+                        BinaryName::try_from("claude-session").expect("a binary name")
+                    ]),
                 },
             )]),
         },
@@ -174,23 +176,7 @@ async fn applying_with(
         }],
     );
 
-    let enactment = apply(
-        &desired_state,
-        machine,
-        reporting.report(),
-        &Operator::AnsweredInAdvance,
-        sign_ins,
-        &SelfReplacement::Available,
-    )
-    .await
-    .unwrap();
-
-    match enactment {
-        Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself => {
-            panic!("the apply did not enact its change set")
-        }
-    }
+    enacted_signing_in(&desired_state, machine, &reporting, sign_ins).await
 }
 
 fn configurator_download() -> String {
