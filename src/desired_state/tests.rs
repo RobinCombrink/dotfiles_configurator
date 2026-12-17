@@ -549,6 +549,79 @@ fn a_workspace_declared_by_two_configurations_collapses_to_one() {
     assert_eq!(desired_state.workspaces.len(), 1);
 }
 
+const WORKSPACE: &str = r#""workspaces": [
+        { "repository": { "owner": "Alice", "repository": "dotfiles" } }
+    ]"#;
+
+fn declaring_the_personal_estate(body: &str) -> ResolvedConfiguration {
+    let mut declaring = document("personal", body);
+    declaring.estate = Some(EstateDeclaration {
+        name: estate("personal"),
+        folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from(
+            "estates/personal",
+        ))
+        .expect("a folder within the repository"),
+    });
+    ResolvedConfiguration::read(
+        ConfigurationName::from("personal"),
+        declaring,
+        SourceLocation::Repository(dotfiles()),
+        &roots(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_workspace_declared_with_and_without_an_estate_by_one_source_is_kept_once() {
+    let desired_state = merged(vec![
+        read_from_the_dotfiles_repository("everywhere", WORKSPACE),
+        declaring_the_personal_estate(WORKSPACE),
+    ])
+    .unwrap_or_else(|refusal| panic!("{refusal}"));
+
+    assert_eq!(desired_state.workspaces.len(), 1);
+}
+
+#[test]
+fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
+    let only = |configuration| {
+        merged(vec![configuration])
+            .unwrap_or_else(|refusal| panic!("{refusal}"))
+            .workspaces
+            .remove(0)
+    };
+    let reading = crate::machine::workspace_reading::WorkspaceReading {
+        revision: crate::machine::workspace_reading::Revision::from("a revision"),
+        members: BTreeMap::from([(
+            CrateName::from("claude-session"),
+            crate::machine::workspace_reading::MemberReading {
+                desired: crate::machine::workspace_reading::Fingerprint {
+                    crate_subtree: crate::machine::workspace_reading::ObjectHash::from("a tree"),
+                    workspace_bindings: BTreeMap::new(),
+                    lock_closure: crate::machine::workspace_reading::ObjectHash::from("a lock"),
+                    dependency_subtrees: BTreeMap::new(),
+                },
+                binaries: std::collections::BTreeSet::new(),
+            },
+        )]),
+    };
+    let members: Vec<ChangeSetResource> = [
+        only(read_from_the_dotfiles_repository("everywhere", WORKSPACE)),
+        only(declaring_the_personal_estate(WORKSPACE)),
+    ]
+    .iter()
+    .flat_map(|workspace| workspace.members(&reading))
+    .map(ChangeSetResource::Member)
+    .collect();
+
+    let claims = crate::convergence::resolve::reject_conflicting_claims(
+        &members,
+        Path::new(HOME_DIRECTORY_IN_TESTS),
+    );
+
+    assert!(claims.is_ok(), "{claims:?}");
+}
+
 #[test]
 fn a_command_declares_no_identity() {
     let desired_state = a_readable_set(

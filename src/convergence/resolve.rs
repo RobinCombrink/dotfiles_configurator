@@ -59,7 +59,10 @@ pub fn resolve(
     })
 }
 
-fn reject_conflicting_claims(resources: &[ChangeSetResource], home_directory: &Path) -> Result<()> {
+pub(crate) fn reject_conflicting_claims(
+    resources: &[ChangeSetResource],
+    home_directory: &Path,
+) -> Result<()> {
     let mut claimed: BTreeMap<Identity, &ChangeSetResource> = BTreeMap::new();
 
     for resource in resources {
@@ -71,7 +74,7 @@ fn reject_conflicting_claims(resources: &[ChangeSetResource], home_directory: &P
             None => {
                 claimed.insert(identity, resource);
             }
-            Some(existing) if **existing == *resource => {}
+            Some(existing) if existing.resolves_alike(resource, home_directory) => {}
             Some(existing) => bail!(
                 "Resolving the declared workspaces made conflicting claims on {identity}. No \
                  machine could satisfy both:\n  {existing}\n  {resource}"
