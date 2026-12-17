@@ -11,6 +11,7 @@ use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 use crate::{
     configuration::{AssetPattern, GitHubRepository, RepositoryName, RepositoryOwner},
     confirmation::Asking,
+    convergence::ChangeSet,
     machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
 };
 
@@ -187,6 +188,10 @@ impl Display for Prerequisites {
 }
 
 impl Prerequisites {
+    pub fn leave_a_plan_converged(&self, change_set: &ChangeSet) -> bool {
+        change_set.is_converged() && self.are_met()
+    }
+
     pub fn are_met(&self) -> bool {
         match self {
             Self::GhAbsent { .. } => false,
