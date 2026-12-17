@@ -120,6 +120,16 @@ pub struct UnassessedSignIn {
     pub cause: String,
 }
 
+impl Display for UnassessedSignIn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} for the {} estate could not be assessed: {}",
+            self.account, self.estate, self.cause
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prerequisites {
     GhAbsent {
@@ -173,11 +183,7 @@ impl Display for Prerequisites {
                     )?;
                 }
                 for sign_in in unassessed {
-                    writeln!(
-                        formatter,
-                        "  {} for the {} estate could not be assessed: {}",
-                        sign_in.account, sign_in.estate, sign_in.cause
-                    )?;
+                    writeln!(formatter, "  {sign_in}")?;
                 }
                 Ok(())
             }
@@ -392,6 +398,7 @@ pub struct SigningIn {
 pub struct PassSignIns {
     pub signed_any_in: bool,
     pub unsigned: Vec<UnsignedIn>,
+    pub unassessed: Vec<UnassessedSignIn>,
 }
 
 impl SigningIn {
@@ -410,9 +417,15 @@ impl SigningIn {
         announce: &mut impl FnMut(&str),
     ) -> PassSignIns {
         let mut pass = PassSignIns::default();
-        let Ok(Prerequisites::Ready { gh, sign_ins, .. }) = assessed(machine) else {
+        let Ok(Prerequisites::Ready {
+            gh,
+            sign_ins,
+            unassessed,
+        }) = assessed(machine)
+        else {
             return pass;
         };
+        pass.unassessed = unassessed;
         for sign_in in sign_ins
             .into_iter()
             .filter(|sign_in| sign_in.standing != SignInStanding::Held)
