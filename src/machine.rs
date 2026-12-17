@@ -227,6 +227,14 @@ pub fn incoming_name(destination: &Path) -> PathBuf {
 
 pub const PARTIAL_DOWNLOAD_SUFFIX: &str = ".partial";
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HeadUnread {
+    #[error("{0}")]
+    Unreadable(String),
+    #[error("GitHub could not be asked: {0}")]
+    Unasked(String),
+}
+
 pub fn partial_download_path(destination: &Path) -> PathBuf {
     let mut name = destination.file_name().unwrap_or_default().to_os_string();
     name.push(PARTIAL_DOWNLOAD_SUFFIX);
@@ -408,7 +416,7 @@ pub trait ReadMachine {
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> impl std::future::Future<Output = Result<crate::configuration::GitCommit, String>>;
+    ) -> impl std::future::Future<Output = Result<crate::configuration::GitCommit, HeadUnread>>;
 
     fn newest_published_crate(
         &self,

@@ -17,8 +17,8 @@ use {
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
             Batched, CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, ElevatedBatch,
-            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason,
-            MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
+            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, HeadUnread,
+            HeldReason, MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
             ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
             ResolvedCargoSource, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
@@ -123,6 +123,7 @@ struct MachineState {
     anyone_sign_in_attempts: Vec<std::time::Duration>,
     reading_clients: Vec<estates::Account>,
     readable_sources: BTreeMap<GitHubRepository, BTreeSet<String>>,
+    unaskable_sources: BTreeSet<(GitHubRepository, String)>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
@@ -875,6 +876,13 @@ impl FakeMachine {
             .insert(login.to_ascii_lowercase());
     }
 
+    pub fn cannot_be_asked_whether(&self, login: &str, reads: GitHubRepository) {
+        self.state
+            .borrow_mut()
+            .unaskable_sources
+            .insert((reads, login.to_ascii_lowercase()));
+    }
+
     pub fn reading_clients(&self) -> Vec<estates::Account> {
         self.state.borrow().reading_clients.clone()
     }
@@ -1394,6 +1402,7 @@ impl FakeMachine {
             anyone_sign_in_attempts: _,
             reading_clients: _,
             readable_sources: _,
+            unaskable_sources: _,
         } = &*state;
         format!(
             "{paths:?}|{links:?}|{unreadable_directories:?}|{link_removals_refused:?}|\
@@ -2043,15 +2052,25 @@ impl ReadMachine for FakeMachine {
         _gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<dotfiles_configurator::configuration::GitCommit, String> {
+    ) -> Result<dotfiles_configurator::configuration::GitCommit, HeadUnread> {
         let state = self.state.borrow();
         let login = reached.account().as_declared().to_ascii_lowercase();
+        if state
+            .unaskable_sources
+            .contains(&(repository.clone(), login.clone()))
+        {
+            return Err(HeadUnread::Unasked(format!(
+                "GitHub answered 503 reading {repository} as {login}"
+            )));
+        }
         match state.readable_sources.get(repository) {
             Some(readers) if readers.contains(&login) => Ok(
                 dotfiles_configurator::configuration::GitCommit::try_from(SOURCE_HEAD)
                     .expect("a commit"),
             ),
-            _ => Err(format!("{login} cannot read {repository} (HTTP 404)")),
+            _ => Err(HeadUnread::Unreadable(format!(
+                "{login} cannot read {repository} (HTTP 404)"
+            ))),
         }
     }
 

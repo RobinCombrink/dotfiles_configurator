@@ -172,6 +172,57 @@ fn a_source_no_estate_covers_reads_as_an_account_gh_holds_that_can_read_it() {
 }
 
 #[test]
+fn a_held_account_whose_sign_in_cannot_be_assessed_is_passed_over_for_one_that_can_read() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.holds_a_sign_in(&account("a-unassessable"), SignInStanding::Held);
+    machine.cannot_assess_the_sign_in_of(&account("a-unassessable"));
+    machine.holds_a_sign_in(&account("b-can-read"), SignInStanding::Held);
+    machine.lets_read(named_repository("Alice/dotfiles"), "b-can-read");
+
+    let reader =
+        reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible).expect("a reader");
+
+    assert_eq!(signed_in_as(&reader), Some(&account("b-can-read")));
+}
+
+#[test]
+fn a_held_account_github_cannot_be_asked_about_is_passed_over_for_one_that_can_read() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.holds_a_sign_in(&account("a-unasked"), SignInStanding::Held);
+    machine.cannot_be_asked_whether("a-unasked", named_repository("Alice/dotfiles"));
+    machine.holds_a_sign_in(&account("b-can-read"), SignInStanding::Held);
+    machine.lets_read(named_repository("Alice/dotfiles"), "b-can-read");
+
+    let reader =
+        reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible).expect("a reader");
+
+    assert_eq!(signed_in_as(&reader), Some(&account("b-can-read")));
+}
+
+#[test]
+fn github_failing_to_answer_for_the_only_held_account_is_reported_without_asking_for_another() {
+    let machine = FakeMachine::default();
+    with_gh(&machine);
+    machine.holds_a_sign_in(&account("alice"), SignInStanding::Held);
+    machine.cannot_be_asked_whether("alice", named_repository("Alice/dotfiles"));
+    machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
+
+    let refused = reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible);
+
+    let Err(unmet) = refused else {
+        panic!("a source GitHub could not be asked about was read");
+    };
+    assert!(
+        matches!(&unmet, SourceReaderUnmet::HeadUnasked { account: asked, .. }
+            if *asked == account("alice")),
+        "{unmet:?}"
+    );
+    assert!(machine.anyone_sign_in_attempts().is_empty());
+}
+
+#[test]
 fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in() {
     let machine = FakeMachine::default();
     with_gh(&machine);
