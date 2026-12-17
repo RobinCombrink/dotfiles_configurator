@@ -18,7 +18,7 @@ fn owner(login: &str) -> Owner {
 
 fn roots() -> Arc<EstateRoots> {
     EstateRoots::under(
-        Path::new(REPOSITORIES_ROOT),
+        &RepositoriesRoot::try_from(PathBuf::from(REPOSITORIES_ROOT)).expect("a rooted directory"),
         Estates::default()
             .with(
                 estate("personal"),

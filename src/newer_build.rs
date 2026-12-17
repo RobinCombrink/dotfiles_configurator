@@ -12,7 +12,8 @@ use {
         version::Version,
     },
     anyhow::{Result, anyhow, bail},
-    std::{fmt::Display, path::Path},
+    machine_manifest_document::RepositoriesRoot,
+    std::fmt::Display,
 };
 
 pub fn still_unreadable_by_the_newest_build(refusal: &impl Display, replaced: &Version) -> String {
@@ -39,7 +40,7 @@ pub async fn load_after_updating_if_it_must(
     replaced: Option<&Version>,
     applied: &PlannedRun,
     machine: &impl WriteMachine,
-    repositories_root: &Path,
+    repositories_root: &RepositoriesRoot,
     readers: &SourceReaders,
     report: &RunReport,
     operator: &impl Confirm,

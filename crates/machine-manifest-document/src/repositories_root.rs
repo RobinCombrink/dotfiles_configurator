@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::EstateName;
+
 /// ```
 /// use std::path::PathBuf;
 ///
@@ -38,6 +40,10 @@ impl RepositoriesRoot {
     pub fn as_path(&self) -> &Path {
         &self.0
     }
+
+    pub fn estate_root(&self, estate: &EstateName) -> PathBuf {
+        self.0.join(estate.as_str())
+    }
 }
 
 impl<'de> Deserialize<'de> for RepositoriesRoot {
@@ -66,3 +72,6 @@ impl schemars::JsonSchema for RepositoriesRoot {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

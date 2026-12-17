@@ -35,7 +35,7 @@ use {
         source_reader::SourceReaders,
         version::Version,
     },
-    fake_machine::{FakeMachine, filesystem_root, repositories_root_path},
+    fake_machine::{FakeMachine, filesystem_root, repositories_root},
     machine_manifest_document::{Host, Labels, MachineClass},
     std::collections::{BTreeMap, BTreeSet},
 };
@@ -558,7 +558,7 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
         None,
         &applied,
         &machine,
-        &repositories_root_path(),
+        &repositories_root(),
         &SourceReaders::local(),
         reporting.report(),
         &Operator::of_this_run(true).expect("a run answered in advance"),

@@ -12,7 +12,7 @@ use {
         machine::workspace_reading::WorkspaceReading,
     },
     github_owner::Owner,
-    machine_manifest_document::{EstateName, v1::Estates},
+    machine_manifest_document::{EstateName, RepositoriesRoot, v1::Estates},
     std::{
         collections::BTreeMap,
         fmt::{Display, Formatter},
@@ -71,14 +71,14 @@ impl FilesRoot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EstateRoots {
-    root: PathBuf,
+    root: RepositoriesRoot,
     estates: Estates,
 }
 
 impl EstateRoots {
-    pub fn under(root: &Path, estates: Estates) -> Arc<Self> {
+    pub fn under(root: &RepositoriesRoot, estates: Estates) -> Arc<Self> {
         Arc::new(Self {
-            root: root.to_path_buf(),
+            root: root.clone(),
             estates,
         })
     }
@@ -92,7 +92,7 @@ impl EstateRoots {
 
     fn clone_directory_in(&self, estate: &EstateName, repository: &GitHubRepository) -> PathBuf {
         self.root
-            .join(estate.as_str())
+            .estate_root(estate)
             .join(repository.repository.as_ref())
     }
 }

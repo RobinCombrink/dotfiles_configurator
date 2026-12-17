@@ -23,7 +23,8 @@ use {
         tool_directory_within,
     },
     log::{LevelFilter, trace},
-    std::{ffi::OsString, io::Write, path::PathBuf, process::ExitCode},
+    machine_manifest_document::RepositoriesRoot,
+    std::{ffi::OsString, io::Write, process::ExitCode},
 };
 
 #[tokio::main]
@@ -214,19 +215,20 @@ fn hand_over_to_the_installed_build(
 
 // ADR 0025
 #[cfg(target_family = "windows")]
-fn repositories_root() -> Result<PathBuf> {
-    Ok(PathBuf::from("C:\\Repositories"))
+fn repositories_root() -> Result<RepositoriesRoot> {
+    Ok(RepositoriesRoot::try_from(std::path::PathBuf::from(
+        "C:\\Repositories",
+    ))?)
 }
 
 #[cfg(target_family = "unix")]
-fn repositories_root() -> Result<PathBuf> {
-    std::env::home_dir()
-        .map(|home| home.join("Repositories"))
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "Could not find the home directory to resolve the repositories root against"
-            )
-        })
+fn repositories_root() -> Result<RepositoriesRoot> {
+    let home = std::env::home_dir().ok_or_else(|| {
+        anyhow::anyhow!(
+            "Could not find the home directory to resolve the repositories root against"
+        )
+    })?;
+    Ok(RepositoriesRoot::try_from(home.join("Repositories"))?)
 }
 
 fn setup_logging(level_filter: LevelFilter) {
