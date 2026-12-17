@@ -10,7 +10,12 @@ use {
         Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
         reporting_its_version_in_the_second_word,
     },
-    dotfiles_configurator::prerequisite::{Prerequisites, SignIn, SignInStanding, SignInsDue},
+    dotfiles_configurator::prerequisite::{
+        Prerequisites, SignIn, SignInStanding, SignInsDue, assessed, gh_within,
+    },
+    dotfiles_configurator::{
+        configuration::Requirement, convergence::Impediment, machine::ReadMachine,
+    },
     dotfiles_configurator::{
         configuration::{
             Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
@@ -294,6 +299,139 @@ async fn an_estates_sign_in_left_unconverged_leaves_the_run_unconverged() {
     assert_eq!(outcome.unsigned.len(), 1);
     assert!(!outcome.is_converged());
     assert!(!outcome.converged.is_empty());
+}
+
+fn installing_alices_estate(machine: &FakeMachine, standing: SignInStanding) -> SignInsDue {
+    let estates = machine.home_directory().join(".dotconfig").join("estates");
+    let folder = estates.join("personal");
+    machine.holds_path(&estates);
+    machine.holds_path(&folder);
+    machine.holds_text_file(
+        &folder.join("estate.json"),
+        r#"{ "owners": { "Alice": { "tracker": "github" } }, "account": "Alice" }"#,
+    );
+    machine.holds_path(&gh_within(machine.home_directory()));
+    let account = estates::Account::try_from("Alice").unwrap();
+    machine.holds_a_sign_in(&account, standing);
+    SignInsDue::of(
+        &assessed(machine).expect("the estate's sign-in is assessed"),
+        Asking::Impossible,
+    )
+}
+
+fn blocked_awaiting_a_sign_in(outcome: &ApplyOutcome) -> Vec<String> {
+    outcome
+        .blocked
+        .iter()
+        .filter(|blocked| {
+            matches!(
+                blocked.impediment,
+                Impediment::Absent(Requirement::SignedIn { .. })
+            )
+        })
+        .map(|blocked| blocked.resource.name())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_converge() {
+    let machine = machine_lacking_every_entry();
+    let sign_ins = installing_alices_estate(&machine, SignInStanding::Absent);
+
+    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+
+    let waiting = blocked_awaiting_a_sign_in(&outcome);
+    assert!(
+        waiting.contains(&Resource::Application(Application::ReleasedBinary(ripgrep())).name()),
+        "{waiting:#?}"
+    );
+    assert!(
+        outcome
+            .converged
+            .iter()
+            .any(|resource| resource.reaches_github_as().is_none()),
+        "{:#?}",
+        outcome.converged
+    );
+    assert!(
+        outcome
+            .converged
+            .iter()
+            .all(|resource| resource.reaches_github_as().is_none()),
+        "{:#?}",
+        outcome.converged
+    );
+    assert!(!outcome.is_converged());
+}
+
+#[tokio::test]
+async fn an_entry_reaching_github_as_an_estates_account_gh_holds_converges() {
+    let machine = machine_lacking_every_entry();
+    let sign_ins = installing_alices_estate(&machine, SignInStanding::Held);
+
+    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+
+    assert!(blocked_awaiting_a_sign_in(&outcome).is_empty());
+    assert!(
+        outcome
+            .converged
+            .iter()
+            .any(|resource| resource.reaches_github_as().is_some())
+    );
+}
+
+#[tokio::test]
+async fn an_entry_reaching_github_converges_in_the_pass_after_its_estates_sign_in() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Expired);
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
+    let sign_ins = SignInsDue::of(&assessed(&machine).unwrap(), Asking::Possible);
+
+    let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
+
+    assert!(outcome.unsigned.is_empty());
+    assert!(blocked_awaiting_a_sign_in(&outcome).is_empty());
+    assert!(
+        outcome
+            .converged
+            .iter()
+            .any(|resource| resource.reaches_github_as().is_some())
+    );
+}
+
+#[tokio::test]
+async fn an_entry_reaching_github_alone_converges_on_the_sign_in_its_apply_made() {
+    let machine = FakeMachine::default();
+    machine.publish_release(
+        named_repository(RIPGREP_RELEASE),
+        ReleaseReading {
+            version: Version::try_from("v15.1.0").unwrap(),
+            assets: vec![ReleaseAsset {
+                name: "ripgrep-windows-x86_64.zip".to_owned(),
+                download_url: Url::parse("https://example.invalid/release.zip").unwrap(),
+            }],
+        },
+    );
+    installing_alices_estate(&machine, SignInStanding::Absent);
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
+    let sign_ins = SignInsDue::of(&assessed(&machine).unwrap(), Asking::Possible);
+    let desired_state = declaring(
+        vec![Resource::Application(
+            Application::ReleasedBinary(ripgrep()),
+        )],
+        Vec::new(),
+    );
+
+    let outcome = enacted_signing_in(
+        &desired_state,
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+        &sign_ins,
+    )
+    .await;
+
+    assert!(outcome.blocked.is_empty(), "{:#?}", outcome.blocked);
+    assert_eq!(outcome.converged.len(), 1);
 }
 
 #[tokio::test]

@@ -156,7 +156,10 @@ pub async fn apply(
         machine.rewrite(migration)?;
     }
 
-    let mut confirmed = Some((first_change_set, first_readings));
+    let mut confirmed = match sign_ins.are_due() {
+        true => None,
+        false => Some((first_change_set, first_readings)),
+    };
     let change_set = loop {
         let (change_set, readings) = match confirmed.take() {
             Some(already_planned) => already_planned,

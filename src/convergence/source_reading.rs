@@ -151,6 +151,9 @@ pub enum UnreadableReason {
         failure: FailedExit,
     },
     VersionUnreported(UnreportedVersion),
+    SignInsUnassessed {
+        cause: String,
+    },
     CargoListsAnUnreadableVersion {
         listed: String,
     },
@@ -232,6 +235,12 @@ impl Display for UnreadableReason {
                 failure,
             } => write!(formatter, "`{invocation}` failed, {failure}"),
             UnreadableReason::VersionUnreported(unreported) => Display::fmt(unreported, formatter),
+            UnreadableReason::SignInsUnassessed { cause } => {
+                write!(
+                    formatter,
+                    "the estates' sign-ins could not be assessed: {cause}"
+                )
+            }
             UnreadableReason::CargoListsAnUnreadableVersion { listed } => write!(
                 formatter,
                 "cargo lists it at {listed:?}, a version this program cannot read"
