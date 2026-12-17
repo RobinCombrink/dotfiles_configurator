@@ -2,6 +2,7 @@ use {
     crate::{
         configuration::{GitCommit, GitHubAccount, GitHubRepository},
         configuration_source::EnvironmentFailure,
+        machine::HeadUnread,
     },
     anyhow::{Result, anyhow},
     github_authentication::{GitHubToken, cli},
@@ -103,6 +104,26 @@ pub async fn head_commit(
     })?;
 
     Ok(head.sha.0)
+}
+
+pub fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
+    let detail = failure.to_string();
+    match failure {
+        octocrab::Error::GitHub { source, .. }
+            if refuses_the_account(source.status_code.as_u16(), &source.message) =>
+        {
+            HeadUnread::Unreadable(detail)
+        }
+        _ => HeadUnread::Unasked(detail),
+    }
+}
+
+fn refuses_the_account(status: u16, message: &str) -> bool {
+    match status {
+        404 => true,
+        403 => !message.to_ascii_lowercase().contains("rate limit"),
+        _ => false,
+    }
 }
 
 pub async fn get_file_contents(

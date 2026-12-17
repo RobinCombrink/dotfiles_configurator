@@ -33,3 +33,29 @@ fn a_file_whose_content_the_response_omits_is_refused_by_name_rather_than_droppe
         "expected the message to name the file it could not read, got: {error}"
     );
 }
+
+#[test]
+fn a_repository_github_does_not_find_for_the_account_is_unreadable_to_it() {
+    assert!(refuses_the_account(404, "Not Found"));
+}
+
+#[test]
+fn a_repository_github_forbids_the_account_is_unreadable_to_it() {
+    assert!(refuses_the_account(
+        403,
+        "Resource not accessible by integration"
+    ));
+}
+
+#[test]
+fn a_rate_limited_read_is_a_failure_to_ask_and_not_a_refusal() {
+    assert!(!refuses_the_account(
+        403,
+        "API rate limit exceeded for user ID 1."
+    ));
+}
+
+#[test]
+fn a_server_failure_is_a_failure_to_ask_and_not_a_refusal() {
+    assert!(!refuses_the_account(502, "Bad Gateway"));
+}

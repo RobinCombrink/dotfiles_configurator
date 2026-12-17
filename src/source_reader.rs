@@ -7,7 +7,7 @@ use crate::{
     configuration::GitHubRepository,
     configuration_source::ConfigurationSource,
     confirmation::Asking,
-    machine::{ReadMachine, WriteMachine},
+    machine::{HeadUnread, ReadMachine, WriteMachine},
     prerequisite::{self, PrerequisiteUnmet, SignInUnmet, gh_within},
 };
 
@@ -43,6 +43,12 @@ pub enum SourceReaderUnmet {
     },
     #[error(transparent)]
     SignIn(SignInUnmet),
+    #[error("whether {account} can read {repository} could not be asked: {cause}")]
+    HeadUnasked {
+        repository: GitHubRepository,
+        account: Account,
+        cause: String,
+    },
     #[error("{account} could not be handed to a client reading {repository}: {cause}")]
     ClientRefused {
         repository: GitHubRepository,
@@ -159,20 +165,33 @@ async fn signed_in_reader(
     asking: Asking,
     announce: &mut impl FnMut(&str),
 ) -> Result<Reached<Read>, SourceReaderUnmet> {
+    let mut unasked = None;
     for login in machine
         .held_logins(gh)
         .map_err(SourceReaderUnmet::HeldUnread)?
     {
-        let Some(reached) = signed_in_reach(machine, gh, &login)? else {
-            continue;
+        let reached = match signed_in_reach(machine, gh, &login) {
+            Ok(Some(reached)) => reached,
+            Ok(None) => continue,
+            Err(unassessed) => {
+                unasked.get_or_insert(unassessed);
+                continue;
+            }
         };
-        if machine
-            .source_head_commit(gh, repository, &reached)
-            .await
-            .is_ok()
-        {
-            return Ok(reached);
+        match machine.source_head_commit(gh, repository, &reached).await {
+            Ok(_) => return Ok(reached),
+            Err(HeadUnread::Unreadable(_)) => {}
+            Err(HeadUnread::Unasked(cause)) => {
+                unasked.get_or_insert(SourceReaderUnmet::HeadUnasked {
+                    repository: repository.clone(),
+                    account: login.clone(),
+                    cause,
+                });
+            }
         }
+    }
+    if let Some(unasked) = unasked {
+        return Err(unasked);
     }
     if asking == Asking::Impossible {
         return Err(SourceReaderUnmet::NoOneToAsk {
@@ -194,7 +213,14 @@ async fn signed_in_reader(
         };
         match machine.source_head_commit(gh, repository, &reached).await {
             Ok(_) => return Ok(reached),
-            Err(cause) => announce(&format!(
+            Err(HeadUnread::Unasked(cause)) => {
+                return Err(SourceReaderUnmet::HeadUnasked {
+                    repository: repository.clone(),
+                    account: reached.account().clone(),
+                    cause,
+                });
+            }
+            Err(HeadUnread::Unreadable(cause)) => announce(&format!(
                 "{} cannot read {repository}: {cause}. gh keeps {0}; sign in with another account.",
                 reached.account()
             )),
@@ -257,6 +283,7 @@ impl SourceReaderUnmet {
             | Self::AnyoneRefused(_)
             | Self::EstatesUnread(_)
             | Self::Unassessed { .. }
+            | Self::HeadUnasked { .. }
             | Self::SignIn(_)
             | Self::ClientRefused { .. } => None,
         }

@@ -1023,11 +1023,17 @@ impl ReadMachine for LocalMachine<'_, '_> {
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<crate::configuration::GitCommit, String> {
-        let client = client_reading(gh, reached)?;
+    ) -> Result<crate::configuration::GitCommit, crate::machine::HeadUnread> {
+        let client = client_reading(gh, reached).map_err(crate::machine::HeadUnread::Unasked)?;
         crate::github::head_commit(repository, &client)
             .await
-            .map_err(|failure| failure.to_string())
+            .map_err(|failure| match &failure {
+                crate::configuration_source::EnvironmentFailure::GitHubFetch {
+                    failure: fetched,
+                    ..
+                } => crate::github::head_unread_of(fetched),
+                _ => crate::machine::HeadUnread::Unasked(failure.to_string()),
+            })
     }
 
     async fn newest_published_crate(
