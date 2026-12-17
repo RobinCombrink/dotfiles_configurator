@@ -8,6 +8,7 @@ description = "Chooses the GitHub credential every access on the machine takes: 
 
 [features]
 schema = ["dep:schemars", "github-owner/schema", "machine-manifest-document/schema"]
+fake = []
 
 [dependencies]
 child-answer = { path = "../../shared/child-answer" }
