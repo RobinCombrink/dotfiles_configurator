@@ -957,8 +957,11 @@ impl ReadMachine for LocalMachine<'_, '_> {
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: &GitHubAccount,
+        account: Option<&GitHubAccount>,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+        let Some(account) = account else {
+            return self.latest_release_anonymously(repository).await;
+        };
         let authenticated = self
             .github
             .account(account)

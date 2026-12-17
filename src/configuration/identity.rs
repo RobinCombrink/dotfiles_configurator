@@ -92,16 +92,15 @@ impl Display for Identity {
 impl Resource {
     pub(crate) fn identity_within(
         &self,
-        repositories_directory: &Path,
+        repositories_directory: Option<&Path>,
         home_directory: &Path,
     ) -> Option<Identity> {
         match self {
             Resource::Repository(RepositoryClone {
                 repository: GitHubRepository { repository, .. },
                 ..
-            }) => Some(Identity::ClonedRepository(
-                repositories_directory.join(repository.as_ref()),
-            )),
+            }) => repositories_directory
+                .map(|directory| Identity::ClonedRepository(directory.join(repository.as_ref()))),
             Resource::Application(Application::Installer(installer)) => {
                 Some(Identity::Application(installer.name.clone()))
             }

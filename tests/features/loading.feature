@@ -27,18 +27,6 @@ Feature: Loading a configuration
     Then loading is refused
     And the refusal mentions "personal"
 
-  Scenario: A set holding nothing for this machine's class is refused
-    Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
-    When Alice loads her configurations for a personal machine
-    Then loading is refused
-    And the refusal mentions "machine's class"
-
-  Scenario: A set holding nothing for every machine is refused
-    Given Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then loading is refused
-    And the refusal mentions "every machine"
-
   Scenario: A source whose configurations belong in two trees is refused
     Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
     And Alice has a configuration for work machines linking ".npmrc" to "npm/.npmrc"

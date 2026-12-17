@@ -154,6 +154,7 @@ pub enum UnreadableReason {
     SignInsUnassessed {
         cause: String,
     },
+    PlacedByNoConfiguration,
     CargoListsAnUnreadableVersion {
         listed: String,
     },
@@ -241,6 +242,10 @@ impl Display for UnreadableReason {
                     "the estates' sign-ins could not be assessed: {cause}"
                 )
             }
+            UnreadableReason::PlacedByNoConfiguration => formatter.write_str(
+                "it was added by the run, which holds no files root or repositories tree to \
+                 place it in",
+            ),
             UnreadableReason::CargoListsAnUnreadableVersion { listed } => write!(
                 formatter,
                 "cargo lists it at {listed:?}, a version this program cannot read"

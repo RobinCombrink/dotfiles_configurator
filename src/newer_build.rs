@@ -81,7 +81,10 @@ A newer build from {} can read it, and installing it replaces the one running no
 async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
     let binary = own_currency();
     let released = machine
-        .latest_release(&binary.repository, &GitHubAccount::from(RELEASE_OWNER))
+        .latest_release(
+            &binary.repository,
+            Some(&GitHubAccount::from(RELEASE_OWNER)),
+        )
         .await?
         .ok_or_else(|| anyhow!("{} has published no release", binary.repository))?;
 

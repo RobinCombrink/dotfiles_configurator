@@ -113,7 +113,7 @@ struct MachineState {
     published_crates: BTreeMap<CrateName, CrateVersion>,
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
-    release_reads: Vec<(GitHubRepository, GitHubAccount)>,
+    release_reads: Vec<(GitHubRepository, Option<GitHubAccount>)>,
     anonymous_release_reads: Vec<GitHubRepository>,
     sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
     gh_installs: Vec<PathBuf>,
@@ -970,7 +970,7 @@ impl FakeMachine {
     pub fn account_reading_releases_of(
         &self,
         repository: &GitHubRepository,
-    ) -> Option<GitHubAccount> {
+    ) -> Option<Option<GitHubAccount>> {
         self.state
             .borrow()
             .release_reads
@@ -1937,17 +1937,17 @@ impl ReadMachine for FakeMachine {
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: &GitHubAccount,
+        account: Option<&GitHubAccount>,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
         let mut state = self.state.borrow_mut();
         state
             .release_reads
-            .push((repository.clone(), account.clone()));
+            .push((repository.clone(), account.cloned()));
 
         if state.unreadable_releases.contains(repository) {
             return Err(ReleaseReadFailure::AccountUnavailable(Arc::new(
                 EnvironmentFailure::GitHubCli(cli::Refusal::AccountUnheld {
-                    account: account.to_string(),
+                    account: account.map_or_else(|| "no account".to_owned(), ToString::to_string),
                 }),
             )));
         }
@@ -2619,7 +2619,7 @@ impl FakeMachine {
                 .release_reads
                 .iter()
                 .find(|(read, _)| *read == repository)
-                .map(|(_, account)| account.clone())
+                .and_then(|(_, account)| account.clone())
             {
                 state.installed_as.insert(installer.name.clone(), account);
             }

@@ -17,6 +17,7 @@ use {
             RepositoryOwner, Resource, UvToolPackage, WingetPackage,
         },
         convergence::plan,
+        currency::own_release_repository,
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
             ReadInvocation,
@@ -454,7 +455,51 @@ async fn a_repository_two_configurations_declare_a_binary_from_is_read_once_as_t
     assert_eq!(machine.release_reads(&named_repository(RIPGREP)), 1);
     assert_eq!(
         machine.account_reading_releases_of(&named_repository(RIPGREP)),
-        Some(GitHubAccount::from("Alice"))
+        Some(Some(GitHubAccount::from("Alice")))
+    );
+}
+
+#[tokio::test]
+async fn the_own_currency_is_read_without_an_account() {
+    let machine = FakeMachine::default();
+    let desired_state = desired_state(Vec::new());
+
+    plan(
+        &desired_state,
+        &machine,
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        machine.account_reading_releases_of(&own_release_repository()),
+        Some(None)
+    );
+}
+
+#[tokio::test]
+async fn the_own_currency_is_read_as_a_configuration_declaring_a_binary_from_its_repository() {
+    let machine = FakeMachine::default();
+    let from_the_configurators_repository = Resource::Application(Application::ReleasedBinary(
+        reporting_its_version_in_the_second_word(
+            "companion.exe",
+            &own_release_repository().to_string(),
+        ),
+    ));
+    let desired_state = read_as_two_accounts(Vec::new(), vec![from_the_configurators_repository]);
+
+    plan(
+        &desired_state,
+        &machine,
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        machine.account_reading_releases_of(&own_release_repository()),
+        Some(Some(GitHubAccount::from("Employer")))
     );
 }
 

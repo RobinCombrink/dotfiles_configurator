@@ -38,13 +38,16 @@ pub async fn converge(
             return converge_cargo_package(package, machine).await;
         }
         Resource::Repository(clone) => {
-            converge_repository(
-                clone,
-                &resource.clone_directory(&clone.repository),
-                machine,
+            let (Some(clone_directory), Some(account)) = (
+                resource.clone_directory(&clone.repository),
                 resource.account(),
-            )
-            .await
+            ) else {
+                bail!(
+                    "{} was added by the run, which clones nothing",
+                    clone.repository
+                );
+            };
+            converge_repository(clone, &clone_directory, machine, account).await
         }
         Resource::Application(Application::Installer(installer)) => {
             return Download::Installer(installer)
@@ -89,7 +92,9 @@ pub async fn converge(
             .set_environment_variable(&variable.name, &variable.value)
             .with_context(|| format!("Could not set {}", variable.name)),
         Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(entry)) => {
-            let directory = search_path_directory(entry, resource, machine);
+            let Some(directory) = search_path_directory(entry, resource, machine) else {
+                bail!("{resource} names a clone the run holds no repositories tree for");
+            };
             machine.put_on_search_path(&directory).with_context(|| {
                 format!("Could not put {} on the search path", directory.display())
             })
@@ -439,7 +444,9 @@ fn converge_symlink(
     resource: &ResolvedResource,
     machine: &impl WriteMachine,
 ) -> Result<Placement> {
-    let (link_path, source_path) = symlink_location(symlink, resource, machine);
+    let Some((link_path, source_path)) = symlink_location(symlink, resource, machine) else {
+        bail!("{resource} was added by the run, which holds no files to link to");
+    };
 
     if !machine.path_exists(&source_path) {
         match &symlink.source {
