@@ -4,6 +4,10 @@ use crate::configuration::{
 };
 use std::{env, fs::File, io::Write, process};
 
+fn rooted(directory: PathBuf) -> RepositoriesRoot {
+    RepositoriesRoot::try_from(directory).expect("a rooted directory")
+}
+
 fn on_a_workstation(class: MachineClass) -> Labels {
     Labels {
         class,
@@ -402,7 +406,7 @@ async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
             env::temp_dir().join("no").join("such").join("directory"),
         ))],
         on_a_workstation(MachineClass::Personal),
-        Path::new("/repositories"),
+        &rooted(PathBuf::from("/repositories")),
         &SourceReaders::local(),
     )
     .await
@@ -493,7 +497,7 @@ async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredStat
             checkout.join("config"),
         ))],
         on_a_workstation(machine),
-        Path::new("/repositories"),
+        &rooted(PathBuf::from("/repositories")),
         &SourceReaders::local(),
     )
     .await
@@ -515,7 +519,7 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
             env::temp_dir().join(&missing),
         ))],
         on_a_workstation(MachineClass::Personal),
-        Path::new("/repositories"),
+        &rooted(PathBuf::from("/repositories")),
         &SourceReaders::local(),
     )
     .await
@@ -552,7 +556,7 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
             checkout.join("config"),
         ))],
         on_a_workstation(MachineClass::Personal),
-        &a_directory_not_spelled_in_utf8(),
+        &rooted(a_directory_not_spelled_in_utf8()),
         &SourceReaders::local(),
     )
     .await
@@ -562,31 +566,6 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
         panic!("expected the manifest to be refused, got {error:?}");
     };
     assert!(error.to_string().contains("UTF-8"), "{error}");
-}
-
-#[tokio::test]
-async fn a_relative_repositories_root_is_refused_at_load_naming_the_directory() {
-    let checkout = temporary_checkout("relative_repositories_root");
-    write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
-    write_configuration(&checkout, "personal.dotconfig.json", "personal", "");
-
-    let error = load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            checkout.join("config"),
-        ))],
-        on_a_workstation(MachineClass::Personal),
-        Path::new("Repositories"),
-        &SourceReaders::local(),
-    )
-    .await
-    .unwrap_err();
-
-    let LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal)) =
-        &error
-    else {
-        panic!("expected the relative directory to be refused, got {error:?}");
-    };
-    assert_eq!(refusal.0, Path::new("Repositories").join("Personal"));
 }
 
 #[tokio::test]

@@ -4,7 +4,8 @@
 
 use {
     crate::fake_machine::{
-        FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root_path,
+        FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
+        repositories_root_path,
     },
     dotfiles_configurator::{
         configuration::{
@@ -133,7 +134,7 @@ pub fn estate_roots() -> Arc<EstateRoots> {
         dotfiles_configurator::configuration::EstateName::try_from(name).expect("an estate name")
     };
     EstateRoots::under(
-        &repositories_root_path(),
+        &repositories_root(),
         Estates::default()
             .with(
                 estate("personal"),

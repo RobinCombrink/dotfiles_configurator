@@ -216,7 +216,7 @@ impl Estates {
     }
 
     fn derived_root(&self, estate: &EstateName) -> PathBuf {
-        self.repositories_root.as_path().join(estate.as_str())
+        self.repositories_root.estate_root(estate)
     }
 
     pub fn root_of(&self, estate: &EstateName) -> Option<PathBuf> {

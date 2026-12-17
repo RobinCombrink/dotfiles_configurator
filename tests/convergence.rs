@@ -56,7 +56,8 @@ use {
     },
     fake_machine::{
         CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, FakeMachine, LauncherCopy,
-        PRIVILEGE_NOT_HELD, dotfiles_repository_path, filesystem_root, repositories_root_path,
+        PRIVILEGE_NOT_HELD, dotfiles_repository_path, filesystem_root, repositories_root,
+        repositories_root_path,
     },
     github_owner::Owner,
     machine_manifest_document::{SlotsPerBank, v1::Document},
@@ -2547,7 +2548,7 @@ async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld
             replaced,
             &applied,
             &world.machine,
-            &repositories_root_path(),
+            &repositories_root(),
             &SourceReaders::local(),
             &report,
             &world.answering,
@@ -2667,7 +2668,7 @@ async fn alice_loads(world: &mut MachineWorld, machine: MachineClass) {
     match load_desired_state(
         &sources,
         on_a_workstation(machine),
-        &repositories_root_path(),
+        &repositories_root(),
         &SourceReaders::local(),
     )
     .await

@@ -227,6 +227,11 @@ pub fn repositories_root_path() -> PathBuf {
     filesystem_root().join("repositories")
 }
 
+pub fn repositories_root() -> machine_manifest_document::RepositoriesRoot {
+    machine_manifest_document::RepositoriesRoot::try_from(repositories_root_path())
+        .expect("the fake filesystem's root is rooted")
+}
+
 pub fn dotfiles_repository_path() -> PathBuf {
     repositories_root_path().join("personal").join("dotfiles")
 }

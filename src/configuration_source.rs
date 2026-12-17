@@ -16,6 +16,7 @@ use {
     },
     anyhow::{Result, anyhow},
     github_authentication::cli,
+    machine_manifest_document::RepositoriesRoot,
     octocrab::Octocrab,
     std::{
         fmt::{Display, Formatter},
@@ -179,7 +180,7 @@ fn is_configuration_file(path: &str) -> bool {
 pub async fn load_desired_state(
     sources: &[ConfigurationSource],
     labels: Labels,
-    repositories_root: &Path,
+    repositories_root: &RepositoriesRoot,
     readers: &SourceReaders,
 ) -> Result<DesiredState, LoadFailure> {
     let mut per_source: Vec<(
@@ -282,7 +283,9 @@ pub async fn load_desired_state(
     }
 
     let repositories_directory_path = RepositoriesDirectory::try_from(
-        repositories_root.join(version_1_directory_leaf(labels.class)),
+        repositories_root
+            .as_path()
+            .join(version_1_directory_leaf(labels.class)),
     )
     .map_err(|refusal| {
         LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal))
