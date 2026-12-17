@@ -122,6 +122,13 @@ impl<A: Access> Reached<A> {
     }
 }
 
+#[cfg(feature = "fake")]
+impl Reached<Read> {
+    pub fn signed_in_through_a_fake(account: Account) -> Self {
+        Self::new(account, Reach::SignedIn)
+    }
+}
+
 pub(crate) fn answered<A: Access>(reached: Option<Reached<A>>, subject: Subject) -> A::Answer {
     <A as sealed::Answering>::answered(reached, subject)
 }
