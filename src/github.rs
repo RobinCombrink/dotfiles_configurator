@@ -68,14 +68,6 @@ impl GitHubAccess {
         held.insert(account.clone(), Arc::clone(&authenticated));
         Ok(authenticated)
     }
-
-    // ADR 0020
-    pub fn account_reading(
-        &self,
-        repository: &GitHubRepository,
-    ) -> Result<Arc<AuthenticatedAccount>, EnvironmentFailure> {
-        self.account(&GitHubAccount::from(repository.owner.as_ref()))
-    }
 }
 
 #[derive(Deserialize)]

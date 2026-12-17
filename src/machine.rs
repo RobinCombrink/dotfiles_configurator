@@ -395,6 +395,12 @@ pub trait ReadMachine {
         account: &estates::Account,
     ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused>;
 
+    fn reading_client(
+        &self,
+        gh: &Path,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String>;
+
     fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread>;
 
     fn source_head_commit(

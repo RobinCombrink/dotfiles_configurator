@@ -9,8 +9,8 @@ use {
         },
         convergence::plan,
         desired_state::DesiredState,
-        github::GitHubAccess,
         reporting::RunKind,
+        source_reader::SourceReaders,
     },
     std::{
         env, fs,
@@ -83,7 +83,7 @@ async fn attempt_to_load(checkout: &Path) -> Result<DesiredState, LoadFailure> {
         )],
         MachineClass::Personal,
         Path::new("/repositories"),
-        &GitHubAccess::new(),
+        &SourceReaders::local(),
     )
     .await
 }
