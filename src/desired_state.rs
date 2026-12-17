@@ -340,7 +340,14 @@ impl ResolvedResource {
             && self.account() == other.account()
             && self.files_root() == other.files_root()
             && self.identity(home_directory) == other.identity(home_directory)
+            && self.placement() == other.placement()
             && self.requirements() == other.requirements()
+    }
+
+    fn placement(&self) -> Option<PathBuf> {
+        self.value
+            .repository_named()
+            .and_then(|repository| self.clone_directory(repository))
     }
 
     pub fn requirements(&self) -> Vec<Requirement> {

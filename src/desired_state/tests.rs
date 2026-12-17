@@ -513,6 +513,42 @@ fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
 }
 
 #[test]
+fn a_search_path_entry_resolving_to_two_directories_is_refused() {
+    let entry = r#""resources": [{
+            "kind": "environment_variable", "shape": "search_path_entry",
+            "directory": {
+                "in": "repository",
+                "repository": { "owner": "Stranger", "repository": "tools" },
+                "path": "bin"
+            }
+        }]"#;
+    let declaring = |estate_name: &str| {
+        let mut declaring = document(estate_name, entry);
+        declaring.estate = Some(EstateDeclaration {
+            name: estate(estate_name),
+            folder: crate::configuration::WithinTheRepository::try_from(
+                PathBuf::from("estates").join(estate_name),
+            )
+            .expect("a folder within the repository"),
+        });
+        ResolvedConfiguration::read(
+            ConfigurationName::from(estate_name),
+            declaring,
+            SourceLocation::Repository(dotfiles()),
+            &roots(),
+        )
+        .unwrap_or_else(|refusal| panic!("{refusal}"))
+    };
+
+    let refused = merged(vec![declaring("personal"), declaring("work")]);
+
+    assert!(
+        matches!(refused, Err(Irreconcilable::ConflictingClaims { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn commands_never_conflict_with_one_another_because_they_claim_nothing() {
     let command = r#""resources": [
             { "kind": "command", "shell": "command_prompt", "args": ["wsl"] }
