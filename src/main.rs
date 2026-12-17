@@ -1,6 +1,5 @@
 use {
     anyhow::{Context, Result, anyhow},
-    clap::Parser,
     dotfiles_configurator::{
         arguments::{Arguments, CarriedAnswer, Task, successor_arguments},
         conclusion::Conclusion,
