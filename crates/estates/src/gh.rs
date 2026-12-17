@@ -1,7 +1,7 @@
 mod processes;
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     marker::PhantomData,
     path::{Path, PathBuf},
     time::Duration,
@@ -164,6 +164,7 @@ pub(crate) enum Attended {
 pub(crate) struct Started {
     pub(crate) program: PathBuf,
     pub(crate) variables: Vec<(OsString, OsString)>,
+    pub(crate) cleared: Vec<OsString>,
 }
 
 pub(crate) trait Runs: Send + Sync {
@@ -203,6 +204,7 @@ impl Gh {
             started: Started {
                 program,
                 variables: Vec::new(),
+                cleared: Vec::new(),
             },
             runs: Box::new(runs),
         }
@@ -211,6 +213,15 @@ impl Gh {
     pub fn setting(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.started.variables.push((name.into(), value.into()));
         self
+    }
+
+    pub fn clearing(mut self, name: impl Into<OsString>) -> Self {
+        self.started.cleared.push(name.into());
+        self
+    }
+
+    pub fn cleared(&self) -> impl Iterator<Item = &OsStr> {
+        self.started.cleared.iter().map(OsString::as_os_str)
     }
 
     pub fn program(&self) -> &Path {
