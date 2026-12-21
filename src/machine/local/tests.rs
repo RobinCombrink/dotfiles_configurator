@@ -49,6 +49,28 @@ fn extensions_that_are_not_text_still_leave_the_ones_beside_them_searchable() {
     );
 }
 
+#[cfg(target_family = "windows")]
+#[test]
+fn a_link_to_a_directory_is_removed_to_make_way_for_its_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let target = directory.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let link = directory.path().join("link");
+    let junction = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(&link)
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(junction.status.success(), "{junction:?}");
+
+    replace_existing_link(&link).unwrap();
+
+    assert!(link.symlink_metadata().is_err() && target.is_dir());
+}
+
 #[test]
 fn a_file_holding_text_is_read_as_the_text_it_holds() {
     let directory = tempfile::tempdir().unwrap();

@@ -1691,11 +1691,22 @@ fn replace_existing_link(link_path: &Path) -> Result<()> {
         );
     }
 
-    match metadata.is_dir() {
+    match links_a_directory(&metadata) {
         true => fs::remove_dir(link_path),
         false => fs::remove_file(link_path),
     }
     .with_context(|| format!("Could not remove the link at {}", link_path.display()))
+}
+
+#[cfg(target_family = "windows")]
+fn links_a_directory(link_metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+    link_metadata.file_type().is_symlink_dir()
+}
+
+#[cfg(not(target_family = "windows"))]
+fn links_a_directory(_link_metadata: &fs::Metadata) -> bool {
+    false
 }
 
 async fn latest_release_through(
