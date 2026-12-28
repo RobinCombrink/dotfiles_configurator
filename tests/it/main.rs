@@ -1,0 +1,21 @@
+#![allow(clippy::disallowed_macros)]
+
+#[path = "../common/declarations.rs"]
+mod declarations;
+#[path = "../common/fake_machine.rs"]
+mod fake_machine;
+
+mod build_stage;
+#[cfg(target_family = "windows")]
+mod cargo_binaries_first;
+mod closing_notices;
+mod dangling_links;
+mod dart_installation;
+mod lanes;
+mod migration;
+mod planned_run;
+mod prerequisites;
+mod reading;
+mod schema;
+mod source_reader;
+mod workspace_repository;

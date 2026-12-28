@@ -1,7 +1,6 @@
 // ADR 0026
-#![allow(clippy::disallowed_macros)]
-
 use {
+    crate::{declarations::Reporting, fake_machine::FakeMachine},
     dotfiles_configurator::{
         configuration::{
             BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
@@ -20,13 +19,6 @@ use {
         process,
     },
 };
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
-use {declarations::Reporting, fake_machine::FakeMachine};
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

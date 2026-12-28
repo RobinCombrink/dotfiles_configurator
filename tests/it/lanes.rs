@@ -1,14 +1,10 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
 use {
-    declarations::{
-        Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
-        reporting_its_version_in_the_second_word,
+    crate::{
+        declarations::{
+            Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
+            reporting_its_version_in_the_second_word,
+        },
+        fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn, gh_within},
     dotfiles_configurator::{
@@ -37,7 +33,6 @@ use {
         reporting::RunKind,
         version::Version,
     },
-    fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,

@@ -1,12 +1,6 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
 use std::path::{Path, PathBuf};
 
+use crate::fake_machine::{FakeMachine, ScriptedSignIn};
 use dotfiles_configurator::{
     confirmation::Asking,
     convergence::ChangeSet,
@@ -21,7 +15,6 @@ use dotfiles_configurator::{
     version::Version,
 };
 use estates::Account;
-use fake_machine::{FakeMachine, ScriptedSignIn};
 use machine_manifest_document::EstateName;
 use reqwest::Url;
 

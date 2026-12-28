@@ -1,11 +1,7 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
-use declarations::named_repository;
+use crate::{
+    declarations::named_repository,
+    fake_machine::{FakeMachine, ScriptedSignIn},
+};
 use dotfiles_configurator::{
     configuration_source::{AbsoluteDirectory, ConfigurationSource},
     confirmation::Asking,
@@ -17,7 +13,6 @@ use dotfiles_configurator::{
     },
 };
 use estates::Account;
-use fake_machine::{FakeMachine, ScriptedSignIn};
 use machine_manifest_document::EstateName;
 
 fn account(spelled: &str) -> Account {

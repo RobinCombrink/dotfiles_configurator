@@ -1,17 +1,10 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
+use crate::fake_machine::FakeMachine;
 use dotfiles_configurator::{
     configuration::{Host, Labels, MachineClass, RecordedSource},
     configuration_source::ConfigurationSource,
     machine::ReadMachine,
     planned_run::{PlannedRun, ResolvingRun},
 };
-use fake_machine::FakeMachine;
 use machine_manifest_document::MachineManifest;
 
 const SOURCE: &str = "github:Alice/configurations/config";

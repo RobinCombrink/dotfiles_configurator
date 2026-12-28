@@ -1,14 +1,10 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
 use {
-    declarations::{
-        Reporting, declaring, named_repository, read_as_two_accounts,
-        reporting_its_version_in_the_second_word,
+    crate::{
+        declarations::{
+            Reporting, declaring, named_repository, read_as_two_accounts,
+            reporting_its_version_in_the_second_word,
+        },
+        fake_machine::{FakeMachine, filesystem_root, repositories_root},
     },
     dotfiles_configurator::{
         configuration::BUILD_GENERATION,
@@ -35,7 +31,6 @@ use {
         source_reader::SourceReaders,
         version::Version,
     },
-    fake_machine::{FakeMachine, filesystem_root, repositories_root},
     machine_manifest_document::{Host, Labels, MachineClass},
     std::collections::{BTreeMap, BTreeSet},
 };

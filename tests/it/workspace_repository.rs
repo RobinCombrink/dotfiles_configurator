@@ -1,5 +1,3 @@
-#![allow(clippy::disallowed_macros)]
-
 use {
     dotfiles_configurator::{
         configuration::{BinaryName, CrateName},

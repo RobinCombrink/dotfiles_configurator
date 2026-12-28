@@ -1,12 +1,8 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
 use {
-    declarations::{Reporting, declaring, dotfiles_repository, enacted},
+    crate::{
+        declarations::{Reporting, declaring, dotfiles_repository, enacted},
+        fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
+    },
     dotfiles_configurator::{
         configuration::{
             BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package,
@@ -19,7 +15,6 @@ use {
         },
         reporting::RunKind,
     },
-    fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},

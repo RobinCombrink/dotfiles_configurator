@@ -1,15 +1,8 @@
-#![allow(clippy::disallowed_macros)]
-
-#[path = "common/declarations.rs"]
-mod declarations;
-#[path = "common/fake_machine.rs"]
-mod fake_machine;
-
 use {
-    dotfiles_configurator::convergence::{Withdrawal, dangling_links},
-    fake_machine::{
+    crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root_path,
     },
+    dotfiles_configurator::convergence::{Withdrawal, dangling_links},
     proptest::prelude::*,
     std::{
         collections::BTreeSet,

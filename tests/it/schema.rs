@@ -36,8 +36,8 @@ fn the_committed_schema_is_the_one_the_configuration_types_render() {
     assert!(
         committed == rendered,
         "{} differs from what the configuration types render; regenerate it by setting the \
-         environment variable {UPDATE_SCHEMA} to 1 and running `cargo test --test schema`, then \
-         commit the result",
+         environment variable {UPDATE_SCHEMA} to 1 and running `cargo test --test it schema`, \
+         then commit the result",
         path.display()
     );
 }
