@@ -135,7 +135,9 @@ pub fn follow(
     let unread = || format!("Could not read the clone at {}", clone_directory.display());
 
     let own = commit_of(&repository, &local_reference(branch)).with_context(unread)?;
-    if let Some(hold) = hold_before_fetching(&repository, branch).with_context(unread)? {
+    if let Some(hold) =
+        hold_before_fetching(&repository, clone_directory, branch).with_context(unread)?
+    {
         return Ok(held(hold));
     }
 
@@ -188,12 +190,12 @@ fn commit_of(repository: &Repository, reference: &str) -> Result<Option<Oid>, gi
 
 fn hold_before_fetching(
     repository: &Repository,
+    clone_directory: &Path,
     branch: &GitReferenceName,
 ) -> Result<Option<CloneHold>, git2::Error> {
     if has_unfinished_work(repository)? {
-        let clone = repository.workdir().unwrap_or(repository.path());
         return Ok(Some(CloneHold::UnfinishedWork(
-            clone.components().collect(),
+            clone_directory.to_path_buf(),
         )));
     }
 
