@@ -7,7 +7,7 @@ Brings a machine into the state a declarative configuration describes — progra
 Reads declarative JSON configuration files (from a local directory, or from paths in a GitHub repository) that declare the **desired state** of a machine as a set of **resources**. It reads each resource's **actual state** from the machine, compares the two to produce a **change set**, and applies only that. Applying to a machine with no drift changes nothing, which is what makes repeated runs safe.
 
 Resource kinds:
-- **Repository** — cloned from GitHub
+- **Repository** — cloned from GitHub, and kept at the tip of a branch where it declares one
 - **Application** — installed by downloading and running an installer, from a URL or a GitHub release asset
 - **Package** — installed by a package manager (winget, cargo, uv as a tool kept at the newest version that resolves, or dotnet as a global tool)
 - **Symlink** — a file or directory in the dotfiles repository, or in a repository the same configuration declares, linked into place
@@ -21,14 +21,14 @@ Alongside them, **notices** carry messages about things the tool cannot do. They
 - **Rust** — core language
 - **clap** — CLI argument parsing with subcommands
 - **octocrab** — GitHub API client for fetching configs and release assets
-- **git2** — repository cloning
+- **git2** — repository cloning, and moving a clone along the branch it follows
 - **schemars** — JSON Schema generation from Rust types
 - **tokio** — async runtime
 - **cucumber** — the feature scenarios under `tests/features`
 
 ## Running locally
 
-Requires the GitHub CLI (`gh`) to be installed and authenticated wherever a run reaches GitHub: reading configurations from a `github:` source, cloning a repository, or installing an application from a release. Credentials are obtained at the moment they are needed, so planning against a `local:` source asks for none.
+Requires the GitHub CLI (`gh`) to be installed and authenticated wherever a run reaches GitHub: reading configurations from a `github:` source, cloning a repository, asking where the branch a repository declares is, or installing an application from a release. Credentials are obtained at the moment they are needed, so planning against a `local:` source asks for none unless a repository it declares names a branch.
 
 A configuration declaring a command or check in the `power_shell` shell requires PowerShell 7 (`pwsh`) on the path, not Windows PowerShell 5.1; one declaring the `bash` shell requires `bash`, and one declaring `wsl` requires `wsl`. Where the program is absent, that entry is planned as blocked rather than failed.
 
@@ -60,7 +60,7 @@ A source is a directory: every `*.dotconfig.json` directly in it is loaded — s
 
 On Windows, a symlink refused for want of Developer Mode or elevation, and an installer that refuses to start unelevated, are collected rather than failed, and at the end of the pass every collected entry runs in one elevated relaunch of the configurator. That pass asks Windows for elevation once, and `--yes` does not answer the prompt; an apply that is already elevated never relaunches.
 
-`plan` and `apply` exit non-zero when the machine is left unconverged — whether because something drifted, failed, is held open by whatever is executing it, waits on elevation that was declined, or could not be read at all. An apply that was declined, or refused for want of a terminal, changed nothing and is neither converged nor failed: it exits 2.
+`plan` and `apply` exit non-zero when the machine is left unconverged — whether because something drifted, failed, is held open by whatever is executing it, waits on elevation that was declined, is a clone holding work that moving it would lose, or could not be read at all. An apply that was declined, or refused for want of a terminal, changed nothing and is neither converged nor failed: it exits 2.
 
 ## Design Decisions
 

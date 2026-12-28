@@ -91,9 +91,9 @@ _Avoid_: displace, swap, overwrite, re-register
 
 **Held**:
 Describes a resource that could not converge for want of something only a person can release: the
-machine is executing the file it must replace and displacing that file was refused as well, or the
-elevation it needed was declined. Neither blocked, where something is missing rather than in use,
-nor failed, which is a fault rather than an obstruction. A held resource leaves the machine
+machine is executing the file it must replace and displacing that file was refused as well, the
+elevation it needed was declined, or the clone it must move holds work that moving it would lose.
+Neither blocked, where something is missing rather than in use, nor failed, which is a fault rather than an obstruction. A held resource leaves the machine
 unconverged, and carries which of these held it.
 _Avoid_: locked, busy, in use, pinned
 
