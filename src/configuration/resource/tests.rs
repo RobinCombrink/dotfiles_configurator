@@ -31,6 +31,29 @@ fn a_repository_declaring_no_depth_is_written_back_without_one() {
     assert!(!written.contains("depth"), "{written}");
 }
 
+#[test]
+fn a_repository_declaring_a_branch_is_written_back_with_it() {
+    let written =
+        serde_json::to_value(repository_resource(r#", "branch": "stable""#).unwrap()).unwrap();
+
+    assert_eq!(
+        written,
+        serde_json::json!({
+            "kind": "repository",
+            "owner": "flutter",
+            "repository": "flutter",
+            "branch": "stable"
+        })
+    );
+}
+
+#[test]
+fn a_repository_declaring_no_branch_is_written_back_without_one() {
+    let written = serde_json::to_string(&repository_resource("").unwrap()).unwrap();
+
+    assert!(!written.contains("branch"), "{written}");
+}
+
 fn registry_crate(fields: &str) -> Result<Resource, serde_json::Error> {
     serde_json::from_str(&format!(
         r#"{{ "kind": "package", "manager": "cargo", "crate_name": "cargo-mutants",

@@ -785,6 +785,13 @@
       "description": "A clone of a repository on GitHub, holding its whole history unless it declares a depth.",
       "type": "object",
       "properties": {
+        "branch": {
+          "description": "The branch the clone has checked out and is kept at the remote tip of. Absent, the clone may have any branch checked out and may be behind its remote.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "depth": {
           "description": "How many commits of history the clone holds, counted back from the tip. Absent, the clone holds all of it, and a clone already made shallow is deepened.",
           "type": [

@@ -265,6 +265,14 @@ pub struct RepositoryClone {
                        deepened."
     )]
     pub depth: Option<CloneDepth>,
+    // ADR 0059
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The branch the clone has checked out and is kept at the remote tip of. \
+                       Absent, the clone may have any branch checked out and may be behind its \
+                       remote."
+    )]
+    pub branch: Option<GitReferenceName>,
 }
 
 impl RepositoryClone {
@@ -278,16 +286,21 @@ impl From<GitHubRepository> for RepositoryClone {
         Self {
             repository,
             depth: None,
+            branch: None,
         }
     }
 }
 
 impl Display for RepositoryClone {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.depth {
-            None => Display::fmt(&self.repository, formatter),
-            Some(depth) => write!(formatter, "{} at depth {depth}", self.repository),
+        Display::fmt(&self.repository, formatter)?;
+        if let Some(branch) = &self.branch {
+            write!(formatter, " on {branch}")?;
         }
+        if let Some(depth) = self.depth {
+            write!(formatter, " at depth {depth}")?;
+        }
+        Ok(())
     }
 }
 

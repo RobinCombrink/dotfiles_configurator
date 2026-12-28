@@ -1398,7 +1398,7 @@ fn outgoing_document(resources: &str) -> String {
     format!(
         r#"{{
             "version": "{OLDEST_READABLE_GENERATION}",
-            "applies_to": "everywhere",
+            "applies_to": {{}},
             "github_account": "Alice",
             "resources": {resources}
         }}"#
@@ -1517,6 +1517,7 @@ fn declare_repository_at_a_depth(world: &mut MachineWorld, owner_and_name: Strin
     world.resources.push(Resource::Repository(RepositoryClone {
         repository: named_repository(&owner_and_name),
         depth: Some(clone_depth(commits)),
+        branch: None,
     }));
 }
 
@@ -2730,7 +2731,6 @@ fn declares_slots(document: &str) -> bool {
 fn selects_every_machine(document: &serde_json::Value) -> bool {
     match document.get("applies_to") {
         Some(serde_json::Value::Object(axes)) => axes.is_empty(),
-        Some(serde_json::Value::String(written)) => written == "everywhere",
         _ => false,
     }
 }
