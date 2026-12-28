@@ -41,4 +41,5 @@ impl Display for Version {
 }
 
 #[cfg(test)]
+#[path = "version/tests.rs"]
 mod tests;
