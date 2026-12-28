@@ -11,6 +11,7 @@ mod cargo_binaries_first;
 mod closing_notices;
 mod dangling_links;
 mod dart_installation;
+mod followed_clone;
 mod lanes;
 mod migration;
 mod planned_run;

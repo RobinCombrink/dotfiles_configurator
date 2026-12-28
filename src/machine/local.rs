@@ -2,8 +2,8 @@ use {
     crate::{
         configuration::{
             Answer, ApplicationSource, ArchiveEntry, CloneDepth, CrateName, CrateVersion,
-            DartPackage, GitHubAccount, GitHubRepository, Installer, Migration, PresenceCheck,
-            ReleasedBinary, RepositoryClone, Shell, VariableName, VariableValue,
+            DartPackage, GitHubAccount, GitHubRepository, GitReferenceName, Installer, Migration,
+            PresenceCheck, ReleasedBinary, RepositoryClone, Shell, VariableName, VariableValue,
         },
         configuration_source::WriteSource,
         github::GitHubAccess,
@@ -14,7 +14,7 @@ use {
             RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX, Tool,
             VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
-            clone_reading::CloneReadFailure,
+            clone_reading::{CloneReadFailure, HeadReading},
             crate_index_reading::{self, CrateIndexReadFailure},
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
@@ -31,7 +31,7 @@ use {
     },
     anyhow::{Context, Result, anyhow, bail},
     futures::StreamExt,
-    git2::{Cred, FetchOptions, RemoteCallbacks, build::RepoBuilder},
+    git2::{Cred, FetchOptions, RemoteCallbacks},
     reqwest::{Client, header},
     secrecy::ExposeSecret,
     std::{
@@ -209,10 +209,7 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
         progress: &'token Advancing<'_>,
         depth: FetchDepth,
     ) -> FetchOptions<'token> {
-        let mut callbacks = RemoteCallbacks::new();
-        callbacks.credentials(move |_url, username_from_url, _allowed| {
-            Cred::userpass_plaintext(username_from_url.unwrap_or(account), token.expose_secret())
-        });
+        let mut callbacks = signed_in_as(account, token);
         callbacks.transfer_progress(move |transfer| {
             progress.set_length(transfer.total_objects() as u64);
             progress.set_position(transfer.received_objects() as u64);
@@ -224,6 +221,17 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
         fetch_options.depth(depth.as_git_depth());
         fetch_options
     }
+}
+
+fn signed_in_as<'token>(
+    account: &'token str,
+    token: &'token secrecy::SecretString,
+) -> RemoteCallbacks<'token> {
+    let mut callbacks = RemoteCallbacks::new();
+    callbacks.credentials(move |_url, username_from_url, _allowed| {
+        Cred::userpass_plaintext(username_from_url.unwrap_or(account), token.expose_secret())
+    });
+    callbacks
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -248,9 +256,9 @@ impl FetchDepth {
     }
 }
 
-impl From<&RepositoryClone> for FetchDepth {
-    fn from(clone: &RepositoryClone) -> Self {
-        match clone.depth {
+impl From<Option<CloneDepth>> for FetchDepth {
+    fn from(depth: Option<CloneDepth>) -> Self {
+        match depth {
             None => FetchDepth::WholeHistory,
             Some(depth) => FetchDepth::Commits(depth),
         }
@@ -954,6 +962,24 @@ impl ReadMachine for LocalMachine<'_, '_> {
         clone::is_shallow(clone_directory)
     }
 
+    // ADR 0059
+    fn read_clone_head(
+        &self,
+        clone_directory: &Path,
+        branch: &GitReferenceName,
+        account: &GitHubAccount,
+    ) -> Result<HeadReading, CloneReadFailure> {
+        let authenticated = self
+            .github
+            .account(account)
+            .map_err(|failure| CloneReadFailure::AccountUnavailable(Arc::new(failure)))?;
+        clone::read_head(
+            clone_directory,
+            branch,
+            signed_in_as(account.as_ref(), authenticated.token().secret()),
+        )
+    }
+
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
@@ -1188,20 +1214,22 @@ impl WriteMachine for LocalMachine<'_, '_> {
             .ok_or_else(|| anyhow!("{repository} has no html url"))?;
 
         let progress = self.report.advancing("cloning", repository, None);
-        let cloned = RepoBuilder::new()
-            .fetch_options(self.fetch_options(
+        let cloned = clone::make(
+            url.as_str(),
+            &directory_path,
+            clone.branch.as_ref(),
+            self.fetch_options(
                 authenticated.token().secret(),
                 account.as_ref(),
                 &progress,
-                FetchDepth::from(clone),
-            ))
-            .clone(url.as_str(), &directory_path)
-            .map(|_| ())
-            .map_err(|error| {
-                let _ = fs::remove_dir_all(&directory_path);
-                anyhow!(error)
-            })
-            .with_context(|| format!("Could not clone {url} into {}", directory_path.display()));
+                FetchDepth::from(clone.depth),
+            ),
+        )
+        .map_err(|error| {
+            let _ = fs::remove_dir_all(&directory_path);
+            anyhow!(error)
+        })
+        .with_context(|| format!("Could not clone {url} into {}", directory_path.display()));
 
         progress.finish(format!("cloned {repository}"));
         cloned
@@ -1242,6 +1270,44 @@ impl WriteMachine for LocalMachine<'_, '_> {
 
         progress.finish(format!("deepened {repository}"));
         deepened
+    }
+
+    // ADR 0059
+    async fn follow_branch(
+        &self,
+        repository: &GitHubRepository,
+        clone_directory: &Path,
+        branch: &GitReferenceName,
+        depth: Option<CloneDepth>,
+        account: &GitHubAccount,
+    ) -> Result<Placement> {
+        let authenticated = self.github.account(account)?;
+
+        clone::follow(clone_directory, branch, depth, |refspec, within| {
+            let clone = git2::Repository::open(clone_directory)?;
+            let mut origin = clone.find_remote("origin")?;
+            let progress = self.report.advancing("fetching", repository, None);
+            let fetched = origin
+                .fetch(
+                    &[refspec],
+                    Some(&mut self.fetch_options(
+                        authenticated.token().secret(),
+                        account.as_ref(),
+                        &progress,
+                        FetchDepth::from(within),
+                    )),
+                    None,
+                )
+                .with_context(|| {
+                    format!(
+                        "Could not fetch {branch} of {repository} into {}",
+                        clone_directory.display()
+                    )
+                });
+
+            progress.finish(format!("fetched {branch} of {repository}"));
+            fetched
+        })
     }
 
     async fn download_installer(

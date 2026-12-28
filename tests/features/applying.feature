@@ -624,6 +624,81 @@ Feature: Applying a change set
     When Alice applies
     Then the clone of "Alice/notes" holds its whole history
 
+  Scenario: A repository declaring a branch is cloned at the tip of it
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the clone of "flutter/flutter" holds its whole history
+    And the machine is reported as converged
+
+  Scenario: A repository declaring a branch and a depth is cloned at the tip holding only that much history
+    Given Alice declares the repository "flutter/flutter" on the branch "stable" at a depth of 1
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the clone of "flutter/flutter" holds 1 commit of history
+    And the machine is reported as converged
+
+  Scenario: A clone on "master" is switched to "stable" where "stable" is declared
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine at the tip of "master"
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the machine is reported as converged
+
+  Scenario: A clone behind the tip of the branch declared is brought to it
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine behind the tip of "stable"
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the machine is reported as converged
+
+  Scenario: A shallow clone is brought to the tip keeping the depth declared
+    Given Alice declares the repository "flutter/flutter" on the branch "stable" at a depth of 1
+    And "flutter/flutter" is already cloned on Alice's machine at a depth of 1
+    And "flutter/flutter" is already cloned on Alice's machine behind the tip of "stable"
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the clone of "flutter/flutter" holds 1 commit of history
+    And the machine is reported as converged
+
+  Scenario: A shallow clone on "master" is switched to "stable" and deepened by one apply where no depth is declared
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine at a depth of 1
+    And "flutter/flutter" is already cloned on Alice's machine at the tip of "master"
+    When Alice applies
+    Then the clone of "flutter/flutter" is at the tip of "stable"
+    And the clone of "flutter/flutter" holds its whole history
+    And the machine is reported as converged
+
+  Scenario: A clone holding uncommitted changes is held as it was
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine at the tip of "master"
+    And the clone of "flutter/flutter" holds uncommitted changes
+    When Alice applies
+    Then 1 resource is reported as held
+    And the clone of "flutter/flutter" is reported as held for its uncommitted changes
+    And nothing on Alice's machine has changed
+    And the machine is not reported as converged
+
+  Scenario: A clone holding commits the branch on origin does not is held as it was
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine behind the tip of "stable"
+    And the clone of "flutter/flutter" holds a commit the "stable" of its origin does not
+    When Alice applies
+    Then 1 resource is reported as held
+    And the clone of "flutter/flutter" is reported as held for having no fast-forward to "stable"
+    And nothing on Alice's machine has changed
+    And the machine is not reported as converged
+
+  Scenario: A clone that is held is not deepened
+    Given Alice declares the repository "flutter/flutter" on the branch "stable"
+    And "flutter/flutter" is already cloned on Alice's machine at a depth of 1
+    And "flutter/flutter" is already cloned on Alice's machine at the tip of "master"
+    And the clone of "flutter/flutter" holds uncommitted changes
+    When Alice applies
+    Then 1 resource is reported as held
+    And the clone of "flutter/flutter" holds 1 commit of history
+
   Scenario: An application the work configuration declares is installed as the work account
     Given Alice's employer's configuration declares the application "tooling" released by "Vendor/tooling"
     And the latest release of "Vendor/tooling" is "v1.0.0"

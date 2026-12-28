@@ -47,7 +47,7 @@ pub async fn converge(
                     clone.repository
                 );
             };
-            converge_repository(clone, &clone_directory, machine, account).await
+            return converge_repository(clone, &clone_directory, machine, account).await;
         }
         Resource::Application(Application::Installer(installer)) => {
             return Download::Installer(installer)
@@ -276,16 +276,36 @@ async fn converge_repository(
     clone_directory: &Path,
     machine: &impl WriteMachine,
     account: &GitHubAccount,
-) -> Result<()> {
-    if machine.path_exists(&clone_directory.join(".git")) {
-        return machine
-            .deepen_clone(&clone.repository, clone_directory, account)
-            .await;
+) -> Result<Placement> {
+    if !machine.path_exists(&clone_directory.join(".git")) {
+        machine
+            .clone_repository(clone, clone_directory, account)
+            .await?;
+        return Ok(Placement::Placed);
     }
 
-    machine
-        .clone_repository(clone, clone_directory, account)
-        .await
+    if let Some(branch) = &clone.branch {
+        let followed = machine
+            .follow_branch(
+                &clone.repository,
+                clone_directory,
+                branch,
+                clone.depth,
+                account,
+            )
+            .await?;
+        match followed {
+            Placement::Placed => {}
+            Placement::Held(_) | Placement::Refused(_) => return Ok(followed),
+        }
+    }
+
+    if clone.holds_whole_history() && machine.clone_is_shallow(clone_directory)? {
+        machine
+            .deepen_clone(&clone.repository, clone_directory, account)
+            .await?;
+    }
+    Ok(Placement::Placed)
 }
 
 async fn converge_claude_mcp_server(

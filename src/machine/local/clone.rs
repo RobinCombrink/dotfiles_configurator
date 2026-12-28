@@ -1,13 +1,291 @@
 use {
-    crate::machine::clone_reading::CloneReadFailure,
+    crate::{
+        configuration::{CloneDepth, GitCommit, GitReferenceName},
+        machine::{
+            HeldReason, Placement,
+            clone_reading::{CheckedOut, CloneHold, CloneReadFailure, HeadReading, OriginTip},
+        },
+    },
+    anyhow::{Context as _, Result},
+    git2::{
+        BranchType, Direction, ErrorCode, FetchOptions, Oid, RemoteCallbacks, Repository,
+        RepositoryState, StatusOptions,
+        build::{CheckoutBuilder, RepoBuilder},
+    },
     std::{path::Path, sync::Arc},
 };
 
+const ORIGIN: &str = "origin";
+
+fn open(clone_directory: &Path) -> Result<Repository, CloneReadFailure> {
+    Repository::open(clone_directory).map_err(|error| CloneReadFailure::Unopened {
+        clone: clone_directory.to_path_buf(),
+        error: Arc::new(error),
+    })
+}
+
 pub fn is_shallow(clone_directory: &Path) -> Result<bool, CloneReadFailure> {
-    let clone =
-        git2::Repository::open(clone_directory).map_err(|error| CloneReadFailure::Unopened {
+    open(clone_directory).map(|clone| clone.is_shallow())
+}
+
+pub fn read_head(
+    clone_directory: &Path,
+    branch: &GitReferenceName,
+    callbacks: RemoteCallbacks<'_>,
+) -> Result<HeadReading, CloneReadFailure> {
+    let repository = open(clone_directory)?;
+    let head_unread = |error| CloneReadFailure::HeadUnread {
+        clone: clone_directory.to_path_buf(),
+        error: Arc::new(error),
+    };
+
+    let head = repository.head().map_err(head_unread)?;
+    let commit = head.peel_to_commit().map_err(head_unread)?.id();
+    let checked_out = match head.is_branch() {
+        true => CheckedOut::Branch(GitReferenceName::from(
+            String::from_utf8_lossy(head.shorthand_bytes()).into_owned(),
+        )),
+        false => CheckedOut::NoBranch,
+    };
+    let tip = tip_origin_lists(&repository, branch, callbacks)
+        .map_err(|error| CloneReadFailure::OriginUnlisted {
             clone: clone_directory.to_path_buf(),
             error: Arc::new(error),
+        })?
+        .ok_or_else(|| CloneReadFailure::OriginHoldsNoBranch {
+            clone: clone_directory.to_path_buf(),
+            branch: branch.clone(),
         })?;
-    Ok(clone.is_shallow())
+
+    Ok(HeadReading {
+        checked_out,
+        commit: named(commit),
+        tip: match holds(&repository, commit, tip).map_err(head_unread)? {
+            true => OriginTip::Held,
+            false => OriginTip::Missing(named(tip)),
+        },
+    })
+}
+
+fn tip_origin_lists(
+    repository: &Repository,
+    branch: &GitReferenceName,
+    callbacks: RemoteCallbacks<'_>,
+) -> Result<Option<Oid>, git2::Error> {
+    let mut origin = repository.find_remote(ORIGIN)?;
+    let connection = origin.connect_auth(Direction::Fetch, Some(callbacks), None)?;
+    let wanted = local_reference(branch);
+
+    Ok(connection
+        .list()?
+        .iter()
+        .find(|listed| listed.name() == wanted)
+        .map(|listed| listed.oid()))
+}
+
+fn named(commit: Oid) -> GitCommit {
+    GitCommit::try_from(commit.to_string().as_str()).expect("git2 writes a commit's full hash")
+}
+
+fn local_reference(branch: &GitReferenceName) -> String {
+    format!("refs/heads/{branch}")
+}
+
+fn tracking_reference(branch: &GitReferenceName) -> String {
+    format!("refs/remotes/{ORIGIN}/{branch}")
+}
+
+fn holds(repository: &Repository, commit: Oid, sought: Oid) -> Result<bool, git2::Error> {
+    if commit == sought {
+        return Ok(true);
+    }
+
+    match repository.find_commit(sought) {
+        Ok(_) => repository.graph_descendant_of(commit, sought),
+        Err(error) if error.code() == ErrorCode::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn make(
+    url: &str,
+    clone_directory: &Path,
+    branch: Option<&GitReferenceName>,
+    fetch_options: FetchOptions<'_>,
+) -> Result<(), git2::Error> {
+    let mut builder = RepoBuilder::new();
+    if let Some(branch) = branch {
+        builder.branch(branch.as_ref());
+    }
+
+    builder
+        .fetch_options(fetch_options)
+        .clone(url, clone_directory)
+        .map(|_| ())
+}
+
+// ADR 0059
+pub fn follow(
+    clone_directory: &Path,
+    branch: &GitReferenceName,
+    depth: Option<CloneDepth>,
+    fetch: impl FnOnce(&str, Option<CloneDepth>) -> Result<()>,
+) -> Result<Placement> {
+    let repository = open(clone_directory)?;
+    let unread = || format!("Could not read the clone at {}", clone_directory.display());
+
+    let own = commit_of(&repository, &local_reference(branch)).with_context(unread)?;
+    if let Some(hold) = hold_before_fetching(&repository, branch).with_context(unread)? {
+        return Ok(held(hold));
+    }
+
+    let within = match (repository.is_shallow(), own) {
+        (true, None) => depth,
+        (true, Some(_)) | (false, _) => None,
+    };
+    let tracked = tracking_reference(branch);
+    fetch(&format!("+{}:{tracked}", local_reference(branch)), within)?;
+    let tip = repository
+        .refname_to_id(&tracked)
+        .with_context(|| format!("The fetch of {branch} brought no such branch"))?;
+
+    let target = match own {
+        None => tip,
+        Some(own) if holds(&repository, own, tip).with_context(unread)? => own,
+        Some(own) if holds(&repository, tip, own).with_context(unread)? => tip,
+        Some(own) => {
+            return Ok(held(CloneHold::NoFastForward {
+                branch: branch.clone(),
+                commit: named(own),
+                tip: named(tip),
+            }));
+        }
+    };
+
+    if !checked_out(&repository, target)
+        .with_context(|| format!("Could not check out {branch} at {target}"))?
+    {
+        return Ok(held(CloneHold::FilesInTheWay(
+            clone_directory.to_path_buf(),
+        )));
+    }
+    point_head_at(&repository, branch, own, target)
+        .with_context(|| format!("Could not move {branch} to {target}"))?;
+
+    Ok(Placement::Placed)
+}
+
+fn held(hold: CloneHold) -> Placement {
+    Placement::Held(HeldReason::Clone(hold))
+}
+
+fn commit_of(repository: &Repository, reference: &str) -> Result<Option<Oid>, git2::Error> {
+    match repository.find_reference(reference) {
+        Ok(reference) => reference.peel_to_commit().map(|commit| Some(commit.id())),
+        Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn hold_before_fetching(
+    repository: &Repository,
+    branch: &GitReferenceName,
+) -> Result<Option<CloneHold>, git2::Error> {
+    if has_unfinished_work(repository)? {
+        let clone = repository.workdir().unwrap_or(repository.path());
+        return Ok(Some(CloneHold::UnfinishedWork(
+            clone.components().collect(),
+        )));
+    }
+
+    if let Some(commit) = commit_on_no_reference(repository)? {
+        return Ok(Some(CloneHold::CommitsOnNoBranch(named(commit))));
+    }
+
+    Ok(checked_out_in_another_worktree(repository, branch)?
+        .then(|| CloneHold::CheckedOutInAnotherWorktree(branch.clone())))
+}
+
+fn has_unfinished_work(repository: &Repository) -> Result<bool, git2::Error> {
+    if repository.state() != RepositoryState::Clean {
+        return Ok(true);
+    }
+
+    let changed = repository.statuses(Some(StatusOptions::new().include_untracked(false)))?;
+    Ok(!changed.is_empty())
+}
+
+fn commit_on_no_reference(repository: &Repository) -> Result<Option<Oid>, git2::Error> {
+    if !repository.head_detached()? {
+        return Ok(None);
+    }
+
+    let mut unreferenced = repository.revwalk()?;
+    unreferenced.push_head()?;
+    unreferenced.hide_glob("refs/*")?;
+    unreferenced.next().transpose()
+}
+
+fn checked_out_in_another_worktree(
+    repository: &Repository,
+    branch: &GitReferenceName,
+) -> Result<bool, git2::Error> {
+    let wanted = local_reference(branch);
+    for name in repository.worktrees()?.iter().flatten() {
+        let worktree = Repository::open_from_worktree(&repository.find_worktree(name)?)?;
+        if worktree.find_reference("HEAD")?.symbolic_target() == Some(wanted.as_str()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn checked_out(repository: &Repository, target: Oid) -> Result<bool, git2::Error> {
+    let commit = repository.find_commit(target)?;
+    let mut safely = CheckoutBuilder::new();
+    safely.safe().overwrite_ignored(false);
+
+    match repository.checkout_tree(commit.as_object(), Some(&mut safely)) {
+        Ok(()) => Ok(true),
+        Err(error) if error.code() == ErrorCode::Conflict => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn point_head_at(
+    repository: &Repository,
+    branch: &GitReferenceName,
+    own: Option<Oid>,
+    target: Oid,
+) -> Result<(), git2::Error> {
+    let reference = local_reference(branch);
+    match own {
+        None => {
+            repository.branch(branch.as_ref(), &repository.find_commit(target)?, false)?;
+            track(repository, branch)?;
+        }
+        Some(_) => {
+            repository
+                .find_reference(&reference)?
+                .set_target(target, "dotfiles_configurator: fast-forward")?;
+        }
+    }
+
+    repository.set_head(&reference)
+}
+
+fn track(repository: &Repository, branch: &GitReferenceName) -> Result<(), git2::Error> {
+    let origin = repository.find_remote(ORIGIN)?;
+    let source = local_reference(branch);
+    if !origin
+        .refspecs()
+        .any(|refspec| refspec.direction() == Direction::Fetch && refspec.src_matches(&source))
+    {
+        repository
+            .remote_add_fetch(ORIGIN, &format!("+{source}:{}", tracking_reference(branch)))?;
+    }
+
+    repository
+        .find_branch(branch.as_ref(), BranchType::Local)?
+        .set_upstream(Some(&format!("{ORIGIN}/{branch}")))
 }
