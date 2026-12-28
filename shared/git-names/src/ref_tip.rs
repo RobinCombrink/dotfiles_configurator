@@ -46,6 +46,14 @@ impl TryFrom<&str> for RefTip {
     }
 }
 
+impl std::str::FromStr for RefTip {
+    type Err = NotACommit;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 impl TryFrom<String> for RefTip {
     type Error = NotACommit;
 

@@ -62,6 +62,14 @@ impl TryFrom<&str> for PackageName {
     }
 }
 
+impl std::str::FromStr for PackageName {
+    type Err = NotAPackageName;
+
+    fn from_str(candidate: &str) -> Result<Self, Self::Err> {
+        Self::try_from(candidate)
+    }
+}
+
 impl From<PackageName> for String {
     fn from(name: PackageName) -> Self {
         name.0
@@ -130,6 +138,14 @@ impl TryFrom<&str> for BinaryName {
 
     fn try_from(candidate: &str) -> Result<Self, Self::Error> {
         Self::try_from(candidate.to_owned())
+    }
+}
+
+impl std::str::FromStr for BinaryName {
+    type Err = NotABinaryName;
+
+    fn from_str(candidate: &str) -> Result<Self, Self::Err> {
+        Self::try_from(candidate)
     }
 }
 

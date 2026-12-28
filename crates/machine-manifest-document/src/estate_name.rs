@@ -62,6 +62,14 @@ impl TryFrom<&str> for EstateName {
     }
 }
 
+impl std::str::FromStr for EstateName {
+    type Err = NotAnEstateName;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::try_from(name)
+    }
+}
+
 impl EstateName {
     pub fn as_str(&self) -> &str {
         &self.0

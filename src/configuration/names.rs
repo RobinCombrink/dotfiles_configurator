@@ -134,6 +134,14 @@ impl TryFrom<&str> for CrateVersion {
     }
 }
 
+impl std::str::FromStr for CrateVersion {
+    type Err = String;
+
+    fn from_str(stated: &str) -> Result<Self, Self::Err> {
+        Self::try_from(stated)
+    }
+}
+
 impl From<semver::Version> for CrateVersion {
     fn from(version: semver::Version) -> Self {
         Self(version)
@@ -260,6 +268,14 @@ impl TryFrom<&str> for DotnetToolVersion {
     }
 }
 
+impl std::str::FromStr for DotnetToolVersion {
+    type Err = String;
+
+    fn from_str(stated: &str) -> Result<Self, Self::Err> {
+        Self::try_from(stated)
+    }
+}
+
 impl Display for DotnetToolVersion {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.0, formatter)
@@ -365,6 +381,14 @@ impl TryFrom<&str> for GitCommit {
     }
 }
 
+impl std::str::FromStr for GitCommit {
+    type Err = String;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 impl Display for GitCommit {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
@@ -440,6 +464,14 @@ impl TryFrom<&str> for VariableName {
 
     fn try_from(name: &str) -> Result<Self, Self::Error> {
         Self::try_from(name.to_owned())
+    }
+}
+
+impl std::str::FromStr for VariableName {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::try_from(name)
     }
 }
 

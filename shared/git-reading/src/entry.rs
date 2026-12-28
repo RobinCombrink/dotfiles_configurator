@@ -35,6 +35,14 @@ impl TryFrom<&str> for ObjectId {
     }
 }
 
+impl std::str::FromStr for ObjectId {
+    type Err = NotAnObjectId;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotAnObjectId(String);
 

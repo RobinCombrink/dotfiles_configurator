@@ -118,6 +118,14 @@ impl TryFrom<&str> for BranchName {
     }
 }
 
+impl std::str::FromStr for BranchName {
+    type Err = NotABranchName;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 impl TryFrom<String> for BranchName {
     type Error = NotABranchName;
 
@@ -211,6 +219,14 @@ impl TryFrom<&str> for RefName {
             return Err(refused(RefNameRule::OutsideRefs));
         }
         Ok(Self(spelled.to_owned()))
+    }
+}
+
+impl std::str::FromStr for RefName {
+    type Err = NotARefName;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
     }
 }
 

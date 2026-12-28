@@ -50,6 +50,14 @@ impl TryFrom<&str> for Commit {
     }
 }
 
+impl std::str::FromStr for Commit {
+    type Err = NotACommit;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 impl TryFrom<String> for Commit {
     type Error = NotACommit;
 

@@ -33,6 +33,14 @@ impl TryFrom<&str> for TreeId {
     }
 }
 
+impl std::str::FromStr for TreeId {
+    type Err = NotATreeId;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 impl TryFrom<String> for TreeId {
     type Error = NotATreeId;
 

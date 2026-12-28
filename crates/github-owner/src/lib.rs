@@ -46,6 +46,14 @@ impl TryFrom<&str> for Owner {
     }
 }
 
+impl std::str::FromStr for Owner {
+    type Err = NotAnOwner;
+
+    fn from_str(candidate: &str) -> Result<Self, Self::Err> {
+        Self::try_from(candidate)
+    }
+}
+
 impl Owner {
     pub fn as_declared(&self) -> &str {
         &self.0

@@ -51,6 +51,14 @@ impl TryFrom<&str> for RemoteName {
     }
 }
 
+impl std::str::FromStr for RemoteName {
+    type Err = NotARemoteName;
+
+    fn from_str(spelled: &str) -> Result<Self, Self::Err> {
+        Self::try_from(spelled)
+    }
+}
+
 fn broken_rule(spelled: &str) -> Option<RemoteNameRule> {
     if spelled.is_empty() {
         return Some(RemoteNameRule::Empty);

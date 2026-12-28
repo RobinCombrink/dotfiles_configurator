@@ -40,6 +40,14 @@ impl TryFrom<&str> for Account {
     }
 }
 
+impl std::str::FromStr for Account {
+    type Err = NotAnOwner;
+
+    fn from_str(login: &str) -> Result<Self, Self::Err> {
+        Self::try_from(login)
+    }
+}
+
 impl Account {
     pub fn as_declared(&self) -> &str {
         self.0.as_declared()

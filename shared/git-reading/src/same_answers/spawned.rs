@@ -114,6 +114,14 @@ impl TryFrom<&str> for Lineage {
     }
 }
 
+impl std::str::FromStr for Lineage {
+    type Err = GitUnanswered;
+
+    fn from_str(line: &str) -> Result<Self, Self::Err> {
+        Self::try_from(line)
+    }
+}
+
 fn never_fetching(repository: &Path, arguments: &[&str]) -> Command {
     let mut command = git_command();
     command

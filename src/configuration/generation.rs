@@ -49,6 +49,14 @@ impl TryFrom<&str> for Generation {
     }
 }
 
+impl std::str::FromStr for Generation {
+    type Err = String;
+
+    fn from_str(stated: &str) -> Result<Self, Self::Err> {
+        Self::try_from(stated)
+    }
+}
+
 impl Display for Generation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.0, formatter)
