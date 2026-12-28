@@ -466,14 +466,13 @@ fn a_clone_whose_branch_holds_a_commit_origin_moved_past_is_held() {
     let mut upstream = Upstream::new(seeding::seeding!());
     let clone = upstream.cloned(&["--branch", STABLE]);
     a_commit(&mut upstream.seeding).made_in(clone.path());
-    let tip = upstream.moves_stable();
+    upstream.moves_stable();
 
     clone.assert_held_untouched(
         None,
-        CloneHold::NoFastForward {
+        CloneHold::CommitsOnlyInTheClone {
             branch: stable(),
             commit: clone.commit(),
-            tip,
         },
     );
 }
@@ -485,30 +484,77 @@ fn a_clone_on_another_branch_is_held_when_its_own_copy_of_the_branch_diverged() 
     a_commit(&mut upstream.seeding).made_in(clone.path());
     let commit = clone.commit();
     git(clone.path(), &["switch", "--quiet", "main"]);
-    let tip = upstream.moves_stable();
+    upstream.moves_stable();
 
     clone.assert_held_untouched(
         None,
-        CloneHold::NoFastForward {
+        CloneHold::CommitsOnlyInTheClone {
             branch: stable(),
             commit,
-            tip,
         },
     );
 }
 
 #[test]
-fn a_clone_whose_branch_was_rewritten_on_origin_is_held() {
+fn a_clone_is_held_when_origin_rewrote_the_branch_and_nothing_else_holds_its_commits() {
     let mut upstream = Upstream::new(seeding::seeding!());
     let clone = upstream.cloned(&["--branch", STABLE]);
-    let tip = upstream.rewrites_stable();
+    upstream.rewrites_stable();
 
     clone.assert_held_untouched(
         None,
-        CloneHold::NoFastForward {
+        CloneHold::CommitsOnlyInTheClone {
             branch: stable(),
             commit: clone.commit(),
-            tip,
+        },
+    );
+}
+
+#[test]
+fn a_clone_is_moved_to_a_rewritten_branch_when_a_tag_holds_the_commits_left_behind() {
+    let mut upstream = Upstream::new(seeding::seeding!());
+    let authored = upstream.authored.path();
+    git(authored, &["tag", "3.47.9"]);
+    git(authored, &["push", "--quiet", "origin", "3.47.9"]);
+    let clone = upstream.cloned(&["--branch", STABLE]);
+    let tip = upstream.rewrites_stable();
+
+    assert_eq!(clone.follow(None), Placement::Placed);
+
+    clone.assert_follows(&tip);
+}
+
+#[test]
+fn a_clone_is_moved_to_a_rewritten_branch_when_a_remote_branch_holds_the_commits_left_behind() {
+    let mut upstream = Upstream::new(seeding::seeding!());
+    let authored = upstream.authored.path();
+    git(
+        authored,
+        &["push", "--quiet", "origin", "stable:refs/heads/release"],
+    );
+    let clone = upstream.cloned(&["--branch", STABLE]);
+    let tip = upstream.rewrites_stable();
+
+    assert_eq!(clone.follow(None), Placement::Placed);
+
+    clone.assert_follows(&tip);
+}
+
+#[test]
+fn a_clone_is_held_when_a_tag_holds_only_some_of_the_commits_left_behind() {
+    let mut upstream = Upstream::new(seeding::seeding!());
+    let authored = upstream.authored.path();
+    git(authored, &["tag", "3.47.9"]);
+    git(authored, &["push", "--quiet", "origin", "3.47.9"]);
+    let clone = upstream.cloned(&["--branch", STABLE]);
+    a_commit(&mut upstream.seeding).made_in(clone.path());
+    upstream.rewrites_stable();
+
+    clone.assert_held_untouched(
+        None,
+        CloneHold::CommitsOnlyInTheClone {
+            branch: stable(),
+            commit: clone.commit(),
         },
     );
 }

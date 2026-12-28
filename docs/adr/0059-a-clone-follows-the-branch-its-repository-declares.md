@@ -23,13 +23,14 @@ over the network, because membership decides which resources exist. A clone's ti
 resource that exists already, so an origin that does not answer leaves that one clone unassessable
 and the run goes on.
 
-Apply fetches the branch, checks it out, and moves it forward to origin's commit where that commit
-descends from the clone's own. It never resets, never merges, and never moves a clone that would
-lose something by it. Such a clone is held, untouched, for a person to settle:
+Apply fetches the branch, checks it out, and moves it to origin's commit, whether or not that commit
+descends from the clone's own, provided a tag or a remote branch holds every commit the move leaves
+behind. It never merges, and never moves a clone that would lose something by it. Such a clone is
+held, untouched, for a person to settle:
 
 - it has uncommitted changes to files git tracks, or a merge or rebase nobody has finished
 - it holds files git does not track, ignored ones included, where the branch has files of its own
-- its copy of the branch holds commits origin's does not descend from
+- origin's branch lacks commits its copy of the branch holds, and no tag or remote branch holds them
 - it has a commit checked out that no branch or tag holds
 - the branch is checked out in another worktree of the clone
 
@@ -42,8 +43,11 @@ switch takes out of the working tree is committed on the branch it was on.
 - **Judging the tip by the remote-tracking branch.** Needs no network at plan, and reports a clone
   nobody has fetched for a month as current.
 - **Fetching at plan.** Writes to the machine from the run that promises not to.
-- **Resetting the clone to origin's commit.** Follows a branch whose owner rewrites it, and destroys
-  a person's commits and changes to do it.
+- **Resetting the clone to origin's commit whatever it holds.** Follows every branch, and destroys a
+  person's commits and changes to do it.
+- **Moving only where origin's commit descends from the clone's own.** Loses nothing, and holds the
+  clone of `flutter/flutter` at minor releases for commits its release tags keep: `3.44.0`, `3.47.0`
+  and `3.50.0` do not descend from the stable release before each.
 - **Declaring a commit or a tag.** Holds the clone still, where what is wanted is that it moves when
   the branch does.
 
@@ -51,12 +55,10 @@ switch takes out of the working tree is committed on the branch it was on.
 
 - **The generation moves**, per [ADR 0028](0028-a-new-resource-kind-moves-the-generation.md): a
   document can name the new field.
-- **Apply moves a clone in two ways**: forward along the branch declared, and deeper as ADR 0038
+- **Apply moves a clone in two ways**: to the commit of the branch declared, and deeper as ADR 0038
   says. It never makes one shallower.
-- **A branch that does not fast-forward is held at every such move**, until a person moves the
-  clone. The `stable` of `flutter/flutter` is such a branch: its patch releases descend from one
-  another, and `3.41.0`, `3.44.0`, `3.47.0` and `3.50.0` do not descend from the stable release
-  before each.
+- **A branch its owner rewrites is followed only where a tag or a remote branch keeps what was
+  there**. Otherwise the clone is held until a person moves it.
 - **A declared depth governs the branch as it is first fetched into a shallow clone.** Later fetches
   bring the commits between the clone's own and origin's, since a fetch cut to a depth could not
   show that one descends from the other.

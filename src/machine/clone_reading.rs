@@ -169,10 +169,9 @@ impl Display for BranchDrift {
 pub enum CloneHold {
     UnfinishedWork(PathBuf),
     FilesInTheWay(PathBuf),
-    NoFastForward {
+    CommitsOnlyInTheClone {
         branch: GitReferenceName,
         commit: GitCommit,
-        tip: GitCommit,
     },
     CommitsOnNoBranch(GitCommit),
     CheckedOutInAnotherWorktree(GitReferenceName),
@@ -191,14 +190,10 @@ impl Display for CloneHold {
                 "{} holds files git does not track where the branch has files of its own",
                 clone.display()
             ),
-            CloneHold::NoFastForward {
-                branch,
-                commit,
-                tip,
-            } => write!(
+            CloneHold::CommitsOnlyInTheClone { branch, commit } => write!(
                 formatter,
-                "its {branch} is at {commit}, which origin's {branch} at {tip} does not descend \
-                 from, so it cannot be fast-forwarded"
+                "its {branch} is at {commit}, and holds commits that no tag and no remote branch \
+                 holds"
             ),
             CloneHold::CommitsOnNoBranch(commit) => write!(
                 formatter,

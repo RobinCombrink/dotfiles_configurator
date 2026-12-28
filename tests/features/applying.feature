@@ -680,13 +680,13 @@ Feature: Applying a change set
     And nothing on Alice's machine has changed
     And the machine is not reported as converged
 
-  Scenario: A clone holding commits the branch on origin does not is held as it was
+  Scenario: A clone holding commits found nowhere else is held as it was
     Given Alice declares the repository "flutter/flutter" on the branch "stable"
     And "flutter/flutter" is already cloned on Alice's machine behind the tip of "stable"
-    And the clone of "flutter/flutter" holds a commit the "stable" of its origin does not
+    And the "stable" of the clone of "flutter/flutter" holds a commit found nowhere else
     When Alice applies
     Then 1 resource is reported as held
-    And the clone of "flutter/flutter" is reported as held for having no fast-forward to "stable"
+    And the clone of "flutter/flutter" is reported as held for the commits only its "stable" holds
     And nothing on Alice's machine has changed
     And the machine is not reported as converged
 

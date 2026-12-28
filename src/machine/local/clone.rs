@@ -152,14 +152,13 @@ pub fn follow(
     let target = match own {
         None => tip,
         Some(own) if holds(&repository, own, tip).with_context(unread)? => own,
-        Some(own) if holds(&repository, tip, own).with_context(unread)? => tip,
-        Some(own) => {
-            return Ok(held(CloneHold::NoFastForward {
+        Some(own) if holds_commits_of_its_own(&repository, own).with_context(unread)? => {
+            return Ok(held(CloneHold::CommitsOnlyInTheClone {
                 branch: branch.clone(),
                 commit: named(own),
-                tip: named(tip),
             }));
         }
+        Some(_) => tip,
     };
 
     if !checked_out(&repository, target)
@@ -226,6 +225,14 @@ fn commit_on_no_reference(repository: &Repository) -> Result<Option<Oid>, git2::
     unreferenced.next().transpose()
 }
 
+fn holds_commits_of_its_own(repository: &Repository, tip: Oid) -> Result<bool, git2::Error> {
+    let mut only_here = repository.revwalk()?;
+    only_here.push(tip)?;
+    only_here.hide_glob("refs/tags/*")?;
+    only_here.hide_glob("refs/remotes/*")?;
+    only_here.next().transpose().map(|commit| commit.is_some())
+}
+
 fn checked_out_in_another_worktree(
     repository: &Repository,
     branch: &GitReferenceName,
@@ -267,7 +274,7 @@ fn point_head_at(
         Some(_) => {
             repository
                 .find_reference(&reference)?
-                .set_target(target, "dotfiles_configurator: fast-forward")?;
+                .set_target(target, "dotfiles_configurator: follow origin")?;
         }
     }
 

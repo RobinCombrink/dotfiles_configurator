@@ -1604,23 +1604,22 @@ fn clone_holds_uncommitted_changes(world: &mut MachineWorld, owner_and_name: Str
     );
 }
 
-#[given(expr = "the clone of {string} holds a commit the {string} of its origin does not")]
+#[given(expr = "the {string} of the clone of {string} holds a commit found nowhere else")]
 fn clone_holds_a_commit_of_its_own(
     world: &mut MachineWorld,
-    owner_and_name: String,
     branch: String,
+    owner_and_name: String,
 ) {
     world.machine.hold_unmovable_clone(
         &clone_directory_of(&owner_and_name),
-        no_fast_forward_to(&branch),
+        commits_only_on(&branch),
     );
 }
 
-fn no_fast_forward_to(branch: &str) -> CloneHold {
-    CloneHold::NoFastForward {
+fn commits_only_on(branch: &str) -> CloneHold {
+    CloneHold::CommitsOnlyInTheClone {
         branch: GitReferenceName::from(branch),
         commit: commit_behind_the_tip(),
-        tip: tip_on_origin(),
     }
 }
 
@@ -1659,13 +1658,13 @@ fn clone_is_held_for_its_changes(world: &mut MachineWorld, owner_and_name: Strin
     );
 }
 
-#[then(expr = "the clone of {string} is reported as held for having no fast-forward to {string}")]
-fn clone_is_held_for_no_fast_forward(
+#[then(expr = "the clone of {string} is reported as held for the commits only its {string} holds")]
+fn clone_is_held_for_its_own_commits(
     world: &mut MachineWorld,
     owner_and_name: String,
     branch: String,
 ) {
-    assert_eq!(hold_of(world, &owner_and_name), no_fast_forward_to(&branch));
+    assert_eq!(hold_of(world, &owner_and_name), commits_only_on(&branch));
 }
 
 #[then(expr = "the clone of {string} holds its whole history")]
