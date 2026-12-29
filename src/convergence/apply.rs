@@ -1,5 +1,6 @@
 use {
     crate::{
+        apply_lock::ApplyLock,
         configuration::{CrateName, Identity, Migration, Notice, Resource, ResourceKind},
         configuration_source::WriteSource,
         confirmation::{Confirm, Confirmation},
@@ -151,6 +152,7 @@ fn declined_after(signed_in: &[Account]) -> String {
 
 // ADR 0004, ADR 0013
 pub async fn apply(
+    _alone: &ApplyLock,
     desired_state: &DesiredState,
     machine: &(impl WriteMachine + WriteSource),
     report: &RunReport,

@@ -5,6 +5,7 @@ mod declarations;
 #[path = "../common/fake_machine.rs"]
 mod fake_machine;
 
+mod apply_lock;
 mod build_stage;
 #[cfg(target_family = "windows")]
 mod cargo_binaries_first;

@@ -55,6 +55,11 @@ _Avoid_: plan, diff, execution plan
 To enact a change set. An apply that finds no drift changes nothing.
 _Avoid_: execute, run, provision
 
+**Apply lock**:
+A machine-wide lock an apply holds for its whole run. An apply that finds another holding it is
+refused and changes nothing.
+_Avoid_: mutex, pid file, run lock
+
 **Confirmation**:
 A question put to a person before this program changes anything: whether to enact the change set
 it has just shown, and — where a configuration cannot be read until this build is replaced —

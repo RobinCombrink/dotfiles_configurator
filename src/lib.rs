@@ -1,5 +1,6 @@
 #![cfg_attr(test, allow(clippy::disallowed_macros))]
 
+pub mod apply_lock;
 pub mod arguments;
 pub mod conclusion;
 pub mod configuration;

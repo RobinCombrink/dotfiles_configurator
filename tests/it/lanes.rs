@@ -399,6 +399,7 @@ async fn declining_after_alice_signs_in() -> (FakeMachine, Reporting, Enactment)
     let reporting = Reporting::opening(RunKind::Apply);
 
     let enactment = apply(
+        reporting.alone(),
         &desired_state,
         &machine,
         reporting.report(),

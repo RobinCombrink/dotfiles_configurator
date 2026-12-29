@@ -59,6 +59,7 @@ console = "0.16.8"
 cargo-names = { path = "crates/cargo-names" }
 workspace-lock = { path = "crates/workspace-lock" }
 workspace-members = { path = "crates/workspace-members" }
+persisted-file = { path = "shared/persisted-file" }
 sha2 = "0.11.0"
 github-owner = { path = "crates/github-owner", features = ["schema"] }
 machine-manifest-document = { path = "crates/machine-manifest-document", features = ["schema"] }

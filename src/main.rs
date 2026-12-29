@@ -1,6 +1,7 @@
 use {
     anyhow::{Context, Result, anyhow},
     dotfiles_configurator::{
+        apply_lock::{ApplyLock, Untaken},
         arguments::{Arguments, CarriedAnswer, Task, successor_arguments},
         conclusion::Conclusion,
         configuration_source::load_desired_state,
@@ -99,6 +100,14 @@ async fn run(task: Task) -> Result<Ending> {
         }
         Task::Apply(arguments) => {
             let report = RunReport::open(&tool_directory, RunKind::Apply)?;
+            let alone = match ApplyLock::taken(&tool_directory) {
+                Ok(alone) => alone,
+                Err(refusal @ Untaken::AnotherApplyIsRunning) => {
+                    report.announce(&refusal.to_string());
+                    return Ok(Ending::Concluded(Conclusion::DidNothing));
+                }
+                Err(Untaken::Unacquirable(unacquirable)) => return Err(unacquirable.into()),
+            };
             let operator = match Operator::of_this_run(arguments.yes) {
                 Ok(operator) => operator,
                 Err(refusal) => {
@@ -154,6 +163,7 @@ async fn run(task: Task) -> Result<Ending> {
                 }
                 Loaded::ObtainedANewerBuild => {
                     return hand_over_to_the_installed_build(
+                        alone,
                         &machine,
                         successor_arguments(
                             std::env::args_os().skip(1),
@@ -166,6 +176,7 @@ async fn run(task: Task) -> Result<Ending> {
 
             let self_replacement = SelfReplacement::from(arguments.replaced.clone());
             match apply(
+                &alone,
                 &desired_state,
                 &machine,
                 &report,
@@ -180,6 +191,7 @@ async fn run(task: Task) -> Result<Ending> {
                 }
                 Enactment::Declined => Ok(Ending::Concluded(Conclusion::DidNothing)),
                 Enactment::ReplacedItself => hand_over_to_the_installed_build(
+                    alone,
                     &machine,
                     successor_arguments(
                         std::env::args_os().skip(1),
@@ -198,10 +210,12 @@ async fn run(task: Task) -> Result<Ending> {
 }
 
 fn hand_over_to_the_installed_build(
+    alone: ApplyLock,
     machine: &LocalMachine<'_, '_>,
     successor_arguments: Vec<OsString>,
 ) -> Result<Ending> {
     let installed = own_currency().path_within(&machine.binaries_directory());
+    drop(alone);
     let status = std::process::Command::new(&installed)
         .args(successor_arguments)
         .status()

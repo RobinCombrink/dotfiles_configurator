@@ -14,6 +14,7 @@ use {
     },
     dotfiles_configurator::prerequisite::SigningIn,
     dotfiles_configurator::{
+        apply_lock::ApplyLock,
         configuration::{
             Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
@@ -2598,8 +2599,10 @@ async fn alice_plans_twice(world: &mut MachineWorld) {
 
 async fn alice_applies_once(world: &mut MachineWorld) {
     let report = world.open_a_report(RunKind::Apply);
+    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
     world.enactment = Some(
         apply(
+            &alone,
             &world.desired_state(),
             &world.machine,
             &report,
@@ -2656,7 +2659,9 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
     });
 
     let report = world.open_a_report(RunKind::Apply);
+    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
     let enactment = apply(
+        &alone,
         desired_state,
         &world.machine,
         &report,

@@ -8,6 +8,7 @@ use {
         repositories_root_path,
     },
     dotfiles_configurator::{
+        apply_lock::ApplyLock,
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoWorkspace, Configuration,
             ConfigurationName, DeclaredNotice, Estates, GitHubAccount, GitHubRepository,
@@ -65,6 +66,7 @@ impl CapturedScreen {
 }
 
 pub struct Reporting {
+    alone: ApplyLock,
     _logs: TempDir,
     report: RunReport,
     screen: CapturedScreen,
@@ -77,10 +79,15 @@ impl Reporting {
         let report =
             RunReport::open_showing(logs.path(), kind, screen.showing()).expect("a run log");
         Self {
+            alone: ApplyLock::taken(logs.path()).expect("an apply lock nothing else takes"),
             _logs: logs,
             report,
             screen,
         }
+    }
+
+    pub fn alone(&self) -> &ApplyLock {
+        &self.alone
     }
 
     pub fn report(&self) -> &RunReport {
@@ -107,6 +114,7 @@ pub async fn enacted_signing_in(
     sign_ins: &SigningIn,
 ) -> ApplyOutcome {
     let enactment = apply(
+        reporting.alone(),
         desired_state,
         machine,
         reporting.report(),
