@@ -60,7 +60,7 @@ A source is a directory: every `*.dotconfig.json` directly in it is loaded — s
 
 On Windows, a symlink refused for want of Developer Mode or elevation, and an installer that refuses to start unelevated, are collected rather than failed, and at the end of the pass every collected entry runs in one elevated relaunch of the configurator. That pass asks Windows for elevation once, and `--yes` does not answer the prompt; an apply that is already elevated never relaunches.
 
-`plan` and `apply` exit non-zero when the machine is left unconverged — whether because something drifted, failed, is held open by whatever is executing it, waits on elevation that was declined, is a clone holding work that moving it would lose, or could not be read at all. An apply that was declined, or refused for want of a terminal, changed nothing and is neither converged nor failed: it exits 2.
+`plan` and `apply` exit non-zero when the machine is left unconverged — whether because something drifted, failed, is held open by whatever is executing it, waits on elevation that was declined, is a clone holding work that moving it would lose, or could not be read at all. One apply runs on a machine at a time. An apply that was declined, or refused for want of a terminal or because another is running, changed nothing and is neither converged nor failed: it exits 2.
 
 ## Design Decisions
 
