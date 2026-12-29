@@ -80,6 +80,50 @@ fn a_branch_names_the_commit_origin_lists_it_at() {
 }
 
 #[test]
+fn a_branch_is_not_mistaken_for_one_whose_path_ends_in_its_name() {
+    let listing = format!(
+        "{}\trefs/heads/feature/main\n{}\trefs/heads/main\n{}\trefs/tags/old/main^{{}}\n",
+        commit('a'),
+        commit('b'),
+        commit('c')
+    );
+
+    assert_eq!(commit_named_in(&listing, "main").unwrap(), commit('b'));
+}
+
+#[test]
+fn a_name_only_other_references_end_in_is_refused() {
+    let listing = format!("{}\trefs/heads/feature/main\n", commit('a'));
+
+    let refusal = commit_named_in(&listing, "main").unwrap_err();
+
+    let DartReadFailure::OriginHoldsNoReference { .. } = refusal else {
+        panic!("{refusal:?}");
+    };
+}
+
+#[test]
+fn a_tag_is_named_ahead_of_a_branch_of_the_same_name() {
+    let listing = format!(
+        "{}\trefs/heads/v1\n{}\trefs/tags/v1\n",
+        commit('a'),
+        commit('b')
+    );
+
+    assert_eq!(commit_named_in(&listing, "v1").unwrap(), commit('b'));
+}
+
+#[test]
+fn a_reference_spelled_in_full_names_its_own_commit() {
+    let listing = format!("{}\trefs/heads/main\n", commit('a'));
+
+    assert_eq!(
+        commit_named_in(&listing, "refs/heads/main").unwrap(),
+        commit('a')
+    );
+}
+
+#[test]
 fn an_annotated_tag_names_the_commit_it_was_made_on() {
     let listing = format!(
         "{}\trefs/tags/v1\n{}\trefs/tags/v1^{{}}\n",

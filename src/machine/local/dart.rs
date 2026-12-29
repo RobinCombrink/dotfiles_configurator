@@ -330,11 +330,17 @@ fn commit_listed(
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .collect();
-    let commit = listed
+    let commit_of = |wanted: &str| {
+        listed
+            .iter()
+            .find(|(_, reference)| *reference == wanted)
+            .map(|(commit, _)| *commit)
+    };
+    let commit = references_in_the_order_git_resolves(name)
         .iter()
-        .find(|(_, reference)| reference.ends_with(PEELED_SUFFIX))
-        .or_else(|| listed.first())
-        .map(|(commit, _)| *commit);
+        .find_map(|reference| {
+            commit_of(&format!("{reference}{PEELED_SUFFIX}")).or_else(|| commit_of(reference))
+        });
 
     match commit {
         Some(commit) => GitCommit::try_from(commit).map_err(|_| {
@@ -348,6 +354,15 @@ fn commit_listed(
             reference: name.clone(),
         }),
     }
+}
+
+fn references_in_the_order_git_resolves(name: &GitReferenceName) -> [String; 4] {
+    [
+        name.to_string(),
+        format!("refs/{name}"),
+        format!("refs/tags/{name}"),
+        format!("refs/heads/{name}"),
+    ]
 }
 
 fn fetch(
