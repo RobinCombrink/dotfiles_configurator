@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use {
     crate::{
         configuration::{
@@ -48,7 +51,10 @@ pub fn read(
     let lock_path = bundle.join(LOCK_FILE);
     let lock = BundleLock::read(&lock_path)?;
     let installed = match lock.installed_from(&lock_path, &package.name, url, path)? {
-        Installed::FromTheDeclaredSource(commit) => commit,
+        Installed::FromTheDeclaredSource(commit) => InstalledPackage {
+            commit,
+            depends_beyond_itself: lock.depends_beyond(&package.name),
+        },
         Installed::FromElsewhere(source) => {
             return Ok(DartReading::Drifted(DartDrift::InstalledFromElsewhere(
                 source,
@@ -70,31 +76,52 @@ pub fn read(
 
     let tracked = match reference {
         DartReference::Exactly(commit) => {
-            return Ok(compared_by_commit(installed, commit.clone()));
+            return Ok(installed.compared_by_commit(commit));
         }
         DartReference::Tracking(name) => name,
     };
     let desired = commit_origin_names(&mirror, tracked, url, git)?;
-    if installed == desired || lock.depends_beyond(&package.name) {
-        return Ok(compared_by_commit(installed, desired));
+    if let Judgement::Settled(reading) = installed.judged_against(&desired) {
+        return Ok(reading);
     }
 
     fetch(&mirror, tracked, url, git)?;
-    let installed_tree = subtree(&mirror, &installed, path, git)?;
+    let installed_tree = subtree(&mirror, &installed.commit, path, git)?;
     let desired_tree = subtree(&mirror, &desired, path, git)?;
     match installed_tree == desired_tree {
         true => Ok(DartReading::Current),
-        false => Ok(DartReading::Drifted(DartDrift::AtAnotherCommit {
-            installed,
-            desired,
-        })),
+        false => Ok(installed.compared_by_commit(&desired)),
     }
 }
 
-fn compared_by_commit(installed: GitCommit, desired: GitCommit) -> DartReading {
-    match installed == desired {
-        true => DartReading::Current,
-        false => DartReading::Drifted(DartDrift::AtAnotherCommit { installed, desired }),
+#[derive(Debug)]
+struct InstalledPackage {
+    commit: GitCommit,
+    depends_beyond_itself: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Judgement {
+    Settled(DartReading),
+    LeftToTheDirectory,
+}
+
+impl InstalledPackage {
+    fn judged_against(&self, desired: &GitCommit) -> Judgement {
+        if self.commit == *desired || self.depends_beyond_itself {
+            return Judgement::Settled(self.compared_by_commit(desired));
+        }
+        Judgement::LeftToTheDirectory
+    }
+
+    fn compared_by_commit(&self, desired: &GitCommit) -> DartReading {
+        match self.commit == *desired {
+            true => DartReading::Current,
+            false => DartReading::Drifted(DartDrift::AtAnotherCommit {
+                installed: self.commit.clone(),
+                desired: desired.clone(),
+            }),
+        }
     }
 }
 
@@ -291,8 +318,15 @@ fn commit_origin_names(
         });
     }
 
-    let listed: Vec<(&str, &str)> = output
-        .standard_output
+    commit_listed(&output.standard_output, name, url)
+}
+
+fn commit_listed(
+    listing: &str,
+    name: &GitReferenceName,
+    url: &GitRemoteUrl,
+) -> Result<GitCommit, DartReadFailure> {
+    let listed: Vec<(&str, &str)> = listing
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .collect();
