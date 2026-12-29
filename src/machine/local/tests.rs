@@ -395,33 +395,59 @@ fn a_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_its_byte
 }
 
 #[cfg(target_family = "windows")]
+const ROLE_VARIABLE: &str = "RUNNING_BINARY_TEST_ROLE";
+#[cfg(target_family = "windows")]
+const WAITING: &str = "wait";
+#[cfg(target_family = "windows")]
+const READY: &str = "the fixture is waiting";
+
+#[cfg(target_family = "windows")]
+#[test]
+fn a_fixture_that_waits_for_its_input_to_close_only_in_its_role() {
+    if std::env::var(ROLE_VARIABLE).as_deref() == Ok(WAITING) {
+        println!("\n{READY}");
+        std::io::read_to_string(std::io::stdin()).unwrap();
+    }
+}
+
+#[cfg(target_family = "windows")]
 #[test]
 fn a_running_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_its_bytes() {
     let directory = tempfile::tempdir().unwrap();
-    let binary = directory.path().join("github-service.exe");
-    fs::copy(std::env::var("ComSpec").unwrap(), &binary).unwrap();
+    let binary = directory.path().join("waiting-fixture.exe");
+    fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     let image = fs::read(&binary).unwrap();
     let mut running = std::process::Command::new(&binary)
-        .args(["/c", "set /p waiting="])
+        .env(ROLE_VARIABLE, WAITING)
+        .args([
+            "--exact",
+            "--nocapture",
+            "machine::local::tests::a_fixture_that_waits_for_its_input_to_close_only_in_its_role",
+        ])
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
+    let mut printed =
+        std::io::BufRead::lines(std::io::BufReader::new(running.stdout.take().unwrap()));
+    assert!(printed.any(|line| line.unwrap() == READY));
     let kept = kept_aside(std::slice::from_ref(&binary)).unwrap();
 
     let uninstalled = fs::remove_file(&binary);
     let put_back = kept.put_back();
+    let ended_early = running.try_wait().unwrap();
     running.kill().unwrap();
     running.wait().unwrap();
 
+    uninstalled.unwrap();
+    put_back.unwrap();
     assert_eq!(
         (
-            uninstalled.is_ok(),
-            put_back.is_ok(),
+            ended_early,
             fs::read(&binary).unwrap() == image,
             incoming_name(&binary).exists()
         ),
-        (true, true, true, false)
+        (None, true, false)
     );
 }
 
