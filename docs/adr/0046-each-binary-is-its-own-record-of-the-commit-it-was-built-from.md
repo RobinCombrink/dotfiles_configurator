@@ -10,7 +10,9 @@ where it came from is the binary itself: the `<name> <commit>` its `--version` p
 clone. Nothing else on the machine, cargo's install record included, is read to learn which
 binaries the configurator built.
 
-A member is built from the build's local clone, as
+A member the apply's one build produced is placed from that build, as
+[ADR 0060](0060-a-workspace-builds-in-one-directory-and-its-built-members-are-placed.md) records.
+Any other is built from the build's local clone, as
 [ADR 0057](0057-members-install-from-the-builds-local-clone.md) installs it, with
 `cargo install --locked --no-track --root <staging> --path <the build's worktree>/<member directory>`,
 into a staging directory of its own inside the build cache, and each binary

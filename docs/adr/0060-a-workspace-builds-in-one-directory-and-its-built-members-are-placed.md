@@ -1,0 +1,74 @@
+---
+status: accepted
+---
+
+# A workspace builds in one directory and its built members are placed
+
+Each declared workspace's repository has two directories in the build cache, kept from one apply to
+the next: `<repository>-source`, a worktree of its local clone moved to the revision being built, and
+`<repository>`, the target directory cargo builds it into. An apply's one build of a workspace's
+changed members runs there, so cargo rebuilds what changed since the build before. A member that
+build produced is installed by placing its binaries from `<repository>/release` onto cargo's bin
+directory, as [ADR 0022](0022-a-binary-is-displaced-never-the-process-holding-it.md) places any
+binary, and no `cargo install` runs for it.
+
+A target directory per revision made every apply a from-scratch release build of each changed crate.
+Measured 2026-12-12 on one Windows 11 machine with other builds running, for one crate: 157.7 s cold,
+20.6 s after a one-line edit. Installing each built member with `cargo install` then took most of an
+apply that had already built it: in the run logs of 2026-12-28 and 2026-12-29 one apply spent 1780 s
+of its 2234 s installing members one at a time.
+
+**The worktree is moved, never recreated.** `git checkout --detach <revision>` rewrites only the files
+the revision changes, so the others keep the modification times cargo compares. A worktree git lists
+any change in, or one whose checkout fails, is removed and added afresh, and that build is cold. The
+worktree is locked as `git worktree lock` locks one, so nothing that reaps unlocked worktrees takes it.
+
+**A binary is placed only where this build's own messages name it.** The target directory outlives the
+build, so it still holds an earlier revision's binary of a member that no longer compiles. Cargo's
+JSON messages name each executable the build produced or found fresh; a member is placed when every
+binary its workspace reading names is among them, under that member's own package. Any other member
+has a `cargo install` of its own.
+
+**An install of its own builds in a directory its revision names.** From a git source, cargo installs
+an earlier revision's binary out of a shared target directory and reports success, because it
+fingerprints that source by its relative path, a fault open in cargo whose proposed fix was closed
+unmerged on 2026-05-31. A build in the worktree is of path sources, which cargo fingerprints by their
+files' modification times, so the one directory is safe for it and not for the other.
+
+**One apply runs at a time.** An apply holds an operating-system lock on `apply.lock` in the tool
+directory for its whole run, and a second one finding it held says so and exits 2 without applying.
+Two applies would otherwise move the one worktree under each other's build.
+
+This supersedes, for a member the build produced, the install command of
+[ADR 0046](0046-each-binary-is-its-own-record-of-the-commit-it-was-built-from.md) and
+[ADR 0057](0057-members-install-from-the-builds-local-clone.md), and the one the dotfiles
+repository's own ADR 0007 records for its crates. The stamp each binary carries and the fingerprint
+its currency is judged by are unchanged. It also settles where ADR 0057's build worktree is: that
+worktree is `<repository>-source` rather than one per revision, and it stays at the revision built
+until a later build moves it, so it outlasts every install made from it.
+
+## Considered options
+
+- **One target directory per revision.** Rejected: nothing is ever reused between two revisions,
+  which is the whole cost.
+- **One target directory for the installs too.** Rejected on the cargo fault above, which installs the
+  wrong binary silently.
+- **Placing whatever `<repository>/release` holds once the build ends.** Rejected: `--keep-going`
+  leaves the members that compiled worth placing when another failed, and the directory cannot say
+  which those are.
+- **A worktree made for each build and removed after it.** Rejected: every file is then newer than the
+  target directory, and cargo rebuilds every member.
+- **A compiler cache.** Rejected while one directory per repository removes the measured cost: it adds
+  a program to install and a cache to bound.
+
+## Consequences
+
+- **The build cache holds one worktree and one target directory per declared repository**, kept
+  whether or not the apply builds it, and reaped once no configuration declares it. The per-revision
+  directories of other revisions are reaped as before.
+- **Two declared repositories of one name share the pair**, their clones sitting in different estate
+  roots. A build that finds the other clone's worktree there replaces it with its own and is cold.
+- **Members built together share one feature resolution.** Cargo unifies the features of the members
+  it builds in one command, where an install resolves its member alone.
+- **A member is built under its workspace's own cargo configuration**, since the build runs in the
+  worktree.
