@@ -248,7 +248,11 @@ fn checked_out_in_another_worktree(
 ) -> Result<bool, git2::Error> {
     let wanted = local_reference(branch);
     for name in repository.worktrees()?.iter().flatten() {
-        let worktree = Repository::open_from_worktree(&repository.find_worktree(name)?)?;
+        let registered = repository.find_worktree(name)?;
+        if registered.is_prunable(None)? {
+            continue;
+        }
+        let worktree = Repository::open_from_worktree(&registered)?;
         if worktree.find_reference("HEAD")?.symbolic_target() == Some(wanted.as_str()) {
             return Ok(true);
         }

@@ -422,6 +422,30 @@ fn a_clone_whose_branch_another_worktree_has_checked_out_is_held() {
 }
 
 #[test]
+fn a_clone_is_followed_when_the_worktree_that_had_its_branch_was_deleted() {
+    let mut upstream = Upstream::new(seeding::seeding!());
+    let clone = upstream.cloned(MAIN, &[]);
+    let beside = tempfile::tempdir().expect("a directory for the worktree");
+    let worktree = beside.path().join("worktree");
+    git(
+        clone.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            &worktree.to_string_lossy(),
+            STABLE,
+        ],
+    );
+    drop(beside);
+    let tip = upstream.moves_stable();
+
+    assert_eq!(clone.follow(None), Placement::Placed);
+
+    clone.assert_follows(&tip);
+}
+
+#[test]
 fn a_fresh_clone_lands_on_the_declared_branch_and_tracks_it() {
     let upstream = Upstream::new(seeding::seeding!());
     git(upstream.origin.path(), &["switch", "--quiet", MAIN]);
