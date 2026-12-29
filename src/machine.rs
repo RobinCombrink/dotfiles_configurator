@@ -27,6 +27,7 @@ use {
     },
 };
 
+pub mod clone_following;
 pub mod clone_reading;
 pub mod crate_index_reading;
 pub mod dart_reading;

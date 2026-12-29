@@ -3,6 +3,7 @@ use {
         configuration::{CloneDepth, GitCommit, GitReferenceName},
         machine::{
             HeldReason, Placement,
+            clone_following::{CloneStanding, LocalHistory, OwnBranch},
             clone_reading::{CheckedOut, CloneHold, CloneReadFailure, HeadReading, OriginTip},
         },
     },
@@ -135,32 +136,22 @@ pub fn follow(
     let unread = || format!("Could not read the clone at {}", clone_directory.display());
 
     let own = commit_of(&repository, &local_reference(branch)).with_context(unread)?;
-    if let Some(hold) =
-        hold_before_fetching(&repository, clone_directory, branch).with_context(unread)?
-    {
-        return Ok(held(hold));
-    }
-
-    let within = match (repository.is_shallow(), own) {
-        (true, None) => depth,
-        (true, Some(_)) | (false, _) => None,
+    let standing = standing_of(&repository, branch, own).with_context(unread)?;
+    let within = match standing.depth_to_fetch(clone_directory, branch, depth) {
+        Ok(within) => within,
+        Err(hold) => return Ok(held(hold)),
     };
+
     let tracked = tracking_reference(branch);
     fetch(&format!("+{}:{tracked}", local_reference(branch)), within)?;
     let tip = repository
         .refname_to_id(&tracked)
         .with_context(|| format!("The fetch of {branch} brought no such branch"))?;
 
-    let target = match own {
-        None => tip,
-        Some(own) if holds(&repository, own, tip).with_context(unread)? => own,
-        Some(own) if holds_commits_of_its_own(&repository, own).with_context(unread)? => {
-            return Ok(held(CloneHold::CommitsOnlyInTheClone {
-                branch: branch.clone(),
-                commit: named(own),
-            }));
-        }
-        Some(_) => tip,
+    let own_branch = own_branch(&repository, own, tip).with_context(unread)?;
+    let target = match own_branch.destination(branch, named(tip)) {
+        Ok(destination) => Oid::from_str(destination.as_ref())?,
+        Err(hold) => return Ok(held(hold)),
     };
 
     if !checked_out(&repository, target)
@@ -188,23 +179,39 @@ fn commit_of(repository: &Repository, reference: &str) -> Result<Option<Oid>, gi
     }
 }
 
-fn hold_before_fetching(
+fn standing_of(
     repository: &Repository,
-    clone_directory: &Path,
     branch: &GitReferenceName,
-) -> Result<Option<CloneHold>, git2::Error> {
-    if has_unfinished_work(repository)? {
-        return Ok(Some(CloneHold::UnfinishedWork(
-            clone_directory.to_path_buf(),
-        )));
+    own: Option<Oid>,
+) -> Result<CloneStanding, git2::Error> {
+    Ok(CloneStanding {
+        has_unfinished_work: has_unfinished_work(repository)?,
+        commit_on_no_reference: commit_on_no_reference(repository)?.map(named),
+        is_checked_out_in_another_worktree: checked_out_in_another_worktree(repository, branch)?,
+        history: match repository.is_shallow() {
+            true => LocalHistory::Shallow,
+            false => LocalHistory::Whole,
+        },
+        has_the_branch: own.is_some(),
+    })
+}
+
+fn own_branch(
+    repository: &Repository,
+    own: Option<Oid>,
+    tip: Oid,
+) -> Result<OwnBranch, git2::Error> {
+    let Some(own) = own else {
+        return Ok(OwnBranch::Absent);
+    };
+    if holds(repository, own, tip)? {
+        return Ok(OwnBranch::HoldsTheTip(named(own)));
     }
 
-    if let Some(commit) = commit_on_no_reference(repository)? {
-        return Ok(Some(CloneHold::CommitsOnNoBranch(named(commit))));
-    }
-
-    Ok(checked_out_in_another_worktree(repository, branch)?
-        .then(|| CloneHold::CheckedOutInAnotherWorktree(branch.clone())))
+    Ok(match holds_commits_of_its_own(repository, own)? {
+        true => OwnBranch::HoldsCommitsNothingElseHolds(named(own)),
+        false => OwnBranch::BehindWithItsCommitsHeldElsewhere,
+    })
 }
 
 fn has_unfinished_work(repository: &Repository) -> Result<bool, git2::Error> {
