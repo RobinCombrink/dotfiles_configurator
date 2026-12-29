@@ -53,6 +53,7 @@ pub mod clone;
 pub mod dart;
 pub mod elevation;
 pub mod environment;
+pub mod member_build;
 #[cfg(target_family = "windows")]
 pub mod privileges;
 pub mod workspace;
@@ -186,19 +187,6 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
                     os_error,
                 }))
             }
-        }
-    }
-
-    fn git(&self, clone_directory: &Path, arguments: &[&str]) -> Result<()> {
-        let arguments: Vec<String> = ["-C".to_owned(), clone_directory.display().to_string()]
-            .into_iter()
-            .chain(arguments.iter().map(|argument| (*argument).to_owned()))
-            .collect();
-        let output = capture(Path::new(Tool::Git.program()), &arguments, self.report)?;
-
-        match output.exited.succeeded() {
-            true => Ok(()),
-            false => Err(refused(Tool::Git, &arguments, &output)),
         }
     }
 
@@ -1584,51 +1572,7 @@ impl WriteMachine for LocalMachine<'_, '_> {
     }
 
     async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> Result<()> {
-        let build_cache = self.build_cache_directory();
-        let source = build.source_directory(&build_cache);
-        let clone_directory = build.clone_directory();
-        let source_argument = source.display().to_string();
-
-        if source.exists() {
-            fs::remove_dir_all(&source)
-                .with_context(|| format!("Could not clear {}", source.display()))?;
-        }
-        self.git(clone_directory, &["worktree", "prune"])?;
-        self.git(
-            clone_directory,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                &source_argument,
-                build.revision().as_ref(),
-            ],
-        )?;
-
-        let arguments = build.arguments();
-        let built = stream(
-            Path::new(Tool::Cargo.program()),
-            &arguments,
-            &build.environment(&build_cache),
-            Some(&source),
-            self.report,
-        )
-        .await
-        .and_then(|output| match output.exited.succeeded() {
-            true => Ok(()),
-            false => Err(refused(Tool::Cargo, &arguments, &output)),
-        });
-        let removed = self.git(
-            clone_directory,
-            &["worktree", "remove", "--force", &source_argument],
-        );
-
-        match (built, removed) {
-            (Ok(()), Ok(())) => Ok(()),
-            (Err(failure), Ok(())) => Err(failure),
-            (Ok(()), Err(unremoved)) => Err(unremoved),
-            (Err(failure), Err(unremoved)) => Err(failure.context(format!("{unremoved:#}"))),
-        }
+        member_build::build(build, &self.build_cache_directory(), self.report).await
     }
 
     async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
