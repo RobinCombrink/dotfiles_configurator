@@ -268,23 +268,24 @@ impl From<Option<CloneDepth>> for FetchDepth {
 fn builds_of_other_revisions_reaped(
     build_cache: &Path,
     keeping: &BTreeSet<PathBuf>,
-) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(build_cache) else {
-        return Vec::new();
+) -> std::io::Result<Vec<(PathBuf, std::io::Result<()>)>> {
+    let entries = match fs::read_dir(build_cache) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
     };
+    let held: Vec<PathBuf> = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<_>>()?;
 
-    let mut reaped = Vec::new();
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if keeping.contains(&path) {
-            continue;
-        }
-
-        if fs::remove_dir_all(&path).is_ok() {
-            reaped.push(path);
-        }
-    }
-
-    reaped
+    Ok(held
+        .into_iter()
+        .filter(|path| !keeping.contains(path))
+        .map(|path| {
+            let removed = fs::remove_dir_all(&path);
+            (path, removed)
+        })
+        .collect())
 }
 
 fn rendered_invocation(program: &Path, arguments: &[String]) -> String {
@@ -1563,9 +1564,22 @@ impl WriteMachine for LocalMachine<'_, '_> {
             .map(|revision| revision.build_directory_in(&build_cache))
             .collect();
 
-        for reaped in builds_of_other_revisions_reaped(&build_cache, &keeping) {
-            self.report
-                .note(&format!("reaped the build directory {}", reaped.display()));
+        let reaped = match builds_of_other_revisions_reaped(&build_cache, &keeping) {
+            Ok(reaped) => reaped,
+            Err(error) => {
+                self.report.note(&format!(
+                    "could not read the build cache {}: {error}",
+                    build_cache.display()
+                ));
+                return;
+            }
+        };
+        for (directory, removed) in reaped {
+            let directory = directory.display();
+            self.report.note(&match removed {
+                Ok(()) => format!("reaped the build directory {directory}"),
+                Err(error) => format!("could not reap the build directory {directory}: {error}"),
+            });
         }
     }
 

@@ -923,13 +923,20 @@ fn build_cache_holding(revisions: &[&str]) -> tempfile::TempDir {
     build_cache
 }
 
+fn reaped_from(build_cache: &Path, keeping: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, bool> {
+    builds_of_other_revisions_reaped(build_cache, keeping)
+        .unwrap()
+        .into_iter()
+        .map(|(path, removed)| (path, removed.is_ok()))
+        .collect()
+}
+
 #[test]
 fn building_a_revision_reaps_the_builds_of_every_other_revision() {
     let build_cache = build_cache_holding(&["older", "oldest", "current"]);
     let keeping = build_cache.path().join("current");
 
-    let reaped =
-        builds_of_other_revisions_reaped(build_cache.path(), &BTreeSet::from([keeping.clone()]));
+    let reaped = reaped_from(build_cache.path(), &BTreeSet::from([keeping.clone()]));
 
     assert_eq!(reaped.len(), 2);
     assert!(keeping.exists());
@@ -945,9 +952,12 @@ fn building_two_revisions_at_once_keeps_the_builds_of_both() {
         build_cache.path().join("configurator"),
     ]);
 
-    let reaped = builds_of_other_revisions_reaped(build_cache.path(), &keeping);
+    let reaped = reaped_from(build_cache.path(), &keeping);
 
-    assert_eq!(reaped, vec![build_cache.path().join("older")]);
+    assert_eq!(
+        reaped,
+        BTreeMap::from([(build_cache.path().join("older"), true)])
+    );
     assert!(keeping.iter().all(|kept| kept.exists()));
 }
 
@@ -956,10 +966,9 @@ fn building_the_only_revision_a_build_cache_holds_reaps_nothing() {
     let build_cache = build_cache_holding(&["current"]);
     let keeping = build_cache.path().join("current");
 
-    assert!(
-        builds_of_other_revisions_reaped(build_cache.path(), &BTreeSet::from([keeping.clone()]))
-            .is_empty()
-    );
+    let reaped = reaped_from(build_cache.path(), &BTreeSet::from([keeping.clone()]));
+
+    assert_eq!(reaped, BTreeMap::new());
     assert!(keeping.exists());
 }
 
@@ -967,10 +976,35 @@ fn building_the_only_revision_a_build_cache_holds_reaps_nothing() {
 fn building_against_a_build_cache_that_does_not_exist_yet_reaps_nothing() {
     let absent = tempfile::tempdir().unwrap().path().join("build-cache");
 
-    assert!(
-        builds_of_other_revisions_reaped(&absent, &BTreeSet::from([absent.join("current")]))
-            .is_empty()
+    let reaped = reaped_from(&absent, &BTreeSet::from([absent.join("current")]));
+
+    assert_eq!(reaped, BTreeMap::new());
+}
+
+#[test]
+fn a_build_directory_that_cannot_be_reaped_is_reported_beside_the_ones_that_were() {
+    let build_cache = build_cache_holding(&["older"]);
+    let unreapable = a_binary_at(build_cache.path(), "unreapable", "a file is no directory");
+
+    let reaped = reaped_from(build_cache.path(), &BTreeSet::new());
+
+    assert_eq!(
+        reaped,
+        BTreeMap::from([
+            (build_cache.path().join("older"), true),
+            (unreapable, false),
+        ])
     );
+}
+
+#[test]
+fn a_build_cache_that_cannot_be_read_is_an_error_rather_than_an_empty_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let unreadable = a_binary_at(directory.path(), "build-cache", "a file is no directory");
+
+    let refusal = builds_of_other_revisions_reaped(&unreadable, &BTreeSet::new()).unwrap_err();
+
+    assert_eq!(refusal.kind(), std::io::ErrorKind::NotADirectory);
 }
 
 fn tarball_holding(directory: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
