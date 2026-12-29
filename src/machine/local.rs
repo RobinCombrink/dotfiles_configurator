@@ -14,6 +14,7 @@ use {
             RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX, Tool,
             VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
+            build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CloneReadFailure, HeadReading},
             crate_index_reading::{self, CrateIndexReadFailure},
@@ -255,7 +256,7 @@ impl From<Option<CloneDepth>> for FetchDepth {
     }
 }
 
-fn builds_of_other_revisions_reaped(
+fn builds_reaped(
     build_cache: &Path,
     keeping: &BTreeSet<PathBuf>,
 ) -> std::io::Result<Vec<(PathBuf, std::io::Result<()>)>> {
@@ -1567,14 +1568,9 @@ impl WriteMachine for LocalMachine<'_, '_> {
         }
     }
 
-    fn reap_builds_of_other_revisions(&self, building: &BTreeSet<Revision>) {
+    fn reap_builds_except(&self, kept: &KeptBuilds) {
         let build_cache = self.build_cache_directory();
-        let keeping: BTreeSet<PathBuf> = building
-            .iter()
-            .map(|revision| revision.build_directory_in(&build_cache))
-            .collect();
-
-        let reaped = match builds_of_other_revisions_reaped(&build_cache, &keeping) {
+        let reaped = match builds_reaped(&build_cache, &kept.directories_in(&build_cache)) {
             Ok(reaped) => reaped,
             Err(error) => {
                 self.report.note(&format!(

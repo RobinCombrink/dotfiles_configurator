@@ -276,6 +276,115 @@ fn a_member_built_at_one_revision_and_then_another_is_placed_as_the_later_one() 
     );
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WorktreeStanding {
+    revision: String,
+    locked: bool,
+    changes: String,
+    index_held: bool,
+}
+
+fn within_git_of(worktree: &Path, file: &str) -> PathBuf {
+    worktree.join(git(worktree, &["rev-parse", "--git-path", file]).trim_end())
+}
+
+fn standing_of(worktree: &Path) -> WorktreeStanding {
+    WorktreeStanding {
+        revision: git(worktree, &["rev-parse", "HEAD"]).trim_end().to_owned(),
+        locked: within_git_of(worktree, "locked").exists(),
+        changes: git(worktree, &["status", "--porcelain"]),
+        index_held: within_git_of(worktree, "index.lock").exists(),
+    }
+}
+
+fn ready_at(reading: &WorkspaceReading) -> WorktreeStanding {
+    WorktreeStanding {
+        revision: reading.revision.to_string(),
+        locked: true,
+        changes: String::new(),
+        index_held: false,
+    }
+}
+
+#[test]
+fn a_clean_worktree_is_moved_so_a_member_no_commit_touched_is_not_compiled_again() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_clean_worktree_is_moved_so_a_member_no_commit_touched_is_not_compiled_again",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            fixture.built(&fixture.publish()).await;
+            let source = fixture.build_cache().join("tools-source");
+            git(
+                &fixture.clone(),
+                &["worktree", "unlock", &source.display().to_string()],
+            );
+
+            fixture.write("crates/fickle/src/main.rs", "fn main() { print!(\"\"); }\n");
+            let later = fixture.publish();
+            let (built, log) = fixture.built(&later).await;
+
+            assert_eq!(standing_of(&source), ready_at(&later));
+            assert_eq!(
+                (
+                    members_of(&built),
+                    log.contains("Compiling fickle"),
+                    log.contains("Compiling steady"),
+                ),
+                (named(&["fickle", "reporter", "steady"]), true, false),
+                "{log}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_worktree_that_is_dirty_or_cannot_be_moved_is_made_afresh_and_locked() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_worktree_that_is_dirty_or_cannot_be_moved_is_made_afresh_and_locked",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            let reading = fixture.publish();
+            fixture.built(&reading).await;
+            let source = fixture.build_cache().join("tools-source");
+            let spoils: [(&str, &dyn Fn()); 5] = [
+                ("an edited file", &|| {
+                    fs::write(source.join("crates/steady/src/main.rs"), BROKEN).expect("an edit")
+                }),
+                ("a file nothing committed", &|| {
+                    fs::write(source.join("stray.txt"), "stray").expect("a stray file")
+                }),
+                ("an index another git holds", &|| {
+                    fs::write(within_git_of(&source, "index.lock"), "").expect("a held index")
+                }),
+                ("no .git of its own", &|| {
+                    fs::remove_file(source.join(".git")).expect("the worktree's .git")
+                }),
+                ("no directory", &|| {
+                    fs::remove_dir_all(&source).expect("the worktree's directory")
+                }),
+            ];
+
+            let mut found = Vec::new();
+            for (spoiled_by, spoil) in spoils {
+                spoil();
+                let (built, _) = fixture.built(&reading).await;
+                found.push((spoiled_by, standing_of(&source), members_of(&built)));
+            }
+
+            let ready = |spoiled_by| {
+                (
+                    spoiled_by,
+                    ready_at(&reading),
+                    named(&["fickle", "reporter", "steady"]),
+                )
+            };
+            assert_eq!(found, spoils.map(|(spoiled_by, _)| ready(spoiled_by)));
+        },
+    );
+}
+
 #[test]
 fn a_member_that_stops_building_has_no_binary_of_an_earlier_revision_placed() {
     let seeding = seeding::seeding!();

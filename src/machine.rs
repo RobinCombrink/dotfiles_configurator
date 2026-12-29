@@ -6,6 +6,7 @@ use {
             VariableName, VariableValue, path_folding,
         },
         machine::{
+            build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CloneHold, CloneReadFailure, HeadReading},
             crate_index_reading::CrateIndexReadFailure,
@@ -17,7 +18,7 @@ use {
     },
     anyhow::Result,
     std::{
-        collections::{BTreeMap, BTreeSet},
+        collections::BTreeMap,
         error::Error,
         fmt::Display,
         io,
@@ -28,6 +29,7 @@ use {
     },
 };
 
+pub mod build_cache;
 pub mod build_reading;
 pub mod clone_following;
 pub mod clone_reading;
@@ -610,7 +612,8 @@ pub trait WriteMachine: ReadMachine {
         untracking: &RecordUntracking,
     ) -> impl std::future::Future<Output = Result<()>>;
 
-    fn reap_builds_of_other_revisions(&self, building: &BTreeSet<Revision>);
+    // ADR 0060
+    fn reap_builds_except(&self, kept: &KeptBuilds);
 
     fn build_workspace_members(
         &self,

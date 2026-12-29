@@ -22,6 +22,7 @@ use {
             ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
             ResolvedCargoSource, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
+            build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CheckedOut, CloneHold, CloneReadFailure, HeadReading, OriginTip},
             crate_index_reading::CrateIndexReadFailure,
@@ -180,7 +181,7 @@ pub enum Step {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CargoCommand {
-    ReapedBuildsOtherThan(BTreeSet<Revision>),
+    ReapedBuildsExcept(KeptBuilds),
     Built {
         clone_directory: PathBuf,
         revision: Revision,
@@ -2774,11 +2775,11 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    fn reap_builds_of_other_revisions(&self, building: &BTreeSet<Revision>) {
+    fn reap_builds_except(&self, kept: &KeptBuilds) {
         self.state
             .borrow_mut()
             .cargo_commands
-            .push(CargoCommand::ReapedBuildsOtherThan(building.clone()));
+            .push(CargoCommand::ReapedBuildsExcept(kept.clone()));
     }
 
     async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> WorkspaceBuilt {

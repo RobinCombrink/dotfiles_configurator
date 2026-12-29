@@ -1,11 +1,12 @@
 use {
     crate::{
         apply_lock::ApplyLock,
-        configuration::{CrateName, Identity, Migration, Notice, Resource, ResourceKind},
+        configuration::{Identity, Migration, Notice, Resource, ResourceKind},
         configuration_source::WriteSource,
         confirmation::{Confirm, Confirmation},
         convergence::{
-            Blocked, Change, ChangeSet, Lane, SourceReadings, build_stage,
+            Blocked, Change, ChangeSet, Lane, SourceReadings,
+            build_stage::{self, BuiltMembers},
             converge::{Download, Fetched, converge},
             plan,
             withdrawal::{Withdrawal, Withdrawn, withdraw},
@@ -476,11 +477,11 @@ impl<'change> Work<'change> {
         self.change
     }
 
-    fn built_among(self, built: &mut BTreeMap<CrateName, BuiltMember>) -> Self {
+    fn built_among(self, built: &mut BuiltMembers) -> Self {
         let ChangeSetResource::Member(member) = &self.change.resource else {
             return self;
         };
-        match built.remove(member.crate_name()) {
+        match built.remove(&(member.clone_directory(), member.crate_name().clone())) {
             Some(built) => Work {
                 prepared: Prepared::Built(built),
                 ..self
@@ -790,6 +791,7 @@ async fn cargo_lane<'change>(
 ) -> (Vec<Settled<'change, Reached>>, Withdrawn) {
     let mut built = build_stage::build(
         &build_stage::workspace_builds(work.iter().map(Work::change), readings),
+        readings.declared_clones(),
         machine,
         report,
     )

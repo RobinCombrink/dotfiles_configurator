@@ -5,6 +5,7 @@ use {
         desired_state::ChangeSetResource,
         machine::{
             WorkspaceBuild, WriteMachine,
+            build_cache::{CloneName, KeptBuilds},
             build_reading::{BuiltMember, WorkspaceBuilt},
         },
         reporting::{Entry, EntryOutcome, RunReport},
@@ -14,6 +15,8 @@ use {
         path::PathBuf,
     },
 };
+
+pub type BuiltMembers = BTreeMap<(PathBuf, CrateName), BuiltMember>;
 
 pub fn workspace_builds<'readings, 'change>(
     changes: impl IntoIterator<Item = &'change Change>,
@@ -43,20 +46,22 @@ pub fn workspace_builds<'readings, 'change>(
 // ADR 0060
 pub async fn build(
     builds: &[WorkspaceBuild<'_>],
+    declared: BTreeSet<CloneName>,
     machine: &impl WriteMachine,
     report: &RunReport,
-) -> BTreeMap<CrateName, BuiltMember> {
+) -> BuiltMembers {
     let mut built = BTreeMap::new();
     if builds.is_empty() {
         return built;
     }
 
-    machine.reap_builds_of_other_revisions(
-        &builds
+    machine.reap_builds_except(&KeptBuilds {
+        revisions: builds
             .iter()
             .map(|build| build.revision().clone())
             .collect(),
-    );
+        declared,
+    });
     for build in builds {
         let entry = Entry::workspace_build(build);
         let WorkspaceBuilt {
@@ -65,11 +70,10 @@ pub async fn build(
         } = report
             .converging(&entry, machine.build_workspace_members(build))
             .await;
-        built.extend(
-            members
-                .into_iter()
-                .map(|member| (member.crate_name.clone(), member)),
-        );
+        built.extend(members.into_iter().map(|member| {
+            let clone_directory = build.clone_directory().to_path_buf();
+            ((clone_directory, member.crate_name.clone()), member)
+        }));
         let Some(error) = unfinished else {
             report.entry_finished(&entry, EntryOutcome::Converged);
             continue;

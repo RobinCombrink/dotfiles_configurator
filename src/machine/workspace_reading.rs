@@ -57,7 +57,8 @@ impl Revision {
     // revision asked for differs, installing the previous revision's binary and reporting
     // success, because it fingerprints a git source by its relative path (rust-lang/cargo#13259,
     // open and S-accepted; the fix, PR #13689, was closed unmerged on 2026-05-31). Naming the
-    // directory for the revision is what makes that reuse unreachable.
+    // directory for the revision is what makes that reuse unreachable for a `--git` install, the
+    // one build that has a git source and so the one this directory is for.
     pub fn build_directory_in(&self, build_cache: &Path) -> PathBuf {
         build_cache.join(&self.0)
     }

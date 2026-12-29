@@ -7,6 +7,7 @@ use {
         },
         machine::{
             CommandOutput, Exited, HeldReason, Replacement,
+            build_cache::CloneName,
             workspace_reading::{Revision, WorkspaceReading},
         },
     },
@@ -284,6 +285,7 @@ impl RecordUntracking {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceBuild<'reading> {
     clone_directory: PathBuf,
+    clone_name: CloneName,
     reading: &'reading WorkspaceReading,
     members: BTreeSet<CrateName>,
 }
@@ -300,6 +302,7 @@ impl<'reading> WorkspaceBuild<'reading> {
         }
 
         Some(Self {
+            clone_name: CloneName::of(&clone_directory)?,
             clone_directory,
             reading,
             members,
@@ -341,11 +344,11 @@ impl<'reading> WorkspaceBuild<'reading> {
     }
 
     pub fn build_directory(&self, build_cache: &Path) -> PathBuf {
-        self.revision().build_directory_in(build_cache)
+        self.clone_name.build_directory_in(build_cache)
     }
 
     pub fn source_directory(&self, build_cache: &Path) -> PathBuf {
-        build_cache.join(format!("{}-source", self.revision()))
+        self.clone_name.source_directory_in(build_cache)
     }
 
     pub fn environment(&self, build_cache: &Path) -> Vec<(String, String)> {

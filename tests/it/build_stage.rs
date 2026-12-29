@@ -1,6 +1,6 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, dotfiles_repository, enacted},
+        declarations::{Reporting, declaring, dotfiles_repository, enacted, named_repository},
         fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     },
     dotfiles_configurator::{
@@ -10,6 +10,7 @@ use {
         },
         convergence::ApplyOutcome,
         machine::ReadMachine,
+        machine::build_cache::{CloneName, KeptBuilds},
         machine::workspace_reading::{
             Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
         },
@@ -116,7 +117,7 @@ fn builds_and_installs(machine: &FakeMachine) -> Vec<CargoCommand> {
     machine
         .cargo_commands()
         .into_iter()
-        .filter(|command| !matches!(command, CargoCommand::ReapedBuildsOtherThan(_)))
+        .filter(|command| !matches!(command, CargoCommand::ReapedBuildsExcept(_)))
         .collect()
 }
 
@@ -174,15 +175,43 @@ async fn the_builds_of_other_revisions_are_reaped_once_before_the_stage_rather_t
     let commands = machine.cargo_commands();
     let reaped: Vec<&CargoCommand> = commands
         .iter()
-        .filter(|command| matches!(command, CargoCommand::ReapedBuildsOtherThan(_)))
+        .filter(|command| matches!(command, CargoCommand::ReapedBuildsExcept(_)))
         .collect();
-    assert_eq!(
-        reaped,
-        vec![&CargoCommand::ReapedBuildsOtherThan(BTreeSet::from([
-            Revision::from(REVISION)
-        ]))]
-    );
+    assert_eq!(reaped.len(), 1, "{commands:?}");
     assert_eq!(commands.first(), reaped.first().copied());
+}
+
+#[tokio::test]
+async fn reaping_keeps_every_declared_repository_and_only_the_revisions_being_built() {
+    let machine = machine_holding_the_workspace(&[("session-mining", never_installed())]);
+    let undrifted = CargoWorkspace {
+        repository: named_repository("Alice/tools"),
+    };
+    let desired_state = declaring(
+        Vec::new(),
+        vec![
+            CargoWorkspace {
+                repository: dotfiles_repository(),
+            },
+            undrifted,
+        ],
+    );
+
+    enacted(
+        &desired_state,
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
+
+    let named = |name: &str| CloneName::of(Path::new(name)).expect("a name");
+    assert_eq!(
+        machine.cargo_commands().first(),
+        Some(&CargoCommand::ReapedBuildsExcept(KeptBuilds {
+            revisions: BTreeSet::from([Revision::from(REVISION)]),
+            declared: BTreeSet::from([named("dotfiles"), named("tools")]),
+        }))
+    );
 }
 
 #[tokio::test]

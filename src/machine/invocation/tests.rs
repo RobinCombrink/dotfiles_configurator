@@ -119,7 +119,7 @@ fn a_workspace_member_has_cargo_fetch_git_repositories_through_the_git_command_l
 }
 
 #[test]
-fn two_revisions_of_one_repository_never_build_in_the_same_directory() {
+fn two_revisions_of_one_repository_never_install_from_git_in_the_same_directory() {
     let earlier = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
         .environment(&build_cache());
     let later = installing_from_revision("f9a32f6c605fc1ed4584037a770376d084f74a8d")
@@ -345,19 +345,24 @@ fn a_workspace_with_no_member_to_change_has_nothing_to_build() {
 }
 
 #[test]
-fn a_workspace_build_targets_the_directory_its_revisions_installs_build_in() {
-    let reading = workspace_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c", &["stop-gate"]);
-    let build = WorkspaceBuild::of(clone_directory(), &reading, changed(&["stop-gate"]))
-        .expect("one member to build");
-    let install = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
+fn a_workspace_builds_every_revision_in_the_one_directory_and_no_install_builds_there() {
+    let environment_at = |revision: &str| {
+        WorkspaceBuild::of(
+            clone_directory(),
+            &workspace_at(revision, &["stop-gate"]),
+            changed(&["stop-gate"]),
+        )
+        .expect("one member to build")
+        .environment(&build_cache())
+    };
+    let earlier = environment_at("1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718");
+    let later = environment_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
+    let installed = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+        .environment(&build_cache());
 
-    let built_in = build.environment(&build_cache());
-    let installed_from = install.environment(&build_cache());
-
-    assert_eq!(
-        value_of(&built_in, "CARGO_TARGET_DIR"),
-        value_of(&installed_from, "CARGO_TARGET_DIR")
-    );
+    let stable = value_of(&later, "CARGO_TARGET_DIR");
+    assert_eq!(value_of(&earlier, "CARGO_TARGET_DIR"), stable);
+    assert_ne!(value_of(&installed, "CARGO_TARGET_DIR"), stable);
 }
 
 #[test]

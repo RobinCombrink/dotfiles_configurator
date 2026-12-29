@@ -20,7 +20,7 @@ use {
         currency::own_release_repository,
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
         machine::{
-            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
+            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, build_cache::CloneName,
             dart_reading::DartReading, environment_reading::SearchPathReading,
             release_reading::ReleaseReading, workspace_reading::WorkspaceReading,
         },
@@ -203,6 +203,14 @@ impl SourceReadings {
             },
             sign_ins: read_sign_ins(machine),
         }
+    }
+
+    // ADR 0060
+    pub fn declared_clones(&self) -> BTreeSet<CloneName> {
+        self.workspaces
+            .keys()
+            .filter_map(|clone_directory| CloneName::of(clone_directory))
+            .collect()
     }
 
     pub fn sign_in_of(&self, account: &GitHubAccount) -> Result<Option<&SignIn>, Impediment> {

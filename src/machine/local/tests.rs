@@ -995,7 +995,7 @@ fn build_cache_holding(revisions: &[&str]) -> tempfile::TempDir {
 }
 
 fn reaped_from(build_cache: &Path, keeping: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, bool> {
-    builds_of_other_revisions_reaped(build_cache, keeping)
+    builds_reaped(build_cache, keeping)
         .unwrap()
         .into_iter()
         .map(|(path, removed)| (path, removed.is_ok()))
@@ -1073,7 +1073,7 @@ fn a_build_cache_that_cannot_be_read_is_an_error_rather_than_an_empty_one() {
     let directory = tempfile::tempdir().unwrap();
     let unreadable = a_binary_at(directory.path(), "build-cache", "a file is no directory");
 
-    let refusal = builds_of_other_revisions_reaped(&unreadable, &BTreeSet::new()).unwrap_err();
+    let refusal = builds_reaped(&unreadable, &BTreeSet::new()).unwrap_err();
 
     assert_eq!(refusal.kind(), std::io::ErrorKind::NotADirectory);
 }
