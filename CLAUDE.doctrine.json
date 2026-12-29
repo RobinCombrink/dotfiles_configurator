@@ -1,0 +1,6 @@
+{
+  "governs": "artefact",
+  "lenses": {
+    "localmachine-is-constructed-by-no-test": ["testing"]
+  }
+}
