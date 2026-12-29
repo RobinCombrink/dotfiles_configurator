@@ -1,9 +1,9 @@
 use {
     crate::{
         configuration::{
-            ClaudeMcpServer, CrateName, CrateVersion, DartPackage, DartSource, DotnetToolId,
-            DotnetToolVersion, GitHubAccount, GitHubRepository, McpServerName, PythonInterpreter,
-            Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
+            BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, DartSource,
+            DotnetToolId, DotnetToolVersion, GitHubAccount, GitHubRepository, McpServerName,
+            PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
         },
         machine::{
             CommandOutput, Exited, HeldReason, Replacement,
@@ -318,12 +318,21 @@ impl<'reading> WorkspaceBuild<'reading> {
         &self.members
     }
 
+    pub fn binaries_by_member(&self) -> impl Iterator<Item = (&CrateName, &BTreeSet<BinaryName>)> {
+        self.reading
+            .members
+            .iter()
+            .filter(|(crate_name, _)| self.members.contains(*crate_name))
+            .map(|(crate_name, member)| (crate_name, &member.binaries))
+    }
+
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = vec![
             "build".to_owned(),
             "--release".to_owned(),
             "--locked".to_owned(),
             "--keep-going".to_owned(),
+            "--message-format=json-render-diagnostics".to_owned(),
         ];
         for member in &self.members {
             arguments.extend(["-p".to_owned(), member.to_string()]);

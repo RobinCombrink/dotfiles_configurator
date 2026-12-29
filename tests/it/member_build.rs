@@ -1,0 +1,308 @@
+use {
+    crate::declarations::Reporting,
+    dotfiles_configurator::{
+        configuration::CrateName,
+        machine::{
+            Placement, WorkspaceBuild,
+            build_reading::WorkspaceBuilt,
+            local::{member_build, workspace},
+            workspace_reading::WorkspaceReading,
+        },
+        reporting::RunKind,
+    },
+    git_seeding::{a_bare_origin_and_its_clone, a_commit, a_repository, file_url_of, git},
+    seeding::Seeding,
+    std::{
+        collections::BTreeSet,
+        fs,
+        path::{Path, PathBuf},
+        process::Command,
+    },
+    tempfile::TempDir,
+};
+
+const A_PROCESS_OF_ITS_OWN: &str = "MEMBER_BUILD_TEST_PROCESS";
+
+fn building_in_a_process_of_its_own(test: &str, scenario: impl AsyncFnOnce()) {
+    if std::env::var_os(A_PROCESS_OF_ITS_OWN).is_some() {
+        tokio::runtime::Runtime::new()
+            .expect("a runtime")
+            .block_on(scenario());
+        return;
+    }
+
+    let cargo_home = tempfile::tempdir().expect("a cargo home nothing else uses");
+    let mut child = Command::new(std::env::current_exe().expect("this test binary"));
+    for (inherited, _) in std::env::vars_os() {
+        if inherited.to_string_lossy().starts_with("GIT_") {
+            child.env_remove(inherited);
+        }
+    }
+    let ran = child
+        .args(["--exact", "--nocapture", &format!("member_build::{test}")])
+        .env(A_PROCESS_OF_ITS_OWN, "1")
+        .env("CARGO_HOME", cargo_home.path())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("this test binary runs");
+
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+        ran.status.success() && said.contains("1 passed"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+}
+
+const STAMPING: &str = r#"
+fn main() {
+    let watched = [".", "../../Cargo.toml", "../../Cargo.lock"];
+    for path in watched {
+        println!("cargo::rerun-if-changed={path}");
+    }
+    let asked = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%H", "--"])
+        .args(watched)
+        .output()
+        .expect("git runs");
+    let commit = String::from_utf8(asked.stdout).expect("git speaks text");
+    println!("cargo::rustc-env=COMMIT={}", commit.trim());
+}
+"#;
+
+const STEADY: &str = "fn main() {}\n";
+const BROKEN: &str = "fn main() { this does not compile }\n";
+
+fn reporting_and_saying(word: &str) -> String {
+    format!(
+        "fn main() {{ println!(\"reporter {{}} {word} {{}}\", env!(\"COMMIT\"), helper::word()); }}\n"
+    )
+}
+
+struct Fixture {
+    seeding: Seeding,
+    scratch: TempDir,
+    helper: TempDir,
+}
+
+impl Fixture {
+    fn seeded(mut seeding: Seeding) -> Self {
+        let scratch = tempfile::tempdir().expect("a scratch directory");
+        let helper = a_repository(&mut seeding);
+        a_bare_origin_and_its_clone(
+            &mut seeding,
+            &scratch.path().join("origin"),
+            &scratch.path().join("clones").join("tools"),
+        );
+        let fixture = Self {
+            seeding,
+            scratch,
+            helper,
+        };
+        fixture.write(".gitattributes", "* -text\n");
+        fixture.write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+        );
+        for member in ["reporter", "steady", "fickle"] {
+            fixture.write(
+                &format!("crates/{member}/Cargo.toml"),
+                &manifest_of(member, ""),
+            );
+            fixture.write(&format!("crates/{member}/src/main.rs"), STEADY);
+        }
+        fixture.write("crates/reporter/build.rs", STAMPING);
+        fixture
+    }
+
+    fn clone(&self) -> PathBuf {
+        self.scratch.path().join("clones").join("tools")
+    }
+
+    fn build_cache(&self) -> PathBuf {
+        self.scratch.path().join("build-cache")
+    }
+
+    fn bin(&self, name: &str) -> PathBuf {
+        self.scratch.path().join(name)
+    }
+
+    fn write(&self, relative: &str, contents: &str) {
+        let path = self.clone().join(relative);
+        fs::create_dir_all(path.parent().expect("a file's directory")).expect("the directory");
+        fs::write(path, contents).expect("the file");
+    }
+
+    fn move_the_helper_to(&mut self, word: &str) {
+        fs::write(
+            self.helper.path().join("Cargo.toml"),
+            "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .expect("the helper's manifest");
+        git(self.helper.path(), &["add", "Cargo.toml"]);
+        let revision = a_commit(&mut self.seeding)
+            .holding(
+                "src/lib.rs",
+                &format!("pub fn word() -> &'static str {{ \"{word}\" }}\n"),
+            )
+            .made_in(self.helper.path());
+        self.write(
+            "crates/reporter/Cargo.toml",
+            &manifest_of(
+                "reporter",
+                &format!(
+                    "[dependencies]\nhelper = {{ git = \"{}\", rev = \"{revision}\" }}\n",
+                    file_url_of(self.helper.path())
+                ),
+            ),
+        );
+    }
+
+    fn publish(&self) -> WorkspaceReading {
+        let clone = self.clone();
+        let locked = Command::new("cargo")
+            .args(["generate-lockfile"])
+            .current_dir(&clone)
+            .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+            .output()
+            .expect("cargo runs");
+        assert!(locked.status.success(), "{locked:?}");
+        git(&clone, &["add", "--all"]);
+        git(
+            &clone,
+            &["commit", "--quiet", "--message", "chore: publish"],
+        );
+        git(&clone, &["push", "--quiet", "origin", "main"]);
+
+        workspace::read(&clone)
+            .expect("a workspace that reads")
+            .expect("a clone")
+    }
+
+    async fn built(&self, reading: &WorkspaceReading) -> (WorkspaceBuilt, String) {
+        let reporting = Reporting::opening(RunKind::Apply);
+        let build = WorkspaceBuild::of(self.clone(), reading, reading.members.keys().cloned())
+            .expect("members to build");
+        let built = member_build::build(&build, &self.build_cache(), reporting.report()).await;
+        let log = fs::read_to_string(reporting.report().log_path()).expect("the run's log");
+        (built, log)
+    }
+}
+
+fn manifest_of(name: &str, rest: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}")
+}
+
+fn place_all(built: &WorkspaceBuilt, bin: &Path) -> Vec<Placement> {
+    built
+        .members
+        .iter()
+        .map(|member| member_build::place(member, bin).expect("a binary placed"))
+        .collect()
+}
+
+fn members_of(built: &WorkspaceBuilt) -> BTreeSet<CrateName> {
+    built
+        .members
+        .iter()
+        .map(|member| member.crate_name.clone())
+        .collect()
+}
+
+fn named(names: &[&str]) -> BTreeSet<CrateName> {
+    names.iter().map(|name| CrateName::from(*name)).collect()
+}
+
+fn placed_in(bin: &Path) -> BTreeSet<String> {
+    fs::read_dir(bin)
+        .expect("a bin directory")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .path()
+                .file_stem()
+                .expect("a file name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
+}
+
+fn what_the_reporter_says(bin: &Path) -> String {
+    let said = Command::new(bin.join(format!("reporter{}", std::env::consts::EXE_SUFFIX)))
+        .output()
+        .expect("the placed binary runs");
+    String::from_utf8(said.stdout)
+        .expect("it speaks text")
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn a_member_built_at_one_revision_and_then_another_is_placed_as_the_later_one() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_built_at_one_revision_and_then_another_is_placed_as_the_later_one",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            fixture.write(
+                "crates/reporter/src/main.rs",
+                &reporting_and_saying("earlier"),
+            );
+            fixture.move_the_helper_to("old");
+            let earlier = fixture.publish();
+            let (built_earlier, _) = fixture.built(&earlier).await;
+            place_all(&built_earlier, &fixture.bin("bin"));
+            let said_earlier = what_the_reporter_says(&fixture.bin("bin"));
+
+            fixture.write(
+                "crates/reporter/src/main.rs",
+                &reporting_and_saying("later"),
+            );
+            fixture.move_the_helper_to("new");
+            let later = fixture.publish();
+            let (built_later, _) = fixture.built(&later).await;
+            place_all(&built_later, &fixture.bin("bin"));
+
+            assert_eq!(
+                (said_earlier, what_the_reporter_says(&fixture.bin("bin"))),
+                (
+                    format!("reporter {} earlier old", earlier.revision),
+                    format!("reporter {} later new", later.revision),
+                )
+            );
+        },
+    );
+}
+
+#[test]
+fn a_member_that_stops_building_has_no_binary_of_an_earlier_revision_placed() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_that_stops_building_has_no_binary_of_an_earlier_revision_placed",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            let (built_earlier, _) = fixture.built(&fixture.publish()).await;
+
+            fixture.write("crates/fickle/src/main.rs", BROKEN);
+            let (built_later, _) = fixture.built(&fixture.publish()).await;
+            place_all(&built_later, &fixture.bin("later"));
+
+            assert_eq!(
+                (
+                    members_of(&built_earlier),
+                    members_of(&built_later),
+                    placed_in(&fixture.bin("later")),
+                    built_later.unfinished.is_some(),
+                ),
+                (
+                    named(&["fickle", "reporter", "steady"]),
+                    named(&["reporter", "steady"]),
+                    BTreeSet::from(["reporter".to_owned(), "steady".to_owned()]),
+                    true,
+                )
+            );
+        },
+    );
+}

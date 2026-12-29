@@ -13,6 +13,7 @@ mod dangling_links;
 mod dart_installation;
 mod followed_clone;
 mod lanes;
+mod member_build;
 mod migration;
 mod planned_run;
 mod prerequisites;

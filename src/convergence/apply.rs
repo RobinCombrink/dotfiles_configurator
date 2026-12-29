@@ -1,6 +1,6 @@
 use {
     crate::{
-        configuration::{Identity, Migration, Notice, Resource, ResourceKind},
+        configuration::{CrateName, Identity, Migration, Notice, Resource, ResourceKind},
         configuration_source::WriteSource,
         confirmation::{Confirm, Confirmation},
         convergence::{
@@ -14,6 +14,7 @@ use {
         machine::{
             ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, HeldReason, Placement,
             PrivilegeRefusal, ReadMachine, WriteInvocation, WriteMachine,
+            build_reading::BuiltMember,
         },
         prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport},
@@ -455,15 +456,35 @@ impl Pass {
 }
 
 #[derive(Debug)]
+enum Prepared {
+    Nothing,
+    Fetched(Fetched),
+    Built(BuiltMember),
+}
+
+#[derive(Debug)]
 struct Work<'change> {
     position: usize,
     change: &'change Change,
-    fetched: Option<Fetched>,
+    prepared: Prepared,
 }
 
 impl<'change> Work<'change> {
     fn change(&self) -> &'change Change {
         self.change
+    }
+
+    fn built_among(self, built: &mut BTreeMap<CrateName, BuiltMember>) -> Self {
+        let ChangeSetResource::Member(member) = &self.change.resource else {
+            return self;
+        };
+        match built.remove(member.crate_name()) {
+            Some(built) => Work {
+                prepared: Prepared::Built(built),
+                ..self
+            },
+            None => self,
+        }
     }
 
     async fn run(
@@ -475,11 +496,12 @@ impl<'change> Work<'change> {
         let Work {
             position,
             change,
-            fetched,
+            prepared,
         } = self;
-        let attempted = match fetched {
-            None => converge_one(change, readings, machine, report).await,
-            Some(fetched) => install_fetched(change, fetched, machine, report).await,
+        let attempted = match prepared {
+            Prepared::Nothing => converge_one(change, readings, machine, report).await,
+            Prepared::Fetched(fetched) => install_fetched(change, fetched, machine, report).await,
+            Prepared::Built(built) => place_built(change, &built, machine, report).await,
         };
 
         Settled {
@@ -555,12 +577,12 @@ async fn attempt(
                 None => Some(Work {
                     position,
                     change,
-                    fetched: None,
+                    prepared: Prepared::Nothing,
                 }),
                 Some(_) => fetched.remove(&position).map(|fetched| Work {
                     position,
                     change,
-                    fetched: Some(fetched),
+                    prepared: Prepared::Fetched(fetched),
                 }),
             })
             .collect()
@@ -756,7 +778,7 @@ async fn in_order<'change>(
     settled
 }
 
-// ADR 0046
+// ADR 0046, ADR 0060
 async fn cargo_lane<'change>(
     work: Vec<Work<'change>>,
     withdrawals: Vec<&Withdrawal>,
@@ -764,12 +786,16 @@ async fn cargo_lane<'change>(
     machine: &impl WriteMachine,
     report: &RunReport,
 ) -> (Vec<Settled<'change, Reached>>, Withdrawn) {
-    build_stage::build(
+    let mut built = build_stage::build(
         &build_stage::workspace_builds(work.iter().map(Work::change), readings),
         machine,
         report,
     )
     .await;
+    let work = work
+        .into_iter()
+        .map(|item| item.built_among(&mut built))
+        .collect();
 
     let settled = in_order(work, readings, machine, report).await;
     (settled, withdraw(withdrawals, machine, report).await)
@@ -794,7 +820,10 @@ async fn install_lane<'change>(
     report: &RunReport,
 ) -> Vec<Settled<'change, Reached>> {
     let (installers, winget): (Vec<Work>, Vec<Work>) =
-        work.into_iter().partition(|item| item.fetched.is_some());
+        work.into_iter().partition(|item| match item.prepared {
+            Prepared::Fetched(_) => true,
+            Prepared::Nothing | Prepared::Built(_) => false,
+        });
 
     if !winget.is_empty() {
         update_winget_sources(machine, report).await;
@@ -877,6 +906,20 @@ async fn install_fetched(
     let entry = entry_of(change);
     let outcome = report
         .resuming(&entry, Box::pin(fetched.installed(machine)))
+        .await;
+
+    reached(change, &entry, outcome, machine, report)
+}
+
+async fn place_built(
+    change: &Change,
+    built: &BuiltMember,
+    machine: &impl WriteMachine,
+    report: &RunReport,
+) -> Reached {
+    let entry = entry_of(change);
+    let outcome = report
+        .converging(&entry, async { machine.place_built_member(built) })
         .await;
 
     reached(change, &entry, outcome, machine, report)

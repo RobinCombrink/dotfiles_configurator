@@ -3,7 +3,10 @@ use {
         configuration::CrateName,
         convergence::{Change, SourceReadings},
         desired_state::ChangeSetResource,
-        machine::{WorkspaceBuild, WriteMachine},
+        machine::{
+            WorkspaceBuild, WriteMachine,
+            build_reading::{BuiltMember, WorkspaceBuilt},
+        },
         reporting::{Entry, EntryOutcome, RunReport},
     },
     std::{
@@ -37,9 +40,15 @@ pub fn workspace_builds<'readings, 'change>(
         .collect()
 }
 
-pub async fn build(builds: &[WorkspaceBuild<'_>], machine: &impl WriteMachine, report: &RunReport) {
+// ADR 0060
+pub async fn build(
+    builds: &[WorkspaceBuild<'_>],
+    machine: &impl WriteMachine,
+    report: &RunReport,
+) -> BTreeMap<CrateName, BuiltMember> {
+    let mut built = BTreeMap::new();
     if builds.is_empty() {
-        return;
+        return built;
     }
 
     machine.reap_builds_of_other_revisions(
@@ -50,19 +59,28 @@ pub async fn build(builds: &[WorkspaceBuild<'_>], machine: &impl WriteMachine, r
     );
     for build in builds {
         let entry = Entry::workspace_build(build);
-        let built = report
+        let WorkspaceBuilt {
+            members,
+            unfinished,
+        } = report
             .converging(&entry, machine.build_workspace_members(build))
             .await;
-        let Err(error) = built else {
+        built.extend(
+            members
+                .into_iter()
+                .map(|member| (member.crate_name.clone(), member)),
+        );
+        let Some(error) = unfinished else {
             report.entry_finished(&entry, EntryOutcome::Converged);
             continue;
         };
 
         let reason = format!(
-            "the build of {build} did not finish, so each install builds what it still needs: \
-             {error:#}"
+            "the build of {build} did not finish, so each member it did not build builds in its \
+             own install: {error:#}"
         );
         report.note(&reason);
         report.entry_finished(&entry, EntryOutcome::Failed { reason });
     }
+    built
 }

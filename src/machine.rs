@@ -6,6 +6,7 @@ use {
             VariableName, VariableValue, path_folding,
         },
         machine::{
+            build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CloneHold, CloneReadFailure, HeadReading},
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartLocations, DartReadFailure, DartReading},
@@ -27,6 +28,7 @@ use {
     },
 };
 
+pub mod build_reading;
 pub mod clone_following;
 pub mod clone_reading;
 pub mod crate_index_reading;
@@ -613,7 +615,10 @@ pub trait WriteMachine: ReadMachine {
     fn build_workspace_members(
         &self,
         build: &WorkspaceBuild<'_>,
-    ) -> impl std::future::Future<Output = Result<()>>;
+    ) -> impl std::future::Future<Output = WorkspaceBuilt>;
+
+    // ADR 0060
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement>;
 
     // ADR 0033
     fn write_over_running_images(

@@ -3,7 +3,7 @@ use {
     crate::{
         configuration::{CargoPackage, CargoSource, Package, Resource},
         convergence::Lane,
-        reporting::{RunKind, Screen},
+        reporting::{Entry, RunKind, Screen},
     },
 };
 
@@ -547,9 +547,16 @@ async fn every_line_a_changing_child_writes_reaches_the_log() {
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
     let (program, arguments) = echoing_two_lines();
 
-    let output = stream(Path::new(&program), &arguments, &[], None, &report)
-        .await
-        .unwrap();
+    let output = stream(
+        Path::new(&program),
+        &arguments,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
 
     let written = fs::read_to_string(report.log_path()).unwrap();
     assert!(output.exited.succeeded(), "{output:?}");
@@ -572,9 +579,16 @@ async fn a_streamed_child_that_fails_has_its_exit_code_written_to_the_log() {
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
     let (program, arguments) = exiting_with("3");
 
-    stream(Path::new(&program), &arguments, &[], None, &report)
-        .await
-        .unwrap();
+    stream(
+        Path::new(&program),
+        &arguments,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
 
     let written = fs::read_to_string(report.log_path()).unwrap();
     assert!(written.contains("exited with 3"), "{written}");
@@ -586,9 +600,16 @@ async fn a_streamed_child_that_succeeds_has_its_exit_code_written_to_the_log() {
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
     let (program, arguments) = exiting_with("0");
 
-    stream(Path::new(&program), &arguments, &[], None, &report)
-        .await
-        .unwrap();
+    stream(
+        Path::new(&program),
+        &arguments,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
 
     let written = fs::read_to_string(report.log_path()).unwrap();
     assert!(written.contains("exited with 0"), "{written}");
@@ -677,9 +698,16 @@ async fn the_refusal_of_a_streamed_child_names_the_code_it_exited_with() {
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
     let (program, arguments) = exiting_with("3");
 
-    let output = stream(Path::new(&program), &arguments, &[], None, &report)
-        .await
-        .unwrap();
+    let output = stream(
+        Path::new(&program),
+        &arguments,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
 
     let refusal = format!("{:#}", refused(Tool::Cargo, &arguments, &output));
     assert!(refusal.contains("exited with 3"), "{refusal}");
@@ -719,9 +747,16 @@ async fn every_line_a_child_writes_while_converging_an_entry_reaches_the_log_pre
 
     report
         .converging(&stop_gate, async {
-            stream(Path::new(&program), &arguments, &[], None, &report)
-                .await
-                .unwrap()
+            stream(
+                Path::new(&program),
+                &arguments,
+                &[],
+                None,
+                StandardOutput::Shown,
+                &report,
+            )
+            .await
+            .unwrap()
         })
         .await;
 
@@ -739,9 +774,16 @@ async fn a_streamed_child_still_hands_back_its_output_for_a_failure_message_to_q
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
     let (program, arguments) = echoing_two_lines();
 
-    let output = stream(Path::new(&program), &arguments, &[], None, &report)
-        .await
-        .unwrap();
+    let output = stream(
+        Path::new(&program),
+        &arguments,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
 
     assert!(output.standard_output.contains("first"), "{output:?}");
     assert!(output.standard_output.contains("second"), "{output:?}");
@@ -905,6 +947,7 @@ async fn the_environment_a_changing_invocation_asks_for_reaches_the_child_that_r
         &arguments,
         &[("CARGO_TARGET_DIR".to_owned(), asked.to_owned())],
         None,
+        StandardOutput::Shown,
         &report,
     )
     .await
@@ -912,6 +955,34 @@ async fn the_environment_a_changing_invocation_asks_for_reaches_the_child_that_r
 
     assert!(output.exited.succeeded(), "{output:?}");
     assert!(output.standard_output.contains(asked), "{output:?}");
+}
+
+#[tokio::test]
+async fn output_the_caller_reads_is_handed_back_whole_and_kept_out_of_the_log() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let asked = "the-build-cache-of-a-revision";
+    let (program, arguments) = shell_invocation(
+        A_SHELL_EVERY_MACHINE_HAS,
+        &[AN_ECHO_OF_CARGO_TARGET_DIR.to_owned()],
+    );
+
+    let output = stream(
+        Path::new(&program),
+        &arguments,
+        &[("CARGO_TARGET_DIR".to_owned(), asked.to_owned())],
+        None,
+        StandardOutput::ReadByTheCaller,
+        &report,
+    )
+    .await
+    .unwrap();
+
+    let written = fs::read_to_string(report.log_path()).unwrap();
+    assert_eq!(
+        (output.standard_output.trim(), written.contains(asked)),
+        (asked, false)
+    );
 }
 
 fn build_cache_holding(revisions: &[&str]) -> tempfile::TempDir {

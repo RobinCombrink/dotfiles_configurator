@@ -14,6 +14,7 @@ use {
             RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX, Tool,
             VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
+            build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CloneReadFailure, HeadReading},
             crate_index_reading::{self, CrateIndexReadFailure},
             dart_reading::{DartReadFailure, DartReading},
@@ -26,7 +27,7 @@ use {
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::SignInStanding,
-        reporting::{Advancing, Entry, RunReport, entry_of_this_task},
+        reporting::{Advancing, RunReport, entry_of_this_task},
         version::Version,
     },
     anyhow::{Context, Result, anyhow, bail},
@@ -111,6 +112,7 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
             arguments,
             environment,
             None,
+            StandardOutput::Shown,
             self.report,
         )
         .await
@@ -385,12 +387,19 @@ fn drained_aside(source: Option<impl Read + Send + 'static>) -> std::thread::Joi
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StandardOutput {
+    Shown,
+    ReadByTheCaller,
+}
+
 // ADR 0013
 async fn stream(
     program: &Path,
     arguments: &[String],
     environment: &[(String, String)],
     working_directory: Option<&Path>,
+    standard_output: StandardOutput,
     report: &RunReport,
 ) -> Result<CommandOutput> {
     let speaking_for = entry_of_this_task();
@@ -425,9 +434,13 @@ async fn stream(
         )
     })?;
 
+    let show = |line: &str| report.child_line(speaking_for.as_ref(), line);
     let (standard_output, standard_error) = tokio::join!(
-        drain(piped_output, report, speaking_for.as_ref()),
-        drain(piped_error, report, speaking_for.as_ref())
+        drain(piped_output, report, |line| match standard_output {
+            StandardOutput::Shown => show(line),
+            StandardOutput::ReadByTheCaller => {}
+        }),
+        drain(piped_error, report, show)
     );
 
     let status = child
@@ -447,11 +460,7 @@ async fn stream(
     })
 }
 
-async fn drain(
-    source: impl AsyncRead + Unpin,
-    report: &RunReport,
-    speaking_for: Option<&Entry>,
-) -> String {
+async fn drain(source: impl AsyncRead + Unpin, report: &RunReport, show: impl Fn(&str)) -> String {
     let mut reader = tokio::io::BufReader::new(source);
     let mut collected = String::new();
     let mut raw_line = Vec::new();
@@ -468,7 +477,7 @@ async fn drain(
         }
 
         let line = decode_output(&raw_line);
-        report.child_line(speaking_for, line.trim_end_matches(['\r', '\n']));
+        show(line.trim_end_matches(['\r', '\n']));
         collected.push_str(&line);
     }
 }
@@ -611,14 +620,19 @@ fn placed_from(staged: &Path, destination_directory: &Path) -> Result<Placement>
     if built.is_empty() {
         bail!("cargo built no binary into {}", staged.display());
     }
+    placed_onto(destination_directory, &built)
+}
+
+// ADR 0022
+fn placed_onto(destination_directory: &Path, binaries: &[PathBuf]) -> Result<Placement> {
     fs::create_dir_all(destination_directory)
         .with_context(|| format!("Could not create {}", destination_directory.display()))?;
 
     let mut placement = Placement::Placed;
-    for binary in built {
+    for binary in binaries {
         let destination = destination_directory.join(binary.file_name().unwrap_or_default());
         let swapped = swapped_in(&destination, |incoming| {
-            fs::copy(&binary, incoming)
+            fs::copy(binary, incoming)
                 .map(|_| ())
                 .with_context(|| format!("Could not copy {}", binary.display()))
         })?;
@@ -669,7 +683,15 @@ fn refused(tool: Tool, arguments: &[String], output: &CommandOutput) -> anyhow::
 }
 
 async fn run_installer_at(installer_path: &Path, report: &RunReport) -> Result<()> {
-    let output = stream(installer_path, &[], &[], None, report).await?;
+    let output = stream(
+        installer_path,
+        &[],
+        &[],
+        None,
+        StandardOutput::Shown,
+        report,
+    )
+    .await?;
 
     match output.exited.succeeded() {
         true => Ok(()),
@@ -1571,8 +1593,12 @@ impl WriteMachine for LocalMachine<'_, '_> {
         }
     }
 
-    async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> Result<()> {
+    async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> WorkspaceBuilt {
         member_build::build(build, &self.build_cache_directory(), self.report).await
+    }
+
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement> {
+        member_build::place(built, &self.cargo_binaries_directory)
     }
 
     async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
@@ -1605,7 +1631,15 @@ impl WriteMachine for LocalMachine<'_, '_> {
 
     async fn run_declared_command(&self, shell: Shell, args: &[String]) -> Result<CommandOutput> {
         let (program, arguments) = shell_invocation(shell, args);
-        stream(Path::new(&program), &arguments, &[], None, self.report).await
+        stream(
+            Path::new(&program),
+            &arguments,
+            &[],
+            None,
+            StandardOutput::Shown,
+            self.report,
+        )
+        .await
     }
 }
 

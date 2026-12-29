@@ -325,6 +325,7 @@ fn a_workspace_build_names_each_changed_member_and_keeps_going_past_one_that_fai
             "--release",
             "--locked",
             "--keep-going",
+            "--message-format=json-render-diagnostics",
             "-p",
             "live-set",
             "-p",

@@ -22,6 +22,7 @@ use {
             ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
             ResolvedCargoSource, VersionReportFailure, WorkspaceBuild, WriteInvocation,
             WriteMachine,
+            build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::{CheckedOut, CloneHold, CloneReadFailure, HeadReading, OriginTip},
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartDrift, DartReadFailure, DartReading},
@@ -109,6 +110,7 @@ struct MachineState {
     member_install_arguments: Vec<Vec<String>>,
     cargo_commands: Vec<CargoCommand>,
     workspace_builds_fail: bool,
+    members_failing_to_build: BTreeSet<CrateName>,
     registry_crates: BTreeMap<CrateName, CrateVersion>,
     published_crates: BTreeMap<CrateName, CrateVersion>,
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
@@ -184,6 +186,7 @@ pub enum CargoCommand {
         revision: Revision,
         members: BTreeSet<CrateName>,
     },
+    Placed(CrateName),
     Installed(CrateName),
 }
 
@@ -487,6 +490,13 @@ impl FakeMachine {
         self.state.borrow_mut().workspace_builds_fail = true;
     }
 
+    pub fn make_member_fail_to_build(&self, name: &str) {
+        self.state
+            .borrow_mut()
+            .members_failing_to_build
+            .insert(CrateName::from(name));
+    }
+
     pub fn times_the_declared_command_ran(&self, argument: &str) -> usize {
         self.state
             .borrow()
@@ -770,9 +780,61 @@ impl FakeMachine {
                 })
             })
             .collect();
+        Self::putting_where_cargo_installs(&mut state, built)
+    }
 
+    fn placing_member(&self, built: &BuiltMember) -> Placement {
+        let mut state = self.state.borrow_mut();
+        state
+            .cargo_commands
+            .push(CargoCommand::Placed(built.crate_name.clone()));
+
+        let binaries: Vec<(PathBuf, String)> = built
+            .binaries
+            .iter()
+            .map(|binary| {
+                (
+                    self.cargo_binaries_directory
+                        .join(binary.file_name().expect("a binary's file name")),
+                    state.version_output_by_binary_path[binary].clone(),
+                )
+            })
+            .collect();
+        Self::putting_where_cargo_installs(&mut state, binaries)
+    }
+
+    fn building_members(&self, build: &WorkspaceBuild<'_>) -> Vec<BuiltMember> {
+        let release = build
+            .build_directory(&self.build_cache_directory())
+            .join("release");
+        let mut state = self.state.borrow_mut();
+        let failing = state.members_failing_to_build.clone();
+
+        build
+            .binaries_by_member()
+            .filter(|(crate_name, _)| !failing.contains(*crate_name))
+            .map(|(crate_name, binaries)| BuiltMember {
+                crate_name: crate_name.clone(),
+                binaries: binaries
+                    .iter()
+                    .map(|binary| {
+                        let path = release.join(binary.file_name());
+                        state
+                            .version_output_by_binary_path
+                            .insert(path.clone(), format!("{binary} {}\n", build.revision()));
+                        path
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn putting_where_cargo_installs(
+        state: &mut MachineState,
+        binaries: Vec<(PathBuf, String)>,
+    ) -> Placement {
         let mut placement = Placement::Placed;
-        for (path, version_output) in built {
+        for (path, version_output) in binaries {
             match state.executing_binaries.get(&path) {
                 Some(Displacement::Refused) => {
                     placement = Placement::Held(HeldReason::BeingExecuted(path));
@@ -1436,6 +1498,7 @@ impl FakeMachine {
             member_install_arguments: _,
             cargo_commands,
             workspace_builds_fail,
+            members_failing_to_build,
             registry_crates,
             published_crates,
             crates_io_refusals,
@@ -1486,7 +1549,8 @@ impl FakeMachine {
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
              {earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
-             {cargo_commands:?}|{workspace_builds_fail:?}|{registry_crates:?}|\
+             {cargo_commands:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
+             {registry_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
              {clones:?}|{shallow_clones:?}|{checkouts:?}|{unlistable_origins:?}|\
              {unmovable_clones:?}|{version_output_by_binary_path:?}|{user_search_path:?}|\
@@ -2717,21 +2781,34 @@ impl WriteMachine for FakeMachine {
             .push(CargoCommand::ReapedBuildsOtherThan(building.clone()));
     }
 
-    async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> Result<()> {
+    async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> WorkspaceBuilt {
         self.working("cargo build".to_owned(), || {
-            let mut state = self.state.borrow_mut();
-            state.cargo_commands.push(CargoCommand::Built {
-                clone_directory: build.clone_directory().to_path_buf(),
-                revision: build.revision().clone(),
-                members: build.members().clone(),
-            });
+            self.state
+                .borrow_mut()
+                .cargo_commands
+                .push(CargoCommand::Built {
+                    clone_directory: build.clone_directory().to_path_buf(),
+                    revision: build.revision().clone(),
+                    members: build.members().clone(),
+                });
 
-            match state.workspace_builds_fail {
-                true => bail!("cargo could not build {build}"),
-                false => Ok(()),
+            if self.state.borrow().workspace_builds_fail {
+                return WorkspaceBuilt::nothing(anyhow!("cargo could not build {build}"));
+            }
+            let members = self.building_members(build);
+            let unfinished = (members.len() < build.members().len())
+                .then(|| anyhow!("cargo could not build every member of {build}"));
+            WorkspaceBuilt {
+                members,
+                unfinished,
             }
         })
         .await
+    }
+
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement> {
+        self.worked(format!("place {}", built.crate_name));
+        Ok(self.placing_member(built))
     }
 
     fn sweep_superseded_images(&self) {
