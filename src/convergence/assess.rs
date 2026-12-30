@@ -14,6 +14,7 @@ use {
         convergence::{
             Assessment, DriftReason, Finding, Impediment, ReadSource, SourceReading,
             UnreadableReason,
+            cargo_listing::{InstalledFrom, installed_crates},
             member_currency::{OwnCopies, OwnCopy, judged, own_copies_of, resolution_of},
             search_path_directory, symlink_location,
         },
@@ -1138,34 +1139,38 @@ fn assess_declared_cargo_package(
         Err(impediment) => return Assessment::Unassessable(impediment),
     };
 
-    let Some(actual) = installed_crate_source(installed, package.crate_name.as_ref()) else {
+    let Some(actual) = installed_crates(installed)
+        .into_iter()
+        .find(|installed| installed.crate_name == package.crate_name)
+    else {
         return Assessment::Drifted(DriftReason::CargoHoldsNothing);
     };
 
-    match (&package.source, &actual) {
+    match (&package.source, &actual.source) {
         (
             CargoSource::Registry {
                 version: PackageCurrency::Latest,
             },
-            InstalledFrom::Registry { version: installed },
+            InstalledFrom::Registry,
         ) => match readings.newest_crate(&package.crate_name) {
-            Ok(newest) => {
-                assess_installed_version(&WantedVersion::NewestPublished(newest.clone()), installed)
-            }
+            Ok(newest) => assess_installed_version(
+                &WantedVersion::NewestPublished(newest.clone()),
+                &actual.version,
+            ),
             Err(impediment) => Assessment::Unassessable(impediment),
         },
         (
             CargoSource::Registry {
                 version: PackageCurrency::Exactly(declared),
             },
-            InstalledFrom::Registry { version: installed },
-        ) => assess_installed_version(&WantedVersion::Declared(declared.clone()), installed),
+            InstalledFrom::Registry,
+        ) => assess_installed_version(&WantedVersion::Declared(declared.clone()), &actual.version),
         (CargoSource::Path { path }, InstalledFrom::Path(installed_path))
             if paths_are_the_same(path, installed_path, machine) =>
         {
             Assessment::Converged
         }
-        (_, actual) => Assessment::Drifted(DriftReason::CargoInstalledFrom(actual.clone())),
+        (_, source) => Assessment::Drifted(DriftReason::CargoInstalledFrom(source.clone())),
     }
 }
 
@@ -1197,9 +1202,7 @@ impl std::fmt::Display for WantedVersion {
 }
 
 fn assess_installed_version(wanted: &WantedVersion, installed: &str) -> Assessment {
-    let spelled = installed.strip_prefix('v').unwrap_or(installed);
-
-    match CrateVersion::try_from(spelled) {
+    match CrateVersion::try_from(installed) {
         Ok(actual) if actual == *wanted.version() => Assessment::Converged,
         Ok(actual) => Assessment::Drifted(DriftReason::CargoAtAnotherVersion {
             installed: actual,
@@ -1211,60 +1214,6 @@ fn assess_installed_version(wanted: &WantedVersion, installed: &str) -> Assessme
             },
         )),
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InstalledFrom {
-    Registry { version: String },
-    Path(String),
-    Git { url: String, commit: String },
-}
-
-impl std::fmt::Display for InstalledFrom {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            InstalledFrom::Registry { .. } => formatter.write_str("the registry"),
-            InstalledFrom::Path(path) => write!(formatter, "{path}"),
-            InstalledFrom::Git { url, commit } => write!(formatter, "{url} at {commit}"),
-        }
-    }
-}
-
-fn installed_crate_line(line: &str) -> Option<(&str, InstalledFrom)> {
-    let (name, remainder) = line.trim_end().split_once(' ')?;
-
-    let Some((_, source)) = remainder.split_once('(') else {
-        return Some((
-            name,
-            InstalledFrom::Registry {
-                version: remainder.trim_end_matches(':').to_owned(),
-            },
-        ));
-    };
-    let source = source.trim_end_matches([')', ':']);
-
-    match source.split_once('#') {
-        Some((location, commit)) => Some((
-            name,
-            InstalledFrom::Git {
-                url: location
-                    .split_once('?')
-                    .map_or(location, |(url, _)| url)
-                    .to_owned(),
-                commit: commit.to_owned(),
-            },
-        )),
-        None => Some((name, InstalledFrom::Path(source.to_owned()))),
-    }
-}
-
-fn installed_crate_source(listing: &str, crate_name: &str) -> Option<InstalledFrom> {
-    listing
-        .lines()
-        .filter(|line| !line.starts_with(char::is_whitespace))
-        .filter_map(installed_crate_line)
-        .find(|(name, _)| *name == crate_name)
-        .map(|(_, source)| source)
 }
 
 fn paths_are_the_same(declared: &Path, installed: &str, machine: &impl ReadMachine) -> bool {

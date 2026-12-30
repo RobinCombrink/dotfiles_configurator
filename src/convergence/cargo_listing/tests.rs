@@ -1,0 +1,86 @@
+use super::*;
+
+// 2026-07-31: taken verbatim from `cargo install --list`.
+const LISTING: &str = concat!(
+    "ci-checks v0.1.0 (C:\\Repositories\\Personal\\dotfiles\\tools\\ci-checks):\n",
+    "    ci-checks.exe\n",
+    "committed v1.1.11:\n",
+    "    committed.exe\n",
+    "stop-gate v0.1.0 (https://github.com/RobinCombrink/dotfiles",
+    "?rev=2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c#2ae2ffff):\n",
+    "    stop-gate.exe\n",
+);
+
+fn source_listed_as(source: &str) -> InstalledFrom {
+    let listing = format!("toolbox v0.1.0 ({source}):\n    toolbox.exe\n");
+    let [installed] = <[InstalledCrate; 1]>::try_from(installed_crates(&listing))
+        .expect("the listing names one crate");
+    installed.source
+}
+
+#[test]
+fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_beneath_it() {
+    let installed = |crate_name: &str, version: &str, source, binary_file: &str| InstalledCrate {
+        crate_name: CrateName::from(crate_name),
+        version: version.to_owned(),
+        source,
+        binary_files: vec![binary_file.to_owned()],
+    };
+
+    assert_eq!(
+        installed_crates(LISTING),
+        vec![
+            installed(
+                "ci-checks",
+                "0.1.0",
+                InstalledFrom::Path(
+                    "C:\\Repositories\\Personal\\dotfiles\\tools\\ci-checks".to_owned()
+                ),
+                "ci-checks.exe",
+            ),
+            installed(
+                "committed",
+                "1.1.11",
+                InstalledFrom::Registry,
+                "committed.exe",
+            ),
+            installed(
+                "stop-gate",
+                "0.1.0",
+                InstalledFrom::Git(GitSource {
+                    listed: "https://github.com/RobinCombrink/dotfiles\
+                             ?rev=2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"
+                        .to_owned(),
+                    commit: "2ae2ffff".to_owned(),
+                }),
+                "stop-gate.exe",
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_git_source_names_its_repository_without_the_revision_asked_for() {
+    let source = GitSource {
+        listed: "https://github.com/Alice/dotfiles?rev=2ae2ffff".to_owned(),
+        commit: "2ae2ffff".to_owned(),
+    };
+
+    assert_eq!(source.repository_url(), "https://github.com/Alice/dotfiles");
+}
+
+#[test]
+fn a_folder_whose_name_holds_a_hash_is_read_as_a_folder() {
+    assert_eq!(
+        source_listed_as("C:\\code\\c#\\toolbox"),
+        InstalledFrom::Path("C:\\code\\c#\\toolbox".to_owned())
+    );
+}
+
+#[test]
+fn a_folder_whose_name_ends_in_a_bracket_keeps_it() {
+    assert_eq!(
+        source_listed_as("C:\\code\\tool (fork)"),
+        InstalledFrom::Path("C:\\code\\tool (fork)".to_owned())
+    );
+}

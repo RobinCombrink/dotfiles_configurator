@@ -1,7 +1,10 @@
 use {
     crate::{
         configuration::{BinaryName, CrateName, GitHubRepository, path_folding},
-        convergence::Lane,
+        convergence::{
+            Lane,
+            cargo_listing::{InstalledFrom, installed_crates},
+        },
         machine::{ReadMachine, RecordUntracking, WriteMachine, workspace_reading::Revision},
         reporting::{Entry, EntryOutcome, RunReport},
     },
@@ -42,39 +45,19 @@ impl InstallRecord {
     }
 }
 
-// 2026-10-05: `cargo install --list` names each record on a line of its own as
-// `<name> v<version> (<source>#<short commit>):` for one installed from git, with each binary file
-// it installed indented beneath. cargo 1.99.0 on Windows 11.
 pub fn install_records(listing: &str) -> Vec<InstallRecord> {
-    let mut records: Vec<InstallRecord> = Vec::new();
-    let mut in_a_git_record = false;
-    for line in listing.lines() {
-        if line.starts_with(char::is_whitespace) {
-            if let (true, Some(record)) = (in_a_git_record, records.last_mut()) {
-                record.binary_files.push(line.trim().to_owned());
-            }
-            continue;
-        }
-
-        let record = git_record_line(line);
-        in_a_git_record = record.is_some();
-        records.extend(record);
-    }
-    records
-}
-
-fn git_record_line(line: &str) -> Option<InstallRecord> {
-    let (name, remainder) = line.trim_end().split_once(' ')?;
-    let (version, source) = remainder.split_once(" (")?;
-    let source = source.strip_suffix("):")?;
-    let (source, _) = source.rsplit_once('#')?;
-
-    Some(InstallRecord {
-        crate_name: CrateName::from(name),
-        version: version.strip_prefix('v').unwrap_or(version).to_owned(),
-        source: source.to_owned(),
-        binary_files: Vec::new(),
-    })
+    installed_crates(listing)
+        .into_iter()
+        .filter_map(|installed| match installed.source {
+            InstalledFrom::Git(source) => Some(InstallRecord {
+                crate_name: installed.crate_name,
+                version: installed.version,
+                source: source.listed,
+                binary_files: installed.binary_files,
+            }),
+            InstalledFrom::Registry | InstalledFrom::Path(_) => None,
+        })
+        .collect()
 }
 
 pub fn untracked(

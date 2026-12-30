@@ -12,8 +12,9 @@ use {
         reporting::RunReport,
         version::Version,
     },
-    assess::{InstalledFrom, ServerDifference, WantedVersion},
+    assess::{ServerDifference, WantedVersion},
     attribution::{Decided, DeclaredClone, decided, unclaimed_binaries},
+    cargo_listing::InstalledFrom,
     member_currency::{BinaryDrift, SearchPathFinding},
     std::{collections::BTreeSet, fmt::Display, path::PathBuf},
 };
@@ -22,6 +23,7 @@ pub mod apply;
 pub mod assess;
 pub mod attribution;
 mod build_stage;
+pub mod cargo_listing;
 pub mod converge;
 pub mod lane;
 pub mod member_currency;

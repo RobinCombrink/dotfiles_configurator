@@ -3,26 +3,6 @@ use crate::{
     configuration::{McpScope, McpServerName},
     machine::Exited,
 };
-// 2026-07-31: taken verbatim from `cargo install --list`.
-const LISTING: &str = concat!(
-    "ci-checks v0.1.0 (C:\\Repositories\\Personal\\dotfiles\\tools\\ci-checks):\n",
-    "    ci-checks.exe\n",
-    "committed v1.1.11:\n",
-    "    committed.exe\n",
-    "stop-gate v0.1.0 (https://github.com/RobinCombrink/dotfiles",
-    "?rev=2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c#2ae2ffff):\n",
-    "    stop-gate.exe\n",
-);
-
-#[test]
-fn a_crate_installed_from_the_registry_is_reported_as_coming_from_it_at_its_version() {
-    assert_eq!(
-        installed_crate_source(LISTING, "committed"),
-        Some(InstalledFrom::Registry {
-            version: "v1.1.11".to_owned()
-        })
-    );
-}
 
 fn pinned(version: &str) -> WantedVersion {
     WantedVersion::Declared(CrateVersion::try_from(version).unwrap())
@@ -30,7 +10,7 @@ fn pinned(version: &str) -> WantedVersion {
 
 #[test]
 fn a_crate_installed_at_the_version_declared_is_converged() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "v27.1.0");
+    let assessment = assess_installed_version(&pinned("27.1.0"), "27.1.0");
 
     assert!(
         matches!(assessment, Assessment::Converged),
@@ -40,7 +20,7 @@ fn a_crate_installed_at_the_version_declared_is_converged() {
 
 #[test]
 fn a_crate_installed_at_another_version_than_declared_is_drifted() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "v27.0.0");
+    let assessment = assess_installed_version(&pinned("27.1.0"), "27.0.0");
 
     let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
     else {
@@ -54,7 +34,7 @@ fn a_crate_installed_at_another_version_than_declared_is_drifted() {
 fn a_crate_behind_the_newest_published_is_drifted_naming_both_versions() {
     let newest = WantedVersion::NewestPublished(CrateVersion::try_from("15.1.0").unwrap());
 
-    let assessment = assess_installed_version(&newest, "v14.1.1");
+    let assessment = assess_installed_version(&newest, "14.1.1");
 
     let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
     else {
@@ -66,7 +46,7 @@ fn a_crate_behind_the_newest_published_is_drifted_naming_both_versions() {
 
 #[test]
 fn a_crate_listed_at_a_version_that_cannot_be_read_is_unassessable_rather_than_drifted() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "vtwenty-seven");
+    let assessment = assess_installed_version(&pinned("27.1.0"), "twenty-seven");
 
     let Assessment::Unassessable(Impediment::ActualStateUnreadable(
         UnreadableReason::CargoListsAnUnreadableVersion { listed },
@@ -74,38 +54,7 @@ fn a_crate_listed_at_a_version_that_cannot_be_read_is_unassessable_rather_than_d
     else {
         panic!("{assessment:?}");
     };
-    assert_eq!(listed, "vtwenty-seven");
-}
-
-#[test]
-fn a_crate_installed_from_a_path_is_reported_with_that_path() {
-    assert_eq!(
-        installed_crate_source(LISTING, "ci-checks"),
-        Some(InstalledFrom::Path(
-            "C:\\Repositories\\Personal\\dotfiles\\tools\\ci-checks".to_owned()
-        ))
-    );
-}
-
-#[test]
-fn a_crate_installed_from_git_is_reported_with_the_commit_it_resolved_to() {
-    assert_eq!(
-        installed_crate_source(LISTING, "stop-gate"),
-        Some(InstalledFrom::Git {
-            url: "https://github.com/RobinCombrink/dotfiles".to_owned(),
-            commit: "2ae2ffff".to_owned(),
-        })
-    );
-}
-
-#[test]
-fn a_crate_cargo_has_not_installed_is_absent_from_the_listing() {
-    assert_eq!(installed_crate_source(LISTING, "ripgrep"), None);
-}
-
-#[test]
-fn the_binaries_a_crate_installed_are_not_mistaken_for_crates_of_their_own() {
-    assert_eq!(installed_crate_source(LISTING, "committed.exe"), None);
+    assert_eq!(listed, "twenty-seven");
 }
 
 // 2026-08-02: taken verbatim from `winget list`, narrowed to three packages.
