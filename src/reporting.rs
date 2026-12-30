@@ -439,6 +439,15 @@ enum ShownAs {
     Bar(ProgressBar),
 }
 
+impl ShownAs {
+    fn speaker(&self) -> Speaker {
+        match self {
+            ShownAs::Row(entry) => Speaker::Entry(entry.clone()),
+            ShownAs::Bar(_) => Speaker::Run,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Measured {
     length: Option<u64>,
@@ -469,9 +478,14 @@ impl Advancing<'_> {
     }
 
     fn measure(&self, change: impl FnOnce(&mut Measured)) {
-        {
+        let advanced = {
             let mut measured = self.measured.lock().unwrap_or_else(PoisonError::into_inner);
+            let position_before = measured.position;
             change(&mut measured);
+            measured.position != position_before
+        };
+        if advanced {
+            self.report.shared.heard_from(&self.shown_as.speaker());
         }
         self.redraw();
     }

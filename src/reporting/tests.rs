@@ -225,28 +225,83 @@ fn ripgrep() -> Entry {
     )
 }
 
-#[tokio::test]
-async fn of_two_running_entries_only_the_one_that_went_quiet_is_named_as_silent() {
-    let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
-    report.converging(&stop_gate(), async {}).await;
-    report.converging(&ripgrep(), async {}).await;
+fn hear_nothing_for_longer_than_the_threshold(report: &RunReport) {
     let long_ago = Instant::now()
         .checked_sub(SILENCE_THRESHOLD + Duration::from_secs(1))
         .expect("the machine has been up longer than the silence threshold");
     for activity in report.shared.listening().values_mut() {
         activity.last_spoke = long_ago;
     }
+}
 
-    report.child_line(Some(&stop_gate()), "Compiling stop-gate v0.1.0");
-    let silent: Vec<String> = report
+fn named_as_silent(report: &RunReport) -> Vec<String> {
+    report
         .shared
         .fallen_silent()
         .into_iter()
         .map(|(label, _)| label)
-        .collect();
+        .collect()
+}
+
+#[tokio::test]
+async fn of_two_running_entries_only_the_one_that_went_quiet_is_named_as_silent() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+    report.converging(&stop_gate(), async {}).await;
+    report.converging(&ripgrep(), async {}).await;
+    hear_nothing_for_longer_than_the_threshold(&report);
+
+    report.child_line(Some(&stop_gate()), "Compiling stop-gate v0.1.0");
+
+    assert_eq!(named_as_silent(&report), vec![ripgrep().to_string()]);
+}
+
+#[tokio::test]
+async fn an_entry_whose_download_moves_on_is_not_named_as_silent() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+
+    let silent = report
+        .converging(&ripgrep(), async {
+            let progress = report.advancing("downloading", "ripgrep.zip", Some(100));
+            hear_nothing_for_longer_than_the_threshold(&report);
+            progress.inc(1);
+            named_as_silent(&report)
+        })
+        .await;
+
+    assert_eq!(silent, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_entry_whose_download_stands_still_is_named_as_silent() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+
+    let silent = report
+        .converging(&ripgrep(), async {
+            let progress = report.advancing("cloning", "Alice/notes", Some(100));
+            progress.set_position(40);
+            hear_nothing_for_longer_than_the_threshold(&report);
+            progress.set_position(40);
+            named_as_silent(&report)
+        })
+        .await;
 
     assert_eq!(silent, vec![ripgrep().to_string()]);
+}
+
+#[test]
+fn a_run_whose_own_download_moves_on_is_not_named_as_silent() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+    let _doing = report.doing("reading what the machine already has");
+    let progress = report.advancing("downloading", "gh.zip", Some(100));
+    hear_nothing_for_longer_than_the_threshold(&report);
+
+    progress.inc(1);
+
+    assert_eq!(named_as_silent(&report), Vec::<String>::new());
 }
 
 #[tokio::test]
