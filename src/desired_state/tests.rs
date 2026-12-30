@@ -195,25 +195,6 @@ fn every_change_set_carries_the_currency_of_the_build_producing_it() {
 }
 
 #[test]
-fn the_update_of_the_running_build_is_enacted_before_every_other_resource() {
-    let desired_state = merged(vec![
-        read_from_the_dotfiles_repository("everywhere", SYMLINK),
-        read_from_the_dotfiles_repository("personal", EMPTY),
-    ])
-    .unwrap();
-
-    let mut ordered = desired_state.resources.clone();
-    ordered.reverse();
-    ordered.sort_by_key(ResolvedResource::precedence);
-
-    assert!(
-        ordered[0].replaces_the_running_build(),
-        "{:?}",
-        ordered.iter().map(ToString::to_string).collect::<Vec<_>>()
-    );
-}
-
-#[test]
 fn every_change_set_carries_the_directory_this_program_installs_binaries_into() {
     let desired_state = a_readable_set(EMPTY).unwrap();
 

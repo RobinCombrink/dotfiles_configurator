@@ -21,7 +21,7 @@ use {
             Variable, VariableName, VariableValue, WingetPackage,
         },
         confirmation::{Asking, Confirm, Confirmation},
-        convergence::{ApplyOutcome, Enactment, apply::apply},
+        convergence::{ApplyOutcome, Enactment, apply::apply, plan},
         currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
         machine::{
@@ -558,6 +558,26 @@ async fn an_entry_reaching_github_alone_converges_on_the_sign_in_its_apply_made(
 
     assert!(outcome.blocked.is_empty(), "{:#?}", outcome.blocked);
     assert_eq!(outcome.converged.len(), 1);
+}
+
+#[tokio::test]
+async fn a_plan_lists_the_replacement_of_the_running_build_before_every_other_change() {
+    let mut desired_state = declaring(one_entry_of_every_kind(), Vec::new());
+    desired_state.resources.reverse();
+
+    let (change_set, _) = plan(
+        &desired_state,
+        &machine_lacking_every_entry(),
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        change_set.changes.len() > 1 && change_set.changes[0].resource.replaces_the_running_build(),
+        "{:#?}",
+        change_set.changes
+    );
 }
 
 #[tokio::test]
