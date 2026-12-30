@@ -100,6 +100,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
             members: BTreeMap::from([(
                 CrateName::from("gh-routed"),
                 MemberReading {
+                    directory: std::path::PathBuf::from("tools/gh-routed"),
                     desired: Fingerprint {
                         crate_subtree: ObjectHash::from("gh-routed"),
                         workspace_bindings: BTreeMap::new(),

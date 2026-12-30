@@ -158,6 +158,7 @@ fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
                 (
                     CrateName::from(*crate_name),
                     MemberReading {
+                        directory: std::path::Path::new("tools").join(crate_name),
                         desired: Fingerprint {
                             crate_subtree: ObjectHash::from(*crate_name),
                             workspace_bindings: BTreeMap::new(),

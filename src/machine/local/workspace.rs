@@ -17,6 +17,7 @@ use {
 };
 
 struct MemberAtRevision {
+    directory: PathBuf,
     fingerprint: Fingerprint,
     binaries: BTreeSet<BinaryName>,
 }
@@ -34,6 +35,7 @@ pub fn read(repository_path: &Path) -> Result<Option<WorkspaceReading>, Workspac
             (
                 crate_name,
                 MemberReading {
+                    directory: member.directory,
                     desired: member.fingerprint,
                     binaries: member.binaries,
                 },
@@ -171,6 +173,7 @@ fn members_at(
         }
 
         let mut closure = path_dependency_closure(repository, &tree, &path, &manifest)?;
+        let directory = PathBuf::from(&path);
         closure.workspace_bindings.insert(path, workspace_binding);
         let lock_closure = lock
             .closure_of(member.name.as_ref())
@@ -178,6 +181,7 @@ fn members_at(
         members.insert(
             member.name,
             MemberAtRevision {
+                directory,
                 fingerprint: Fingerprint {
                     crate_subtree,
                     workspace_bindings: closure.workspace_bindings,

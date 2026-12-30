@@ -619,6 +619,41 @@ fn a_member_is_read_with_every_binary_it_declares() {
 }
 
 #[test]
+fn a_members_directory_is_the_one_its_workspace_lists_it_in_whatever_its_crate_is_named() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    repository.write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"tools/alpha\", \"apps/*\"]\n",
+    );
+    repository.write(
+        "Cargo.lock",
+        &lock_of(&[member_entry("alpha", &[]), member_entry("gamma", &[])]),
+    );
+    repository.write(
+        "apps/third/Cargo.toml",
+        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\n",
+    );
+    repository.write("apps/third/src/main.rs", "fn main() {}\n");
+    repository.commit("a member under a glob");
+    repository.push();
+
+    let reading = workspace::read(repository.path()).unwrap().unwrap();
+
+    let directories: Vec<(&str, &std::path::Path)> = reading
+        .members
+        .iter()
+        .map(|(crate_name, member)| (crate_name.as_ref(), member.directory.as_path()))
+        .collect();
+    assert_eq!(
+        directories,
+        [
+            ("alpha", std::path::Path::new("tools/alpha")),
+            ("gamma", std::path::Path::new("apps/third")),
+        ]
+    );
+}
+
+#[test]
 fn a_member_holding_no_binaries_directory_is_read_rather_than_refused() {
     let repository = workspace_holding_a_binary_and_a_library();
 

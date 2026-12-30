@@ -639,6 +639,7 @@ fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
         members: BTreeMap::from([(
             CrateName::from("claude-session"),
             crate::machine::workspace_reading::MemberReading {
+                directory: PathBuf::from("tools/claude-session"),
                 desired: crate::machine::workspace_reading::Fingerprint {
                     crate_subtree: crate::machine::workspace_reading::ObjectHash::from("a tree"),
                     workspace_bindings: BTreeMap::new(),

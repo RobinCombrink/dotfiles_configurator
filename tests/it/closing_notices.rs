@@ -119,6 +119,7 @@ fn machine_holding(
                     (
                         CrateName::from(name.as_str()),
                         MemberReading {
+                            directory: std::path::Path::new("tools").join(name),
                             desired: content_held_now(),
                             binaries: BTreeSet::from([
                                 BinaryName::try_from(name.as_str()).expect("a binary name")

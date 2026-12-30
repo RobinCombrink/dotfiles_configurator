@@ -123,6 +123,7 @@ fn machine_lacking_every_entry() -> FakeMachine {
             members: BTreeMap::from([(
                 CrateName::from("claude-session"),
                 MemberReading {
+                    directory: std::path::PathBuf::from("tools/claude-session"),
                     desired: Fingerprint {
                         crate_subtree: ObjectHash::from("what the workspace holds now"),
                         workspace_bindings: BTreeMap::new(),

@@ -287,6 +287,7 @@ fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
                 (
                     CrateName::from(*name),
                     MemberReading {
+                        directory: Path::new("tools").join(name),
                         desired: fingerprint,
                         binaries: BTreeSet::new(),
                     },

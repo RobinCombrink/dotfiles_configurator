@@ -109,6 +109,7 @@ impl Display for FingerprintDifference {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberReading {
+    pub directory: PathBuf,
     pub desired: Fingerprint,
     pub binaries: BTreeSet<BinaryName>,
 }

@@ -2019,6 +2019,7 @@ fn workspace_holds_crate(world: &mut MachineWorld, crate_name: String) {
     world.members.insert(
         CrateName::from(crate_name.as_str()),
         MemberReading {
+            directory: Path::new("tools").join(&crate_name),
             desired: content_named("what the workspace holds now"),
             binaries: BTreeSet::from([
                 BinaryName::try_from(crate_name.as_str()).expect("a binary name")
