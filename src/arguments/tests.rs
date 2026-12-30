@@ -209,8 +209,12 @@ fn a_plan_naming_neither_a_machine_nor_a_source_leaves_both_to_the_record() {
 }
 
 #[test]
-fn an_apply_is_asked_to_confirm_unless_it_was_answered_in_advance() {
+fn an_apply_not_answered_in_advance_is_asked_to_confirm() {
     assert!(!apply_arguments(&["apply", "--machine", "personal", "--host", "workstation"]).yes);
+}
+
+#[test]
+fn an_apply_answered_in_advance_is_not_asked_to_confirm() {
     assert!(
         apply_arguments(&[
             "apply",
