@@ -2,11 +2,11 @@ use {
     crate::{
         configuration::{Host, Labels, MachineClass},
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
-        currency::this_build,
+        currency::{SelfReplacement, this_build},
         machine::{ElevatedBatch, local::elevation},
         version::Version,
     },
-    clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind},
+    clap::{Args, Parser, Subcommand},
     std::{ffi::OsString, fmt::Display, path::PathBuf},
     strum::VariantArray,
 };
@@ -28,12 +28,14 @@ fn every_spelling_of<Label: VariantArray + Display>() -> String {
         .join(" or ")
 }
 
-#[derive(Args, Debug, Clone, PartialEq, Eq)]
-pub struct RunArguments {
+#[derive(Args)]
+struct LabelFlags {
     #[arg(
         short = 'm',
         long = "machine",
         value_name = "MACHINE",
+        required = false,
+        requires = "host",
         help = format!(
             "Which class of machine this is — {}. Named together with --host or not at all; \
              named nowhere, the labels the machine manifest records are used. A configuration \
@@ -41,10 +43,11 @@ pub struct RunArguments {
             every_spelling_of::<MachineClass>()
         )
     )]
-    pub machine: Option<MachineClass>,
+    machine: MachineClass,
     #[arg(
         long = "host",
         value_name = "HOST",
+        required = false,
         requires = "machine",
         help = format!(
             "Where this machine runs — {}. Named together with --machine or not at all; named \
@@ -53,7 +56,22 @@ pub struct RunArguments {
             every_spelling_of::<Host>()
         )
     )]
-    pub host: Option<Host>,
+    host: Host,
+}
+
+impl From<LabelFlags> for Labels {
+    fn from(flags: LabelFlags) -> Self {
+        Labels {
+            class: flags.machine,
+            host: flags.host,
+        }
+    }
+}
+
+#[derive(Args)]
+struct RunFlags {
+    #[command(flatten)]
+    labels: Option<LabelFlags>,
     #[arg(
         short = 's',
         long = "source",
@@ -64,28 +82,35 @@ pub struct RunArguments {
                 nowhere, the sources the last apply recorded are read, or the default source \
                 where a machine is named."
     )]
+    sources: Vec<ConfigurationSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunArguments {
+    pub labels: Option<Labels>,
     pub sources: Vec<ConfigurationSource>,
 }
 
-impl RunArguments {
-    pub fn labels(&self) -> Option<Labels> {
-        self.machine
-            .zip(self.host)
-            .map(|(class, host)| Labels { class, host })
+impl From<RunFlags> for RunArguments {
+    fn from(flags: RunFlags) -> Self {
+        RunArguments {
+            labels: flags.labels.map(Labels::from),
+            sources: flags.sources,
+        }
     }
 }
 
-#[derive(Args, Debug, Clone, PartialEq, Eq)]
-pub struct ApplyArguments {
+#[derive(Args)]
+struct ApplyFlags {
     #[command(flatten)]
-    pub run: RunArguments,
+    run: RunFlags,
     #[arg(
         long = "yes",
         num_args = 0,
         help = "Enact the change set without being asked to confirm it. The change set is \
                 printed either way, and a run with no terminal to ask at needs this."
     )]
-    pub yes: bool,
+    yes: bool,
     #[arg(
         long = "replaced",
         hide = true,
@@ -93,17 +118,22 @@ pub struct ApplyArguments {
         value_parser = version_named,
         help = "The build this one replaced earlier in the same run, which it carries on from."
     )]
-    pub replaced: Option<Version>,
+    replaced: Option<Version>,
 }
 
-impl ApplyArguments {
-    pub fn labels(&self) -> Option<Labels> {
-        match (self.run.machine, self.run.host, &self.replaced) {
-            (Some(class), None, Some(_)) => Some(Labels {
-                class,
-                host: machine_manifest_document::v1::HOST,
-            }),
-            _ => self.run.labels(),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplyArguments {
+    pub run: RunArguments,
+    pub yes: bool,
+    pub self_replacement: SelfReplacement,
+}
+
+impl From<ApplyFlags> for ApplyArguments {
+    fn from(flags: ApplyFlags) -> Self {
+        ApplyArguments {
+            run: RunArguments::from(flags.run),
+            yes: flags.yes,
+            self_replacement: SelfReplacement::from(flags.replaced),
         }
     }
 }
@@ -131,14 +161,14 @@ fn batch_named(written: &str) -> Result<ElevatedBatch<()>, String> {
     serde_json::from_str(written).map_err(|fault| format!("not an elevated batch: {fault}"))
 }
 
-#[derive(Subcommand, Debug)]
-pub enum Task {
+#[derive(Subcommand)]
+enum TaskFlags {
     #[command(
         about = "Report the change set that would close every drift, without touching the machine"
     )]
-    Plan(RunArguments),
+    Plan(RunFlags),
     #[command(about = "Show the change set, ask once, then enact it until a pass changes nothing")]
-    Apply(ApplyArguments),
+    Apply(ApplyFlags),
     #[command(
         name = elevation::ELEVATED_BATCH,
         hide = true,
@@ -147,22 +177,45 @@ pub enum Task {
     ElevatedBatch(ElevatedBatchArguments),
 }
 
-#[derive(Parser, Debug)]
+#[derive(Debug)]
+pub enum Task {
+    Plan(RunArguments),
+    Apply(ApplyArguments),
+    ElevatedBatch(ElevatedBatchArguments),
+}
+
+impl From<TaskFlags> for Task {
+    fn from(flags: TaskFlags) -> Self {
+        match flags {
+            TaskFlags::Plan(run) => Task::Plan(run.into()),
+            TaskFlags::Apply(apply) => Task::Apply(apply.into()),
+            TaskFlags::ElevatedBatch(batch) => Task::ElevatedBatch(batch),
+        }
+    }
+}
+
+#[derive(Parser)]
 #[command(
     version,
     about = "Bring this machine into the state its configurations declare, changing only what \
              has drifted",
     long_about = None
 )]
-pub struct Arguments {
+struct Flags {
     #[command(subcommand)]
-    pub task: Task,
+    task: TaskFlags,
     #[arg(
         global = true,
         long = "debug",
         num_args = 0,
         help = "Enable debug logging"
     )]
+    debug: bool,
+}
+
+#[derive(Debug)]
+pub struct Arguments {
+    pub task: Task,
     pub debug: bool,
 }
 
@@ -170,22 +223,11 @@ impl Arguments {
     pub fn parsed_from(
         arguments: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     ) -> Result<Self, clap::Error> {
-        let parsed = Self::try_parse_from(arguments)?;
-        let unpaired = match &parsed.task {
-            Task::Plan(run) => run.machine.is_some() && run.host.is_none(),
-            Task::Apply(apply) => {
-                apply.run.machine.is_some() && apply.run.host.is_none() && apply.replaced.is_none()
-            }
-            Task::ElevatedBatch(_) => false,
-        };
-        if unpaired {
-            return Err(Self::command().error(
-                ErrorKind::MissingRequiredArgument,
-                "--machine was named without --host: name both, or neither to use the labels \
-                 the last apply recorded",
-            ));
-        }
-        Ok(parsed)
+        let flags = Flags::try_parse_from(arguments)?;
+        Ok(Self {
+            task: flags.task.into(),
+            debug: flags.debug,
+        })
     }
 }
 

@@ -2490,15 +2490,11 @@ async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld
         labels: on_a_workstation(MachineClass::Personal),
         sources: write_the_configurations_alice_names(world),
     };
-    let replaced = match &world.self_replacement {
-        SelfReplacement::Available => None,
-        SelfReplacement::Spent { replaced } => Some(replaced),
-    };
 
     let report = world.open_a_report(RunKind::Apply);
     world.loaded_after_updating = Some(
         load_after_updating_if_it_must(
-            replaced,
+            &world.self_replacement,
             &applied,
             &world.machine,
             &repositories_root(),

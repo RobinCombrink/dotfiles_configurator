@@ -3,7 +3,9 @@ use {
         configuration_source::load_desired_state,
         confirmation::{Confirm, Confirmation},
         convergence::install_release,
-        currency::{own_currency, own_release, own_release_repository, this_build},
+        currency::{
+            SelfReplacement, own_currency, own_release, own_release_repository, this_build,
+        },
         desired_state::DesiredState,
         machine::{HeldReason, Placement, WriteMachine},
         planned_run::PlannedRun,
@@ -37,7 +39,7 @@ const OBTAIN_A_NEWER_BUILD: &str = "Obtain the newer build and read again?";
 
 // ADR 0019
 pub async fn load_after_updating_if_it_must(
-    replaced: Option<&Version>,
+    self_replacement: &SelfReplacement,
     applied: &PlannedRun,
     machine: &impl WriteMachine,
     repositories_root: &RepositoriesRoot,
@@ -56,7 +58,7 @@ pub async fn load_after_updating_if_it_must(
         return Err(refusal.into());
     }
 
-    if let Some(replaced) = replaced {
+    if let SelfReplacement::Spent { replaced } = self_replacement {
         bail!(
             "{}",
             still_unreadable_by_the_newest_build(&refusal, replaced)

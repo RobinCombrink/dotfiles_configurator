@@ -10,7 +10,7 @@ use {
             apply::{Enactment, apply},
             plan,
         },
-        currency::{SelfReplacement, own_currency},
+        currency::own_currency,
         machine::{
             ReadMachine,
             local::{LocalMachine, elevation},
@@ -67,7 +67,7 @@ async fn run(task: Task) -> Result<Ending> {
             let machine = LocalMachine::new(&report, tool_directory.clone())?;
             let planned = PlannedRun::resolved(
                 ResolvingRun::Plan,
-                arguments.labels(),
+                arguments.labels,
                 arguments.sources,
                 &machine,
             )?;
@@ -120,7 +120,7 @@ async fn run(task: Task) -> Result<Ending> {
             let machine = LocalMachine::new(&report, tool_directory.clone())?;
             let applied = PlannedRun::resolved(
                 ResolvingRun::Apply,
-                arguments.labels(),
+                arguments.run.labels,
                 arguments.run.sources.clone(),
                 &machine,
             )?;
@@ -149,7 +149,7 @@ async fn run(task: Task) -> Result<Ending> {
                 }
             };
             let desired_state = match load_after_updating_if_it_must(
-                arguments.replaced.as_ref(),
+                &arguments.self_replacement,
                 &applied,
                 &machine,
                 &repositories_root,
@@ -176,7 +176,6 @@ async fn run(task: Task) -> Result<Ending> {
                 }
             };
 
-            let self_replacement = SelfReplacement::from(arguments.replaced.clone());
             match apply(
                 &alone,
                 &desired_state,
@@ -184,7 +183,7 @@ async fn run(task: Task) -> Result<Ending> {
                 &report,
                 &operator,
                 &sign_ins,
-                &self_replacement,
+                &arguments.self_replacement,
             )
             .await?
             {
