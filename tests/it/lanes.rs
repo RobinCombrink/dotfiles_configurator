@@ -6,7 +6,7 @@ use {
         },
         fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
-    dotfiles_configurator::prerequisite::{SignInStanding, SigningIn, gh_within},
+    dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
         configuration::Requirement,
         convergence::{Impediment, UnreadableReason},
@@ -441,7 +441,7 @@ fn installing_an_estate(machine: &FakeMachine, estate: &str, account: &str) {
 
 fn installing_alices_estate(machine: &FakeMachine, standing: SignInStanding) {
     installing_an_estate(machine, "personal", "Alice");
-    machine.holds_path(&gh_within(machine.home_directory()));
+    machine.holds_gh();
     machine.holds_a_sign_in(&estates::Account::try_from("Alice").unwrap(), standing);
 }
 
@@ -793,7 +793,7 @@ async fn an_entry_that_fails_in_one_lane_lets_every_other_lane_finish() {
 
 async fn applying_nothing_beside_an_estate_of(account: &str, assessable: bool) -> ApplyOutcome {
     let machine = FakeMachine::default();
-    machine.holds_path(&gh_within(machine.home_directory()));
+    machine.holds_gh();
     installing_an_estate(&machine, "work", account);
     let account = estates::Account::try_from(account).unwrap();
     machine.holds_a_sign_in(&account, SignInStanding::Held);

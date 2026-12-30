@@ -45,12 +45,6 @@ fn installing_estate(machine: &FakeMachine, named: &str, account: &str) {
     );
 }
 
-fn with_gh(machine: &FakeMachine) -> PathBuf {
-    let gh = gh_within(machine.home_directory());
-    machine.holds_path(&gh);
-    gh
-}
-
 fn publishing_gh(machine: &FakeMachine) -> String {
     let pattern = gh_asset_for(std::env::consts::OS, std::env::consts::ARCH)
         .expect("gh ships for the platform the tests run on");
@@ -73,7 +67,7 @@ fn publishing_gh(machine: &FakeMachine) -> String {
 
 fn standing_of_one_estate(standing: SignInStanding) -> Prerequisites {
     let machine = FakeMachine::default();
-    let gh = with_gh(&machine);
+    let gh = machine.holds_gh();
     installing_estate(&machine, "personal", "Sample-Person");
     machine.holds_a_sign_in(&account("sample-person"), standing);
 
@@ -137,7 +131,7 @@ fn a_machine_without_gh_assesses_no_sign_in_and_reports_installing_gh() {
 #[test]
 fn every_installed_estate_is_assessed_in_the_order_of_its_name() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     installing_estate(&machine, "work", "Sample-Employee");
     installing_estate(&machine, "personal", "Sample-Person");
     machine.holds_a_sign_in(&account("Sample-Employee"), SignInStanding::Held);
@@ -161,7 +155,7 @@ fn every_installed_estate_is_assessed_in_the_order_of_its_name() {
 #[test]
 fn an_installed_estate_whose_account_is_not_a_login_is_refused_naming_the_field() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     installing_estate(&machine, "personal", "not a login");
 
     let refusal = assessed(&machine).expect_err("an account that is not a login");
@@ -198,7 +192,7 @@ async fn gh_is_installed_from_its_latest_release_read_anonymously_before_sign_in
 #[tokio::test]
 async fn a_gh_already_installed_is_not_installed_again() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
 
     installed(&machine).await.expect("prerequisites");
 
@@ -249,7 +243,7 @@ fn signing_in(
     Result<estates::Reached<estates::Read>, SignInUnmet>,
     Vec<String>,
 ) {
-    let gh = with_gh(machine);
+    let gh = machine.holds_gh();
     let mut announced = Vec::new();
     let signed = signed_in(machine, &gh, asking, &account(as_account), &mut |line| {
         announced.push(line.to_owned());
@@ -352,7 +346,7 @@ fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
 #[test]
 fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     installing_estate(&machine, "personal", "Sample-Person");
     installing_estate(&machine, "work", "Sample-Worker");
     machine.holds_a_sign_in(&account("Sample-Person"), SignInStanding::Held);

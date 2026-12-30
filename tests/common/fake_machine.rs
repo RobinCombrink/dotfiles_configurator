@@ -34,6 +34,7 @@ use {
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
+        prerequisite::gh_within,
         tool_directory_within,
         version::Version,
     },
@@ -995,6 +996,12 @@ impl FakeMachine {
 
     pub fn holds_path(&self, path: &Path) {
         self.state.borrow_mut().paths.insert(path.to_path_buf());
+    }
+
+    pub fn holds_gh(&self) -> PathBuf {
+        let gh = gh_within(self.home_directory());
+        self.holds_path(&gh);
+        gh
     }
 
     pub fn make_release_reading_fail(&self, repository: GitHubRepository) {

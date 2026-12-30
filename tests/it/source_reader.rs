@@ -32,7 +32,7 @@ fn installing_estate(machine: &FakeMachine, named: &str, owner: &str, account: &
         })
         .to_string(),
     );
-    machine.holds_path(&gh_within(machine.home_directory()));
+    machine.holds_gh();
 }
 
 fn on_github(repository: &str) -> ConfigurationSource {
@@ -70,10 +70,6 @@ fn signed_in_as(reader: &SourceReader) -> Option<&Account> {
         SourceReader::SignedIn(reached) => Some(reached.account()),
         SourceReader::Local | SourceReader::Estated { .. } => None,
     }
-}
-
-fn with_gh(machine: &FakeMachine) {
-    machine.holds_path(&gh_within(machine.home_directory()));
 }
 
 fn estated_as(reader: &SourceReader) -> Option<(&EstateName, &Account)> {
@@ -154,7 +150,7 @@ fn an_estated_source_needing_a_sign_in_on_a_run_that_cannot_ask_is_refused_namin
 #[test]
 fn a_source_no_estate_covers_reads_as_an_account_gh_holds_that_can_read_it() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.holds_a_sign_in(&account("cannot-read"), SignInStanding::Held);
     machine.holds_a_sign_in(&account("can-read"), SignInStanding::Held);
     machine.lets_read(named_repository("Alice/dotfiles"), "can-read");
@@ -169,7 +165,7 @@ fn a_source_no_estate_covers_reads_as_an_account_gh_holds_that_can_read_it() {
 #[test]
 fn a_held_account_whose_sign_in_cannot_be_assessed_is_passed_over_for_one_that_can_read() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.holds_a_sign_in(&account("a-unassessable"), SignInStanding::Held);
     machine.cannot_assess_the_sign_in_of(&account("a-unassessable"));
     machine.holds_a_sign_in(&account("b-can-read"), SignInStanding::Held);
@@ -184,7 +180,7 @@ fn a_held_account_whose_sign_in_cannot_be_assessed_is_passed_over_for_one_that_c
 #[test]
 fn a_held_account_github_cannot_be_asked_about_is_passed_over_for_one_that_can_read() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.holds_a_sign_in(&account("a-unasked"), SignInStanding::Held);
     machine.cannot_be_asked_whether("a-unasked", named_repository("Alice/dotfiles"));
     machine.holds_a_sign_in(&account("b-can-read"), SignInStanding::Held);
@@ -199,7 +195,7 @@ fn a_held_account_github_cannot_be_asked_about_is_passed_over_for_one_that_can_r
 #[test]
 fn github_failing_to_answer_for_the_only_held_account_is_reported_without_asking_for_another() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.holds_a_sign_in(&account("alice"), SignInStanding::Held);
     machine.cannot_be_asked_whether("alice", named_repository("Alice/dotfiles"));
     machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
@@ -220,7 +216,7 @@ fn github_failing_to_answer_for_the_only_held_account_is_reported_without_asking
 #[test]
 fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.lets_read(named_repository("Alice/dotfiles"), "alice");
     machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
 
@@ -243,7 +239,7 @@ fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in(
 #[test]
 fn an_account_signed_in_that_cannot_read_the_source_is_reported_kept_and_asked_again() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.lets_read(named_repository("Alice/dotfiles"), "alice");
     machine.signs_in(ScriptedSignIn::As("someone-else".to_owned()));
     machine.signs_in(ScriptedSignIn::As("alice".to_owned()));
@@ -276,7 +272,7 @@ fn an_account_signed_in_that_cannot_read_the_source_is_reported_kept_and_asked_a
 #[test]
 fn a_run_that_cannot_ask_refuses_a_source_no_held_account_can_read_naming_it() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
 
     let refused = reading(&machine, &on_github("Alice/dotfiles"), Asking::Impossible);
 
@@ -295,7 +291,7 @@ fn a_run_that_cannot_ask_refuses_a_source_no_held_account_can_read_naming_it() {
 #[test]
 fn a_sign_in_for_a_source_that_runs_past_its_deadline_is_abandoned() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
     machine.signs_in(ScriptedSignIn::OutOfTime);
 
     let refused = reading(&machine, &on_github("Alice/dotfiles"), Asking::Possible);
@@ -322,7 +318,7 @@ fn planning(machine: &FakeMachine, source: &ConfigurationSource) -> PlannedReade
 #[test]
 fn a_plan_whose_source_no_held_account_can_read_reports_the_sign_in_and_signs_in_no_one() {
     let machine = FakeMachine::default();
-    with_gh(&machine);
+    machine.holds_gh();
 
     let planned = planning(&machine, &on_github("Alice/dotfiles"));
 
