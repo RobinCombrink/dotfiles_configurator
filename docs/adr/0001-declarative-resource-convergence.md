@@ -46,10 +46,9 @@ own presence, by whatever means suits its kind.
   pipeline by which resource kinds are discovered, and closing it would stop new capabilities
   appearing. A command may declare a presence check; one without a check has drift on every
   run, which is the honest default for something not yet understood.
-- **Notices are not resources.** The reminders currently expressed as interactive `echo`
-  commands stop pretending to be work.
-- **Ordering becomes load-bearing.** A change set is ordered, so the `HashMap` that currently
-  determines execution order has to go — it also made dry-run output unstable and therefore
-  undiffable, which a change set cannot be.
+- **Notices are not resources.** A reminder to a person is a notice, never a command that echoes
+  it.
+- **Ordering is load-bearing.** A change set is ordered, so nothing that decides execution order may
+  be an unordered collection, which would also make a plan's output unstable and undiffable.
 - A resource kind is only as good as its state reader. Adding a kind means answering "how is
   this read back?" first; a kind that cannot answer belongs as a command until it can.

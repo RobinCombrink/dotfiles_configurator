@@ -28,7 +28,7 @@ Alongside them, **notices** carry messages about things the tool cannot do. They
 
 ## Running locally
 
-Requires the GitHub CLI (`gh`) to be installed and authenticated wherever a run reaches GitHub: reading configurations from a `github:` source, cloning a repository, asking where the branch a repository declares is, or installing an application from a release. Credentials are obtained at the moment they are needed, so planning against a `local:` source asks for none unless a repository it declares names a branch.
+An apply installs its own GitHub CLI (`gh`) before it reads any configuration source, and asks at a terminal for each estate sign-in the run needs. A run that cannot ask refuses the sign-in and names the account. A plan writes nothing: where `gh` is absent, whatever the source, or the source needs a sign-in, it reports that and stops there.
 
 A configuration declaring a command or check in the `power_shell` shell requires PowerShell 7 (`pwsh`) on the path, not Windows PowerShell 5.1; one declaring the `bash` shell requires `bash`, and one declaring `wsl` requires `wsl`. Where the program is absent, that entry is planned as blocked rather than failed.
 

@@ -4,12 +4,11 @@ status: accepted
 
 # Every unreadable configuration is reported, and none is applied
 
-A run reads several configurations — a machine takes the generic one plus the one for its class,
-each from its own repository. When one of them cannot be read, two things follow.
+A run reads several configurations and applies every one whose selector selects the machine. When
+one of them cannot be read, two things follow.
 
 **No configuration is applied.** The desired state is the merge of all of them, so a configuration
-that could not be read leaves a desired state nobody wrote: resources missing, and the machine
-settings possibly taken from a configuration that was never meant to supply them alone. Converging
+that could not be read leaves a desired state nobody wrote, with resources missing. Converging
 towards that is worse than converging towards nothing, because a person reading the change set has
 no way to see which declarations are absent. A run that cannot read every configuration it was
 given therefore reports and exits non-zero without reading the machine at all.

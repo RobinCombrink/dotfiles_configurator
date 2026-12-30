@@ -16,19 +16,8 @@ The compiler holds the rule for the reason types themselves: with no conversion 
 convergence site can hand one prose. That a remaining `String` field holds only foreign text — a
 child's standard error, a version cell from a listing, a line a tool printed — sits on discipline.
 
-## The one admitted exception
-
-Every `ReadMachine` method returns `anyhow::Result`, so a machine read that fails reaches convergence
-only as an error chain, and convergence can hold it only as text. That text is held by `ReadFailure`,
-whose single constructor takes `&anyhow::Error` and keeps the whole chain. It appears in
-`UnreadableReason` as the one variant `ReadFailed`, and in a workspace binary's staleness where the
-commit it reports or its own `--version` could not be read. No convergence site composes prose
-around it.
-The chain still carries this program's own sentences, and no test can tell one read failure from
-another. What a read failure is — a fact enum per reader, one shared vocabulary, or the chain kept as
-the reader's report — retypes the `ReadMachine` seam, and is left to the change that retypes it,
-since a machine read's failure crossing into convergence as a rendered chain is that seam's
-question rather than a reason's.
+A machine read that fails is held the same way, as the facts its reader held, which
+[ADR 0045](0045-a-read-failure-is-the-facts-the-reader-that-failed-held.md) decides.
 
 ## Considered options
 
@@ -42,9 +31,8 @@ question rather than a reason's.
 
 ## Consequences
 
-- **A rendered reason may read differently where the old text was produced by joining**: the read
-  failures that were prefixed by their site now render as the chain alone, a failed `--version`
-  request of a workspace binary names the argument rather than the binary, which the line already
-  names, and a version cargo lists that cannot be read is shown without the parser's account of
-  why. Every resource name, version and path a reported line showed it still shows.
+- **A rendered reason may read differently where the old text was produced by joining**: a failed
+  `--version` request of a workspace binary names the argument rather than the binary, which the line
+  already names, and a version cargo lists that cannot be read is shown without the parser's account
+  of why. Every resource name, version and path a reported line showed it still shows.
 - **A new kind of drift is a new variant**, with its rendering beside it and its tests on its facts.

@@ -5,16 +5,16 @@ status: accepted
 # One name for the tool and everything it owns
 
 The crate, the binary, the release asset and the directory the tool owns on a machine all spell
-`dotfiles_configurator`. An invocation reads `dotfiles_configurator plan --context personal`, and
-the tool's own files live under `~/.dotfiles_configurator`, which holds `bin` and `logs`.
+`dotfiles_configurator`. An invocation reads
+`dotfiles_configurator plan --machine personal --host workstation`, and the tool's own files
+live under `~/.dotfiles_configurator`, which holds `bin` and `logs`.
 
-The binary was `dotfiles`, which is the name of a different thing. `dotfiles_repository` is a
-field of every configuration and **Dotfiles repository** is a term in the glossary, so a program
-called `dotfiles` and a directory called `~/.dotfiles` both name the repository this tool reads
-rather than the tool that reads it. One of the two has to move, and the repository is named by
-every configuration while the binary is named by nothing yet: measured 2026-08-07, neither
-`dotfiles` nor `dotfiles_configurator` resolves on this machine's search path, so no installed
-machine depends on the old spelling.
+The binary was `dotfiles`, which is the name of a different thing. **Dotfiles repository** is a
+term in the glossary, so a program called `dotfiles` and a directory called `~/.dotfiles` both name
+the repository this tool reads rather than the tool that reads it. One of the two has to move, and
+the binary is named by nothing yet: measured 2026-08-07, neither `dotfiles` nor
+`dotfiles_configurator` resolves on this machine's search path, so no installed machine depends on
+the old spelling.
 
 The tool owning a directory follows from having somewhere to put a released binary. A destination
 must be on the search path without presupposing anything the tool itself installs, which rules out

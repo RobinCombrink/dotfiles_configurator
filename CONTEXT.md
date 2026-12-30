@@ -140,7 +140,7 @@ _Avoid_: program, app, software, tool
 
 **Installer**:
 The shape of an application that is downloaded and run, and whose presence the machine cannot be
-asked about directly. The original meaning of application, now one of two.
+asked about directly.
 _Avoid_: setup, package, executable
 
 **Released binary**:
@@ -163,11 +163,8 @@ machine and other installers write there too.
 _Avoid_: env var, setting, PATH entry
 
 **Cargo binaries first**:
-The resource no configuration declares: the cargo binaries directory as the first entry of the
-Machine PATH, in every Windows change set holding a cargo package or a workspace member. Windows
-places the Machine PATH ahead of the User PATH, so without it a program of the same name on a
-Machine PATH entry shadows a cargo binary. Only an administrator writes the Machine PATH, so an
-unelevated apply settles it in the elevated batch.
+The resource no configuration declares, whose desired state is the cargo binaries directory as the
+first entry of the Machine PATH.
 _Avoid_: search path entry, cargo PATH fix
 
 **Identity**:
@@ -198,8 +195,7 @@ _Avoid_: available, satisfied, unblocked
 An author-declared test that establishes whether a resource is already in its desired state,
 used where the machine cannot be asked directly. Chosen from a fixed set of forms rather than
 written as arbitrary shell, so that most checks cannot change the machine they are asking
-about. Required on an installer; optional on a command, and a command without one has drift
-on every run. Unavailable on a released binary, which is asked for its version instead.
+about.
 _Avoid_: guard, precondition, unless, creates
 
 **Candidate**:
@@ -241,12 +237,20 @@ to the set, so configurations read together may state different ones.
 _Avoid_: schema version, format version, revision
 
 **Unreadable**:
-Describes a configuration a run could not turn into desired state, of which none is applied. Three
-causes with three closures: **malformed** is a fault in the repository it was read from and a
-person resolves it; **too new** is a fault in the build reading it and the program resolves it by
-updating itself; **too old** is a document this build has outgrown, and a person resolves it by
-running an intervening build once or by rewriting the document.
+Describes a configuration a run could not turn into desired state.
 _Avoid_: invalid, broken, corrupt
+
+**Malformed**:
+Describes an **unreadable** configuration whose own text is at fault.
+_Avoid_: invalid, corrupt
+
+**Too new**:
+Describes an **unreadable** configuration whose **generation** is above the build reading it.
+_Avoid_: unsupported, newer version
+
+**Too old**:
+Describes an **unreadable** configuration whose **generation** the build reading it has outgrown.
+_Avoid_: unsupported, outdated, legacy
 
 **Environment failure**:
 Describes a configuration source a run could not reach, as opposed to a configuration it reached
@@ -277,21 +281,27 @@ with no precedence between them, and refuses only a machine none selects.
 _Avoid_: context, environment, mode, tier, scope, everywhere
 
 **Machine class**:
-Whose work this machine does — `personal` or `work` — a **label**. It says nothing about where a
-repository clones: that follows the estate keying the repository's owner.
+Whose work this machine does, a **label**. It says nothing about where a repository clones: that
+follows the estate keying the repository's owner. Defined by `MachineClass`.
 _Avoid_: context, machine type, environment, profile
 
 **Host**:
-What this machine can do — `workstation` or `cloud` — a **label** beside the class. A workstation
-has a human at it, credentials and services that outlive a run; a cloud host is an ephemeral VM
-with none of them, reaching GitHub only through its session's proxy.
+What this machine can do, a **label** beside the class. Defined by `Host`.
 _Avoid_: platform, environment, machine type, runner
 
+**Workstation**:
+A **host** with a human at it, credentials, and services that outlive a run.
+_Avoid_: desktop, laptop, local machine
+
+**Cloud host**:
+A **host** that is an ephemeral VM with no human at it, no credentials and no services that outlive
+a run, reaching GitHub only through its session's proxy.
+_Avoid_: runner, container, remote machine
+
 **Configuration source**:
-Where configurations are read from — a local directory, or a directory in a GitHub repository. Every
-`*.dotconfig.json` directly in it is read and subdirectories are not descended into. It does not
-decide which configurations apply, which each one's selector decides; it does decide where their
-files come from, a configuration's dotfiles being held by the repository it was written in.
+Where configurations are read from — a local directory, or a directory in a GitHub repository. It
+does not decide which configurations apply, which each one's **selector** decides; it does decide
+their **files root**.
 _Avoid_: config location, provider, backend
 
 **GitHub account**:
@@ -334,8 +344,7 @@ _Avoid_: bank size, slot count, panes
 
 **Recorded run**:
 The machine class and the configuration sources the run that wrote the machine manifest was given,
-carried in the manifest. A plan naming no machine plans exactly that, and a machine whose manifest
-records none refuses such a plan rather than assuming a class.
+carried in the manifest.
 _Avoid_: last run, saved arguments, defaults
 
 **Estate**:
@@ -357,8 +366,7 @@ _Avoid_: home, install directory, data directory
 
 **Credential**:
 What reaches GitHub as an account: the account an estate answers with for a **subject**, an
-**access** and a directory, and the token gh's keyring holds for that account. A read may go
-without one, anonymously; a write never does.
+**access** and a directory, and the token gh's keyring holds for that account.
 _Avoid_: token (bare), login, auth, secret
 
 **Subject**:
@@ -367,8 +375,7 @@ unowned, and so is a call naming no repository made where no origin names an own
 _Avoid_: target, resource, repository
 
 **Access**:
-Whether an access to GitHub reads or writes. A read is answered with an account or anonymously, a
-write with an account or a refusal naming its subject, never the other way round.
+Whether an access to GitHub reads or writes.
 _Avoid_: permission, scope, mode
 
 **Reach**:

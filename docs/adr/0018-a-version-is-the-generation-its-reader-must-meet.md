@@ -5,9 +5,10 @@ status: accepted
 # A version is the generation its reader must meet
 
 A configuration's `version` states the lowest generation of this program that can read it, rather
-than the generation it was written against. A build reads any configuration whose stated
-generation is at or below its own, migrating older shapes forward as it reads them, and refuses
-one above by naming both generations.
+than the generation it was written against. A build reads a configuration stating its own
+generation or the one below, migrating the older shape forward as it reads it, and refuses any
+other by naming both generations. How far back a build reads is decided by
+[ADR 0026](0026-a-build-reads-one-generation-back-and-rewrites-what-it-can.md).
 
 The field was an exact identity, and an exact identity describes the wrong thing. A configuration
 using only long-standing shapes is readable by every build from the generation that introduced
@@ -45,9 +46,10 @@ serialisation library already in use.
 
 ## Consequences
 
-- **Every migration is permanent.** A conversion written once is carried forever and is exercised
-  by a test, because the documents it exists for are the ones nobody is looking at.
-- **Two configurations read together may state different generations**, and both are read when
-  both are at or below the build. A floor is a property of each document rather than of the set.
+- **A migration is exercised by a test**, because the documents it exists for are the ones nobody is
+  looking at.
+- **Two configurations read together may state different generations**, and both are read when each
+  states the build's generation or the one below. A floor is a property of each document rather than
+  of the set.
 - **A refusal names the generation required and the generation available**, which is what makes it
   actionable rather than a parse error.

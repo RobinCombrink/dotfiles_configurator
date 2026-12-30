@@ -27,9 +27,8 @@ single-reader holder cannot hold another reader's failure, and with no conversio
 convergence site can receive prose. That a `String` field holds only foreign program output sits
 on discipline.
 
-This supersedes the read-failure exception of
-[ADR 0044](0044-a-reason-carries-facts-and-is-rendered-only-where-it-is-shown.md). The write side,
-`WriteMachine`'s errors, stays `anyhow`.
+[ADR 0044](0044-a-reason-carries-facts-and-is-rendered-only-where-it-is-shown.md) holds the same
+rule for every other reason. The write side, `WriteMachine`'s errors, stays `anyhow`.
 
 ## Considered options
 

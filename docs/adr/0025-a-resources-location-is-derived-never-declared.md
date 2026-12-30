@@ -4,12 +4,11 @@ status: accepted
 
 # A resource's location is derived, never declared
 
-`MachineSettings` names a repositories directory and a dotfiles repository, and a configuration
-declares both. Every real value of both turns out to be a hand-typed copy of something the run
-already holds: the repositories directory repeats one root across every configuration on the
-machine, and the dotfiles repository names the repository the configuration was written in, which
-is the source it was read from. A copy of a value is executable in a way a copy of prose is not —
-it can disagree, and nothing reads the disagreement.
+A repositories directory and a dotfiles repository declared by a configuration are each a hand-typed
+copy of something the run already holds: the repositories directory repeats one root across every
+configuration on the machine, and the dotfiles repository names the repository the configuration was
+written in, which is the source it was read from. A copy of a value is executable in a way a copy of
+prose is not — it can disagree, and nothing reads the disagreement.
 
 So no location is declared. A clone's directory is an estate root: the repositories root, a
 platform constant, joined with the name of the estate keying the repository's owner, else of the
@@ -26,9 +25,9 @@ the personal estate's root wherever it is applied.
 
 ## Considered options
 
-- **A whole absolute path declared per configuration**, which is today's shape. The root repeats
-  identically in every configuration, and a work configuration written in an employer's repository
-  would declare the root of a disk that repository does not own.
+- **A whole absolute path declared per configuration.** The root repeats identically in
+  every configuration, and a work configuration written in an employer's repository would declare
+  the root of a disk that repository does not own.
 - **An estate root declared per configuration, checked against its context.** Makes a
   configuration declaring `work` with an estate root of `Personal` expressible, so something has to
   reject it — the illegal state manufactured by making a derivable value settable.
