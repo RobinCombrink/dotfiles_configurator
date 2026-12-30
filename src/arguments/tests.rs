@@ -137,6 +137,17 @@ fn refusal_of(arguments: &[&str]) -> clap::error::ErrorKind {
     .kind()
 }
 
+fn flags_missing_from(arguments: &[&str]) -> Vec<String> {
+    let refusal = Arguments::parsed_from(
+        std::iter::once("dotfiles_configurator").chain(arguments.iter().copied()),
+    )
+    .expect_err("the arguments were accepted");
+    match refusal.get(clap::error::ContextKind::InvalidArg) {
+        Some(clap::error::ContextValue::Strings(missing)) => missing.clone(),
+        other => panic!("no flag was named as missing, but {other:?}"),
+    }
+}
+
 #[test]
 fn the_machine_and_host_named_together_decide_which_configurations_apply() {
     assert_eq!(
@@ -149,26 +160,26 @@ fn the_machine_and_host_named_together_decide_which_configurations_apply() {
 }
 
 #[test]
-fn a_machine_named_without_its_host_is_refused() {
+fn a_machine_named_without_its_host_is_refused_naming_the_flag_to_add() {
     assert_eq!(
-        refusal_of(&["apply", "--machine", "work"]),
-        clap::error::ErrorKind::MissingRequiredArgument
+        flags_missing_from(&["apply", "--machine", "work"]),
+        ["--host <HOST>"]
     );
     assert_eq!(
-        refusal_of(&["plan", "--machine", "personal"]),
-        clap::error::ErrorKind::MissingRequiredArgument
+        flags_missing_from(&["plan", "--machine", "personal"]),
+        ["--host <HOST>"]
     );
 }
 
 #[test]
-fn a_host_named_without_its_machine_is_refused() {
+fn a_host_named_without_its_machine_is_refused_naming_the_flag_to_add() {
     assert_eq!(
-        refusal_of(&["apply", "--host", "cloud"]),
-        clap::error::ErrorKind::MissingRequiredArgument
+        flags_missing_from(&["apply", "--host", "cloud"]),
+        ["--machine <MACHINE>"]
     );
     assert_eq!(
-        refusal_of(&["plan", "--host", "workstation"]),
-        clap::error::ErrorKind::MissingRequiredArgument
+        flags_missing_from(&["plan", "--host", "workstation"]),
+        ["--machine <MACHINE>"]
     );
 }
 
