@@ -676,15 +676,9 @@ fn requirement_is_met(
         Requirement::DartBinariesOnSearchPath => Ok(readings
             .search_path()?
             .carries(&machine.dart_locations().binaries())),
-        Requirement::SignedIn { account, .. } => {
-            Ok(readings.sign_ins.read()?.assessed.iter().any(|sign_in| {
-                sign_in
-                    .account
-                    .as_declared()
-                    .eq_ignore_ascii_case(account.as_ref())
-                    && sign_in.standing == SignInStanding::Held
-            }))
-        }
+        Requirement::SignedIn { account, .. } => Ok(readings
+            .sign_in_of(account)?
+            .is_some_and(|sign_in| sign_in.standing == SignInStanding::Held)),
     }
 }
 
