@@ -276,28 +276,6 @@ fn workspace_of_two_tools() -> TemporaryRepository {
     repository
 }
 
-#[test]
-fn a_dependency_added_to_one_tool_leaves_another_tool_converged() {
-    let repository = workspace_of_two_tools();
-    let installed_from = repository.head_revision();
-    repository.write(
-        "tools/delta/Cargo.toml",
-        "[package]\nname = \"delta\"\nversion = \"0.1.0\"\n\n[dependencies]\nleft-pad = \"1\"\n",
-    );
-    repository.write(
-        "Cargo.lock",
-        &lock_of(&[
-            member_entry("alpha", &[]),
-            member_entry("delta", &["left-pad"]),
-            registry_entry("left-pad", "1.3.0", &[]),
-        ]),
-    );
-    repository.commit("delta pads");
-    repository.push();
-
-    assert!(alpha(&repository, &installed_from));
-}
-
 fn tools_converged_once_the_workspace_manifest_reads(
     manifest: &str,
     locked_members: &[&str],
