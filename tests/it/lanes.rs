@@ -640,7 +640,7 @@ async fn a_declared_command_runs_only_once_every_other_entry_has_ended() {
 }
 
 #[tokio::test]
-async fn the_downloads_overlap_one_another_and_end_before_any_lane_begins() {
+async fn the_downloads_overlap_one_another() {
     let journal = journal_of_applying(&machine_lacking_every_entry()).await;
 
     assert!(
@@ -648,6 +648,12 @@ async fn the_downloads_overlap_one_another_and_end_before_any_lane_begins() {
         "{:#?}",
         journal.0
     );
+}
+
+#[tokio::test]
+async fn every_download_ends_before_any_lane_begins() {
+    let journal = journal_of_applying(&machine_lacking_every_entry()).await;
+
     let downloaded = journal
         .ended("download Neovim")
         .max(journal.ended(&ripgrep_download()));
