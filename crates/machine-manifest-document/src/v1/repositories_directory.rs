@@ -1,21 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 
 use crate::NotRooted;
 
-/// ```
-/// use std::path::PathBuf;
-///
-/// use machine_manifest_document::v1::RepositoriesDirectory;
-///
-/// assert!(RepositoriesDirectory::try_from(PathBuf::from("/repositories/Personal")).is_ok());
-/// assert!(RepositoriesDirectory::try_from(PathBuf::from("Repositories")).is_err());
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
+#[derive(Debug, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct RepositoriesDirectory(PathBuf);
+pub(crate) struct RepositoriesDirectory(PathBuf);
 
 impl TryFrom<PathBuf> for RepositoriesDirectory {
     type Error = NotRooted;
@@ -29,7 +20,7 @@ impl TryFrom<PathBuf> for RepositoriesDirectory {
 }
 
 impl RepositoriesDirectory {
-    pub fn as_path(&self) -> &Path {
+    pub(crate) fn as_path(&self) -> &Path {
         &self.0
     }
 }
@@ -38,25 +29,5 @@ impl<'de> Deserialize<'de> for RepositoriesDirectory {
     fn deserialize<Input: Deserializer<'de>>(deserializer: Input) -> Result<Self, Input::Error> {
         let directory = PathBuf::deserialize(deserializer)?;
         Self::try_from(directory).map_err(serde::de::Error::custom)
-    }
-}
-
-#[cfg(feature = "schema")]
-impl schemars::JsonSchema for RepositoriesDirectory {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "RepositoriesDirectory".into()
-    }
-
-    fn schema_id() -> std::borrow::Cow<'static, str> {
-        concat!(module_path!(), "::RepositoriesDirectory").into()
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "type": "string",
-            "description": "The directory this machine's class of repositories is cloned \
-                            into, rooted at a filesystem root; the directory above it is where \
-                            discovery starts.",
-        })
     }
 }

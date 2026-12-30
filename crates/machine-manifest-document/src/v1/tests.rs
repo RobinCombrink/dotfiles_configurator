@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use serde_json::json;
 
 use super::*;
@@ -18,16 +20,6 @@ fn written() -> serde_json::Value {
 
 fn decoded(document: serde_json::Value) -> Result<Document, serde_json::Error> {
     serde_json::from_value(document)
-}
-
-#[test]
-fn a_manifest_reads_back_as_the_document_it_was_written_from() {
-    let document = decoded(written()).expect("a written manifest");
-
-    assert_eq!(
-        serde_json::to_value(&document).expect("a manifest serialises"),
-        written()
-    );
 }
 
 #[test]
@@ -88,17 +80,13 @@ fn a_manifest_naming_no_slots_per_bank_decodes_as_naming_none() {
 }
 
 #[test]
-fn a_manifest_naming_its_slots_per_bank_reads_back_as_it_was_written() {
+fn a_manifest_naming_its_slots_per_bank_decodes_as_naming_them() {
     let mut naming = written();
     naming["machine"]["slots_per_bank"] = json!(2);
 
-    let document = decoded(naming.clone()).expect("a manifest naming two slots per bank");
+    let document = decoded(naming).expect("a manifest naming two slots per bank");
 
     assert_eq!(document.machine.slots_per_bank, Some(SlotsPerBank::Two));
-    assert_eq!(
-        serde_json::to_value(&document).expect("a manifest serialises"),
-        naming
-    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ publish = false
 description = "The machine manifest as dotfiles_configurator writes it and every tool reads it: its class and host labels, where this machine keeps its repositories, its estates' names, how many slots a bank holds, and the sources of the run that wrote it, read at either generation."
 
 [features]
-schema = ["dep:schemars", "github-owner/schema"]
+schema = ["dep:schemars"]
 
 [dependencies]
 github-owner = { path = "../github-owner" }
