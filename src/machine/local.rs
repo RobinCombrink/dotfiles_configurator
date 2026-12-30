@@ -22,13 +22,12 @@ use {
             incoming_name,
             invocation::without_terminal_prompts,
             partial_download_path,
-            release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
+            release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::{SignInStanding, gh_within},
         reporting::{Advancing, RunReport, entry_of_this_task},
-        version::Version,
     },
     anyhow::{Context, Result, anyhow, bail},
     estates::ReadAnswer,
@@ -59,8 +58,6 @@ pub mod member_build;
 #[cfg(target_family = "windows")]
 pub mod privileges;
 pub mod workspace;
-
-const NOTHING_PUBLISHED: u16 = 404;
 
 pub struct LocalMachine<'report> {
     home_directory: PathBuf,
@@ -1142,18 +1139,7 @@ impl ReadMachine for LocalMachine<'_> {
                 crate_name: crate_name.clone(),
                 error: Arc::new(error),
             })?;
-        let status = response.status();
-        if status.as_u16() == NOTHING_PUBLISHED {
-            return Err(CrateIndexReadFailure::NoCrateNamed {
-                crate_name: crate_name.clone(),
-            });
-        }
-        if !status.is_success() {
-            return Err(CrateIndexReadFailure::Refused {
-                crate_name: crate_name.clone(),
-                status,
-            });
-        }
+        crate_index_reading::listing_answered_with(crate_name, response.status())?;
 
         let index_file =
             response
@@ -1675,37 +1661,24 @@ async fn latest_release_through(
 
     let release = match asked {
         Ok(release) => release,
-        Err(octocrab::Error::GitHub { source, .. })
-            if source.status_code.as_u16() == NOTHING_PUBLISHED =>
-        {
-            return Ok(None);
-        }
         Err(error) => {
-            return Err(ReleaseReadFailure::Unasked {
-                repository: repository.clone(),
-                error: Arc::new(error),
-            });
+            let refused_with = match &error {
+                octocrab::Error::GitHub { source, .. } => Some(source.status_code),
+                _ => None,
+            };
+            return release_reading::without_a_release(repository, refused_with, error);
         }
     };
 
-    let Ok(version) = Version::try_from(release.tag_name.as_str()) else {
-        return Err(ReleaseReadFailure::TaggedAnUnreadableVersion {
-            repository: repository.clone(),
-            tag: release.tag_name,
-        });
-    };
-
-    Ok(Some(ReleaseReading {
-        version,
-        assets: release
-            .assets
-            .into_iter()
-            .map(|asset| ReleaseAsset {
-                name: asset.name,
-                download_url: asset.browser_download_url,
-            })
-            .collect(),
-    }))
+    let assets = release
+        .assets
+        .into_iter()
+        .map(|asset| ReleaseAsset {
+            name: asset.name,
+            download_url: asset.browser_download_url,
+        })
+        .collect();
+    ReleaseReading::tagged(repository, release.tag_name, assets).map(Some)
 }
 
 fn is_gh_entry(name: &str) -> bool {

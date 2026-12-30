@@ -4,6 +4,7 @@ use {
         version::Version,
     },
     estates::Account,
+    reqwest::StatusCode,
     std::{fmt::Display, sync::Arc},
     url::Url,
 };
@@ -20,7 +21,35 @@ pub struct ReleaseReading {
     pub assets: Vec<ReleaseAsset>,
 }
 
+pub fn without_a_release(
+    repository: &GitHubRepository,
+    refused_with: Option<StatusCode>,
+    error: octocrab::Error,
+) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+    match refused_with {
+        Some(StatusCode::NOT_FOUND) => Ok(None),
+        _ => Err(ReleaseReadFailure::Unasked {
+            repository: repository.clone(),
+            error: Arc::new(error),
+        }),
+    }
+}
+
 impl ReleaseReading {
+    pub fn tagged(
+        repository: &GitHubRepository,
+        tag: String,
+        assets: Vec<ReleaseAsset>,
+    ) -> Result<Self, ReleaseReadFailure> {
+        match Version::try_from(tag.as_str()) {
+            Ok(version) => Ok(Self { version, assets }),
+            Err(_) => Err(ReleaseReadFailure::TaggedAnUnreadableVersion {
+                repository: repository.clone(),
+                tag,
+            }),
+        }
+    }
+
     pub fn asset_matching(&self, pattern: &AssetPattern) -> Result<&ReleaseAsset, NoMatchingAsset> {
         self.assets
             .iter()

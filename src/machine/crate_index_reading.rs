@@ -118,6 +118,25 @@ pub fn index_file_of(crate_name: &CrateName) -> String {
     }
 }
 
+// 2026-10-06: a crate crates.io does not hold answered 404.
+pub fn listing_answered_with(
+    crate_name: &CrateName,
+    status: StatusCode,
+) -> Result<(), CrateIndexReadFailure> {
+    if status == StatusCode::NOT_FOUND {
+        return Err(CrateIndexReadFailure::NoCrateNamed {
+            crate_name: crate_name.clone(),
+        });
+    }
+    if !status.is_success() {
+        return Err(CrateIndexReadFailure::Refused {
+            crate_name: crate_name.clone(),
+            status,
+        });
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct ListedVersion {
     vers: String,
@@ -125,8 +144,7 @@ struct ListedVersion {
 }
 
 // 2026-10-06: `https://index.crates.io/ri/pg/ripgrep` held one JSON object per line, one per
-// published version, carrying the version as `vers` and a boolean `yanked`, and a crate crates.io
-// does not hold answered 404.
+// published version, carrying the version as `vers` and a boolean `yanked`.
 pub fn newest_listed(
     crate_name: &CrateName,
     index_file: &str,

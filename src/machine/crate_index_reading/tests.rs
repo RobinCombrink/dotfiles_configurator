@@ -1,7 +1,35 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
 fn ripgrep() -> CrateName {
     CrateName::from("ripgrep")
+}
+
+#[test]
+fn a_crate_answered_with_404_is_one_crates_io_does_not_hold() {
+    let refusal = listing_answered_with(&ripgrep(), StatusCode::NOT_FOUND).unwrap_err();
+
+    let CrateIndexReadFailure::NoCrateNamed { crate_name } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(crate_name, ripgrep());
+}
+
+proptest! {
+    #[test]
+    fn a_listing_is_there_to_read_exactly_when_crates_io_answers_with_success(
+        code in (100_u16..1000).prop_filter("404 has a rule of its own", |code| *code != 404),
+    ) {
+        let answered = StatusCode::from_u16(code).unwrap();
+
+        match listing_answered_with(&ripgrep(), answered) {
+            Ok(()) => prop_assert!((200..300).contains(&code)),
+            Err(CrateIndexReadFailure::Refused { status, .. }) => {
+                prop_assert!(!(200..300).contains(&code));
+                prop_assert_eq!(status, answered);
+            }
+            Err(other) => prop_assert!(false, "{:?}", other),
+        }
+    }
 }
 
 fn listed(lines: &[(&str, bool)]) -> String {
