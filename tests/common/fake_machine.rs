@@ -16,12 +16,12 @@ use {
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
-            Batched, CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, ElevatedBatch,
-            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, HeadUnread,
-            HeldReason, MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
-            ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
-            ResolvedCargoSource, VersionReportFailure, WorkspaceBuild, WriteInvocation,
-            WriteMachine,
+            Batched, CommandOutput, ContentDigest, DisplacingInvocation, Downloaded,
+            DownloadedFile, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Exited,
+            FileReadFailure, HeadUnread, HeldReason, MemberInstall, OsError, Placement,
+            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
+            Replacement, ReplacingInvocation, ResolvedCargoSource, VersionReportFailure,
+            WorkspaceBuild, WriteInvocation, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -2604,7 +2604,7 @@ impl WriteMachine for FakeMachine {
             }
             Ok(Downloaded::fetched(
                 installer.clone(),
-                home_directory_path().join("Downloads").join(&name),
+                DownloadedFile::in_a_folder_of_its_own(&name)?,
             ))
         })
         .await
@@ -2626,7 +2626,7 @@ impl WriteMachine for FakeMachine {
 
             Ok(Placement::Refused(PrivilegeRefusal {
                 work: ElevatedWork::Installer {
-                    installer_path: downloaded.file().to_path_buf(),
+                    installer_path: downloaded.path().to_path_buf(),
                     digest: ContentDigest::of(installer.name.to_string().as_bytes())?,
                 },
                 os_error: ELEVATION_REQUIRED,
@@ -2674,7 +2674,7 @@ impl WriteMachine for FakeMachine {
             }
             Ok(Downloaded::fetched(
                 binary.clone(),
-                home_directory_path().join("Downloads").join(&asset.name),
+                DownloadedFile::in_a_folder_of_its_own(&asset.name)?,
             ))
         })
         .await

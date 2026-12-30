@@ -6,7 +6,7 @@ use {
             withdrawal::{Withdrawal, claimed_binary_files},
         },
         machine::{
-            INCOMING_SUFFIX, PARTIAL_DOWNLOAD_SUFFIX, ReadMachine, SUPERSEDED_SUFFIX,
+            INCOMING_SUFFIX, ReadMachine, SUPERSEDED_SUFFIX,
             workspace_reading::{Revision, WorkspaceReadFailure},
         },
     },
@@ -132,7 +132,7 @@ pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>)
 }
 
 pub fn binary_named_by(file_name: &str) -> Option<BinaryName> {
-    let left_by_a_write = [SUPERSEDED_SUFFIX, INCOMING_SUFFIX, PARTIAL_DOWNLOAD_SUFFIX]
+    let left_by_a_write = [SUPERSEDED_SUFFIX, INCOMING_SUFFIX]
         .iter()
         .any(|suffix| file_name.ends_with(suffix));
     if left_by_a_write {

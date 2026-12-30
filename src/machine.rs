@@ -26,6 +26,7 @@ use {
         sync::Arc,
         time::Duration,
     },
+    tempfile::TempDir,
 };
 
 pub mod build_cache;
@@ -231,8 +232,6 @@ pub fn incoming_name(destination: &Path) -> PathBuf {
     destination.with_file_name(name)
 }
 
-pub const PARTIAL_DOWNLOAD_SUFFIX: &str = ".partial";
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HeadUnread {
     #[error("{0}")]
@@ -241,21 +240,34 @@ pub enum HeadUnread {
     Unasked(String),
 }
 
-pub fn partial_download_path(destination: &Path) -> PathBuf {
-    let mut name = destination.file_name().unwrap_or_default().to_os_string();
-    name.push(PARTIAL_DOWNLOAD_SUFFIX);
+#[derive(Debug)]
+pub struct DownloadedFile {
+    _folder: TempDir,
+    path: PathBuf,
+}
 
-    destination.with_file_name(name)
+impl DownloadedFile {
+    pub fn in_a_folder_of_its_own(name: &str) -> io::Result<Self> {
+        let folder = tempfile::tempdir()?;
+        Ok(Self {
+            path: folder.path().join(name),
+            _folder: folder,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 #[derive(Debug)]
 pub struct Downloaded<Declared> {
     declared: Declared,
-    file: PathBuf,
+    file: DownloadedFile,
 }
 
 impl<Declared> Downloaded<Declared> {
-    pub fn fetched(declared: Declared, file: PathBuf) -> Self {
+    pub fn fetched(declared: Declared, file: DownloadedFile) -> Self {
         Self { declared, file }
     }
 
@@ -263,8 +275,12 @@ impl<Declared> Downloaded<Declared> {
         &self.declared
     }
 
-    pub fn file(&self) -> &Path {
-        &self.file
+    pub fn path(&self) -> &Path {
+        self.file.path()
+    }
+
+    pub fn into_file(self) -> DownloadedFile {
+        self.file
     }
 }
 

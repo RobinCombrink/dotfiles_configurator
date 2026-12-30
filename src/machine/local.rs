@@ -7,12 +7,12 @@ use {
         },
         configuration_source::WriteSource,
         machine::{
-            CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, ElevatedBatch,
-            ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason, MemberInstall, OsError,
-            Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine,
-            RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX, Tool,
-            VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild, WriteInvocation,
-            WriteMachine,
+            CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, DownloadedFile,
+            ElevatedBatch, ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason,
+            MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
+            ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
+            SUPERSEDED_SUFFIX, Tool, VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild,
+            WriteInvocation, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -21,7 +21,6 @@ use {
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
             incoming_name,
             invocation::without_terminal_prompts,
-            partial_download_path,
             placing::{RunningImages, failure_after, refused},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
@@ -44,10 +43,10 @@ use {
         io::Read,
         path::{Path, PathBuf},
         process::{Command as ProcessCommand, Stdio},
-        sync::Arc,
+        sync::{Arc, Mutex, PoisonError},
         time::{Duration, Instant},
     },
-    tokio::io::{AsyncBufReadExt, AsyncRead},
+    tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt},
     url::Url,
 };
 
@@ -72,7 +71,7 @@ fn client_giving_up_after(silence: Duration) -> Result<Client> {
 pub struct LocalMachine<'report> {
     home_directory: PathBuf,
     tool_directory: PathBuf,
-    download_directory: PathBuf,
+    installers: Mutex<Vec<DownloadedFile>>,
     cargo_binaries_directory: PathBuf,
     http_client: Client,
     report: &'report RunReport,
@@ -85,8 +84,7 @@ impl<'report> LocalMachine<'report> {
             env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?;
 
         Ok(Self {
-            download_directory: dirs::download_dir()
-                .ok_or_else(|| anyhow!("Could not find the download directory"))?,
+            installers: Mutex::default(),
             cargo_binaries_directory: cargo_binaries_directory(&home_directory),
             home_directory,
             tool_directory,
@@ -120,13 +118,9 @@ impl<'report> LocalMachine<'report> {
         .await
     }
 
-    async fn download(&self, url: &Url, destination: &Path) -> Result<()> {
-        if let Some(parent_directory) = destination.parent() {
-            fs::create_dir_all(parent_directory)?;
-        }
-
-        let partial_path = partial_download_path(destination);
-        let _ = fs::remove_file(&partial_path);
+    async fn download(&self, url: &Url, name: &str) -> Result<DownloadedFile> {
+        let downloaded = DownloadedFile::in_a_folder_of_its_own(name)
+            .with_context(|| format!("Could not create a temporary folder for {name}"))?;
 
         let response = self
             .http_client
@@ -145,32 +139,21 @@ impl<'report> LocalMachine<'report> {
             .and_then(|length| length.to_str().ok())
             .and_then(|length| length.parse::<u64>().ok());
 
-        let name = destination
-            .file_name()
-            .unwrap_or(destination.as_os_str())
-            .to_string_lossy()
-            .into_owned();
-        let progress = self.report.advancing("downloading", &name, total_bytes);
+        let progress = self.report.advancing("downloading", name, total_bytes);
 
-        let mut partial_file = tokio::fs::File::create(&partial_path)
+        let mut file = tokio::fs::File::create(downloaded.path())
             .await
-            .with_context(|| format!("Could not create {}", partial_path.display()))?;
+            .with_context(|| format!("Could not create {}", downloaded.path().display()))?;
         let mut body = response.bytes_stream();
         while let Some(chunk) = body.next().await {
             let chunk = chunk.with_context(|| format!("Could not finish downloading {url}"))?;
             progress.inc(chunk.len() as u64);
-            tokio::io::copy(&mut chunk.as_ref(), &mut partial_file).await?;
+            file.write_all(&chunk).await?;
         }
-        drop(partial_file);
+        file.flush().await?;
         progress.finish(format!("downloaded {name}"));
 
-        fs::rename(&partial_path, destination).with_context(|| {
-            format!(
-                "Could not move {} into place at {}",
-                partial_path.display(),
-                destination.display()
-            )
-        })
+        Ok(downloaded)
     }
 
     async fn run_installer(&self, installer_path: &Path) -> Result<Placement> {
@@ -1273,13 +1256,17 @@ impl WriteMachine for LocalMachine<'_> {
             ),
         };
 
-        let installer_path = self.download_directory.join(file_name);
-        self.download(&url, &installer_path).await?;
-        Ok(Downloaded::fetched(installer.clone(), installer_path))
+        let file = self.download(&url, &file_name).await?;
+        Ok(Downloaded::fetched(installer.clone(), file))
     }
 
     async fn install_application(&self, downloaded: Downloaded<Installer>) -> Result<Placement> {
-        self.run_installer(downloaded.file()).await
+        let placement = self.run_installer(downloaded.path()).await;
+        self.installers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(downloaded.into_file());
+        placement
     }
 
     #[cfg(target_family = "windows")]
@@ -1297,9 +1284,8 @@ impl WriteMachine for LocalMachine<'_> {
         binary: &ReleasedBinary,
         asset: &ReleaseAsset,
     ) -> Result<Downloaded<ReleasedBinary>> {
-        let archive_path = self.download_directory.join(&asset.name);
-        self.download(&asset.download_url, &archive_path).await?;
-        Ok(Downloaded::fetched(binary.clone(), archive_path))
+        let file = self.download(&asset.download_url, &asset.name).await?;
+        Ok(Downloaded::fetched(binary.clone(), file))
     }
 
     fn sign_in_anyone(
@@ -1320,9 +1306,9 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
-        let archive_path = self.download_directory.join(&asset.name);
-        self.download(&asset.download_url, &archive_path).await?;
-        let contents = gh_out_of(&archive_path)?;
+        let archive = self.download(&asset.download_url, &asset.name).await?;
+        let contents = gh_out_of(archive.path())?;
+        drop(archive);
         if let Some(directory) = destination.parent() {
             fs::create_dir_all(directory)
                 .with_context(|| format!("Could not create {}", directory.display()))?;
@@ -1334,8 +1320,9 @@ impl WriteMachine for LocalMachine<'_> {
 
     fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {
         let binary = downloaded.declared();
-        let contents = read_archive_entry(downloaded.file(), &binary.entry)?;
+        let contents = read_archive_entry(downloaded.path(), &binary.entry)?;
         let installed_path = binary.path_within(&self.binaries_directory());
+        drop(downloaded);
 
         fs::create_dir_all(self.binaries_directory())
             .with_context(|| format!("Could not create {}", self.binaries_directory().display()))?;

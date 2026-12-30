@@ -1,10 +1,11 @@
 use {
     super::*,
     crate::{
-        configuration::{CargoPackage, CargoSource, Package, Resource},
+        configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource},
         convergence::Lane,
         reporting::{Entry, RunKind, Screen},
     },
+    tokio::io::AsyncReadExt,
 };
 
 fn a_binary_at(directory: &Path, name: &str, contents: &str) -> PathBuf {
@@ -114,20 +115,19 @@ fn what_is_left_behind_keeps_its_extension_so_the_search_path_cannot_invoke_it()
     );
 }
 
-#[test]
-fn an_interrupted_download_leaves_nothing_at_the_destination_a_later_run_could_read_as_finished() {
-    let directory = tempfile::tempdir().unwrap();
-    let destination = directory.path().join("rg.exe");
-    let partial_path = partial_download_path(&destination);
-    fs::write(&partial_path, "an interrupted body").unwrap();
-
-    assert!(!destination.exists());
-    assert_ne!(partial_path, destination);
+fn a_machine_in<'report>(directory: &Path, report: &'report RunReport) -> LocalMachine<'report> {
+    LocalMachine {
+        home_directory: directory.to_path_buf(),
+        tool_directory: directory.to_path_buf(),
+        installers: Mutex::default(),
+        cargo_binaries_directory: directory.to_path_buf(),
+        http_client: Client::default(),
+        report,
+        elevated: false,
+    }
 }
 
 async fn a_server_going_silent_after(answered: &'static str) -> Url {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -139,48 +139,113 @@ async fn a_server_going_silent_after(answered: &'static str) -> Url {
     Url::parse(&format!("http://{address}/rg.zip")).unwrap()
 }
 
+async fn a_server_answering(body: &'static str) -> Url {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.read(&mut [0_u8; 4096]).await.unwrap();
+        let length = body.len();
+        stream
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\n\r\n{body}").as_bytes(),
+            )
+            .await
+            .unwrap();
+    });
+    Url::parse(&format!("http://{address}/release.zip")).unwrap()
+}
+
 #[tokio::test]
-async fn a_download_whose_server_goes_silent_fails_and_leaves_nothing_at_the_destination() {
+async fn a_download_whose_server_goes_silent_fails() {
     for answered in [
         "",
         "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nhalf an archive",
     ] {
         let directory = tempfile::tempdir().unwrap();
-        let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Apply).unwrap();
+        let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
         let machine = LocalMachine {
-            home_directory: directory.path().to_path_buf(),
-            tool_directory: directory.path().to_path_buf(),
-            download_directory: directory.path().to_path_buf(),
-            cargo_binaries_directory: directory.path().to_path_buf(),
             http_client: client_giving_up_after(Duration::from_millis(50)).unwrap(),
-            report: &report,
-            elevated: false,
+            ..a_machine_in(directory.path(), &report)
         };
         let url = a_server_going_silent_after(answered).await;
-        let destination = directory.path().join("rg.zip");
 
-        let downloaded = tokio::time::timeout(
-            Duration::from_secs(30),
-            machine.download(&url, &destination),
-        )
-        .await
-        .expect("a silent server held the download");
+        let downloaded =
+            tokio::time::timeout(Duration::from_secs(30), machine.download(&url, "rg.zip"))
+                .await
+                .expect("a silent server held the download");
 
         let failure = downloaded.unwrap_err();
         let gave_up = failure
             .downcast_ref::<reqwest::Error>()
             .is_some_and(reqwest::Error::is_timeout);
         assert!(gave_up, "{failure:#}");
-        assert!(!destination.exists());
     }
 }
 
-#[test]
-fn a_partial_download_path_cannot_collide_with_a_destination_that_shares_a_stem() {
-    let exe = partial_download_path(Path::new("C:\\tools\\rg.exe"));
-    let zip = partial_download_path(Path::new("C:\\tools\\rg.zip"));
+#[tokio::test]
+async fn two_downloads_of_one_file_name_each_hold_their_own_content() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let machine = a_machine_in(directory.path(), &report);
+    let ripgrep = a_server_answering("ripgrep").await;
+    let neovim = a_server_answering("neovim").await;
 
-    assert_ne!(exe, zip);
+    let (ripgrep, neovim) = tokio::join!(
+        machine.download(&ripgrep, "release.zip"),
+        machine.download(&neovim, "release.zip")
+    );
+
+    let (ripgrep, neovim) = (ripgrep.unwrap(), neovim.unwrap());
+    assert_eq!(fs::read_to_string(ripgrep.path()).unwrap(), "ripgrep");
+    assert_eq!(fs::read_to_string(neovim.path()).unwrap(), "neovim");
+}
+
+#[test]
+fn the_archive_of_a_released_binary_is_deleted_with_its_folder_once_it_is_installed() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let machine = a_machine_in(directory.path(), &report);
+    let binary = crate::currency::own_currency();
+    let file = DownloadedFile::in_a_folder_of_its_own("release.zip").unwrap();
+    let folder = file.path().parent().unwrap().to_path_buf();
+    archive_holding(&folder, &[(&binary.entry.to_string(), b"the binary")]);
+
+    let placement = machine
+        .install_released_binary(Downloaded::fetched(binary, file))
+        .unwrap();
+
+    assert_eq!(placement, Placement::Placed);
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn an_installer_is_kept_until_the_run_ends_and_then_deleted_with_its_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let machine = a_machine_in(directory.path(), &report);
+    let file = DownloadedFile::in_a_folder_of_its_own("setup.exe").unwrap();
+    let folder = file.path().parent().unwrap().to_path_buf();
+    let installer_path = a_binary_at(&folder, "setup.exe", "no program at all");
+    let installer = Installer {
+        name: ApplicationName::from("Setup"),
+        source: ApplicationSource::Uri {
+            uri: Url::parse("https://example.invalid/setup.exe").unwrap(),
+            installer_file_name: "setup.exe".to_owned(),
+        },
+        presence_check: PresenceCheck::CommandOnPath {
+            command: "setup".to_owned(),
+        },
+    };
+
+    let installed = machine
+        .install_application(Downloaded::fetched(installer, file))
+        .await;
+
+    assert!(installed.is_err(), "{installed:?}");
+    assert!(installer_path.exists());
+    drop(machine);
+    assert!(!folder.exists());
 }
 
 #[test]
@@ -250,13 +315,9 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
 
     let report = RunReport::open_in(home_directory.path(), RunKind::Apply).unwrap();
     let machine = LocalMachine {
-        home_directory: home_directory.path().to_path_buf(),
         tool_directory,
-        download_directory: home_directory.path().to_path_buf(),
         cargo_binaries_directory: cargo_directory.path().to_path_buf(),
-        http_client: Client::default(),
-        report: &report,
-        elevated: false,
+        ..a_machine_in(home_directory.path(), &report)
     };
 
     let images = machine.superseded_images();
