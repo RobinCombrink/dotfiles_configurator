@@ -1,5 +1,5 @@
 use {
-    dotfiles_configurator::configuration::Configuration,
+    dotfiles_configurator::configuration::{Configuration, MachineManifest},
     persisted_file::rendered_schema,
     std::{env, fs, path::PathBuf},
 };
@@ -41,5 +41,5 @@ fn the_committed_schema_is_the_one_the_configuration_types_render() {
 
 #[test]
 fn the_committed_machine_schema_is_the_one_the_manifest_it_writes_renders() {
-    assert_committed_as_rendered::<machine_manifest_document::v1::Document>("machine.schema.json");
+    assert_committed_as_rendered::<MachineManifest>("machine.schema.json");
 }

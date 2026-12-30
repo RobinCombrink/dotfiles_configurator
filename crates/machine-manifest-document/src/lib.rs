@@ -57,13 +57,54 @@ impl MachineManifest {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(
+        title = "Machine manifest",
+        description = "What dotfiles_configurator apply records about this machine, for the tools \
+                       that read it."
+    )
+)]
 struct Written<'manifest> {
+    #[cfg_attr(feature = "schema", schemars(schema_with = "version_schema"))]
     version: u64,
     labels: &'manifest Labels,
+    #[cfg_attr(
+        feature = "schema",
+        schemars(
+            description = "The configuration sources the run that wrote this manifest was given, \
+                           as it was given them."
+        )
+    )]
     configuration_sources: &'manifest [RecordedSource],
     repositories_root: &'manifest RepositoriesRoot,
+    #[cfg_attr(
+        feature = "schema",
+        schemars(description = "The names of the estates this machine carries.")
+    )]
     estates: &'manifest [EstateName],
     slots_per_bank: SlotsPerBank,
+}
+
+#[cfg(feature = "schema")]
+fn version_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "const": VERSION })
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for MachineManifest {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "MachineManifest".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        concat!(module_path!(), "::MachineManifest").into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        Written::json_schema(generator)
+    }
 }
 
 #[derive(Deserialize)]

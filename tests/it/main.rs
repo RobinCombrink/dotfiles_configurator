@@ -15,6 +15,7 @@ mod dangling_links;
 mod dart_installation;
 mod followed_clone;
 mod lanes;
+mod machine_manifest;
 mod member_build;
 mod migration;
 mod planned_run;

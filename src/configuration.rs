@@ -59,7 +59,6 @@ pub use {
         Package, PathInRepository, Registration, ReleasedBinary, RenderedManifest, RepositoryClone,
         Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Shell, Symlink,
         UnreportedVersion, UvToolPackage, Variable, VersionInvocation, VersionWord, WingetPackage,
-        recorded_run_in,
     },
     selector::Selector,
     slots_per_bank::{SlotsPerBankUnsettled, resolve_slots_per_bank},
@@ -68,8 +67,8 @@ pub use {
 };
 
 pub use machine_manifest_document::{
-    EstateName, Host, Labels, MachineClass, NotRooted, RecordedSource, SlotsPerBank,
-    v1::{Estates, EstatesRefused, MachineManifest, RecordedRun, RepositoriesDirectory},
+    EstateName, Host, Labels, MachineClass, MachineManifest, RecordedSource, SlotsPerBank,
+    v1::Estates,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

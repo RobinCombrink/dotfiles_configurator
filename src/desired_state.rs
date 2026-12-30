@@ -3,9 +3,8 @@ use {
         configuration::{
             Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
             CrateName, DeclaredNotice, EnvironmentVariable, GitHubAccount, GitHubRepository,
-            Identity, LinkSource, Migration, NotRooted, Notice, Registration, RenderedManifest,
-            Requirement, Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector,
-            Tool,
+            Identity, LinkSource, Migration, Notice, Registration, RenderedManifest, Requirement,
+            Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
         },
         configuration_source::AbsoluteDirectory,
         currency,
@@ -869,7 +868,6 @@ pub enum Irreconcilable {
         second: Box<Claim>,
     },
     UnrenderableManifest(serde_json::Error),
-    RelativeRepositoriesDirectory(NotRooted),
 }
 
 impl Display for Irreconcilable {
@@ -888,10 +886,6 @@ impl Display for Irreconcilable {
             Irreconcilable::UnrenderableManifest(failure) => write!(
                 formatter,
                 "The machine manifest could not be written out: {failure}"
-            ),
-            Irreconcilable::RelativeRepositoriesDirectory(refusal) => write!(
-                formatter,
-                "The machine manifest could not be written out: {refusal}"
             ),
         }
     }

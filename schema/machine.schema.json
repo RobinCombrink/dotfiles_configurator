@@ -4,49 +4,69 @@
   "description": "What dotfiles_configurator apply records about this machine, for the tools that read it.",
   "type": "object",
   "properties": {
-    "machine": {
-      "$ref": "#/$defs/MachineManifest"
+    "configuration_sources": {
+      "description": "The configuration sources the run that wrote this manifest was given, as it was given them.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "estates": {
+      "description": "The names of the estates this machine carries.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EstateName"
+      }
+    },
+    "labels": {
+      "$ref": "#/$defs/Labels"
+    },
+    "repositories_root": {
+      "$ref": "#/$defs/RepositoriesRoot"
+    },
+    "slots_per_bank": {
+      "$ref": "#/$defs/SlotsPerBank"
+    },
+    "version": {
+      "const": 2
     }
   },
   "required": [
-    "machine"
+    "version",
+    "labels",
+    "configuration_sources",
+    "repositories_root",
+    "estates",
+    "slots_per_bank"
   ],
   "$defs": {
-    "Account": {
-      "description": "The GitHub account an estate's owners are reached as on every machine holding the estate, spelled as GitHub spells the login. It need not be one of the owners.",
-      "type": "string",
-      "pattern": "^[A-Za-z0-9-]+$"
-    },
     "EstateName": {
       "description": "The name of an estate, which also names its directory: letters, digits, '-' and '_' alone.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$"
     },
-    "Estates": {
-      "description": "Each estate on this machine, the owners it groups and the account it acts as. An estate is named once, lists an owner once, and an owner belongs to one estate.",
+    "Host": {
+      "description": "Where the machine runs: a person's workstation or a cloud container.",
+      "type": "string",
+      "enum": [
+        "workstation",
+        "cloud"
+      ]
+    },
+    "Labels": {
       "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "account": {
-            "$ref": "#/$defs/Account"
-          },
-          "owners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/Owner"
-            },
-            "uniqueItems": true
-          }
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/MachineClass"
         },
-        "required": [
-          "owners",
-          "account"
-        ]
+        "host": {
+          "$ref": "#/$defs/Host"
+        }
       },
-      "propertyNames": {
-        "$ref": "#/$defs/EstateName"
-      }
+      "required": [
+        "class",
+        "host"
+      ]
     },
     "MachineClass": {
       "description": "The class of machine the run that wrote this manifest applied.",
@@ -56,50 +76,8 @@
         "work"
       ]
     },
-    "MachineManifest": {
-      "type": "object",
-      "properties": {
-        "class": {
-          "$ref": "#/$defs/MachineClass"
-        },
-        "configuration_sources": {
-          "description": "The configuration sources the run that wrote this manifest was given, as it was given them.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "estates": {
-          "$ref": "#/$defs/Estates"
-        },
-        "repositories_directory_path": {
-          "$ref": "#/$defs/RepositoriesDirectory"
-        },
-        "slots_per_bank": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SlotsPerBank"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "repositories_directory_path",
-        "estates",
-        "class",
-        "configuration_sources"
-      ]
-    },
-    "Owner": {
-      "description": "An account or organisation that owns repositories on GitHub, compared without regard to case.",
-      "type": "string",
-      "pattern": "^[A-Za-z0-9-]+$"
-    },
-    "RepositoriesDirectory": {
-      "description": "The directory this machine's class of repositories is cloned into, rooted at a filesystem root; the directory above it is where discovery starts.",
+    "RepositoriesRoot": {
+      "description": "The directory every estate's tree sits in, rooted at a filesystem root: an estate's tree is this directory joined with the estate's name, and discovery starts here.",
       "type": "string"
     },
     "SlotsPerBank": {

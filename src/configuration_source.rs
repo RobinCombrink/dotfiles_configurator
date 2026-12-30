@@ -2,10 +2,10 @@ use {
     crate::{
         configuration::{
             Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
-            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineClass, MachineManifest,
-            Migration, Notice, ReadEstate, Reading, RecordedRun, RecordedSource, RenderedManifest,
-            RepositoriesDirectory, RepositoryName, RepositoryOwner, SlotsPerBankUnsettled,
-            Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
+            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
+            ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName, RepositoryOwner,
+            SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
+            resolve_slots_per_bank,
         },
         desired_state::{
             DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, SourceLocation,
@@ -263,7 +263,8 @@ pub async fn load_desired_state(
 
     let mut migrations: Vec<Migration> = Vec::new();
     let mut announcements: Vec<Notice> = Vec::new();
-    let roots = EstateRoots::under(repositories_root, estates.clone());
+    let estate_names = estates.names().cloned().collect();
+    let roots = EstateRoots::under(repositories_root, estates);
     let mut resolved: Vec<ResolvedConfiguration> = Vec::new();
     for (loaded, read_from) in applicable {
         match loaded.pending {
@@ -282,23 +283,12 @@ pub async fn load_desired_state(
         );
     }
 
-    let repositories_directory_path = RepositoriesDirectory::try_from(
-        repositories_root
-            .as_path()
-            .join(version_1_directory_leaf(labels.class)),
-    )
-    .map_err(|refusal| {
-        LoadFailure::Irreconcilable(Irreconcilable::RelativeRepositoriesDirectory(refusal))
-    })?;
-
     let machine_manifest = RenderedManifest::try_from(MachineManifest {
-        repositories_directory_path,
-        estates,
-        slots_per_bank: Some(slots_per_bank),
-        recorded_run: RecordedRun {
-            class: labels.class,
-            configuration_sources: sources.iter().map(ConfigurationSource::recorded).collect(),
-        },
+        labels,
+        configuration_sources: sources.iter().map(ConfigurationSource::recorded).collect(),
+        repositories_root: repositories_root.clone(),
+        estates: estate_names,
+        slots_per_bank,
     })
     .map_err(|failure| {
         LoadFailure::Irreconcilable(Irreconcilable::UnrenderableManifest(failure))
@@ -538,13 +528,6 @@ impl Display for LoadFailure {
 }
 
 impl std::error::Error for LoadFailure {}
-
-fn version_1_directory_leaf(class: MachineClass) -> &'static str {
-    match class {
-        MachineClass::Personal => "Personal",
-        MachineClass::Work => "Work",
-    }
-}
 
 // ADR 0020
 fn refuse_an_account_other_than_the_sources_owner(

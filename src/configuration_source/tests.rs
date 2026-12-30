@@ -1,7 +1,7 @@
 use super::*;
 use crate::configuration::{
-    BUILD_GENERATION, Host, MachineClass, OLDEST_READABLE_GENERATION, WithinTheRepository,
-    selector::selector_written,
+    BUILD_GENERATION, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration, Resource,
+    WithinTheRepository, selector::selector_written,
 };
 use std::{env, fs::File, io::Write, process};
 
@@ -926,6 +926,75 @@ async fn a_github_source_whose_estate_folder_holds_no_estate_file_names_the_file
         panic!("expected the estate file to be unreadable, got: {failure:?}");
     };
     assert_eq!(path, "Alice/dotfiles/estates/personal/estate.json");
+}
+
+fn manifest_written_by(desired_state: &DesiredState) -> serde_json::Value {
+    let document = desired_state
+        .resources
+        .iter()
+        .find_map(|resource| match resource.declared() {
+            Resource::Registration(Registration::MachineManifest(manifest)) => {
+                Some(manifest.document())
+            }
+            _ => None,
+        })
+        .expect("every desired state carries the machine manifest");
+    serde_json::from_str(document).expect("a manifest is JSON")
+}
+
+#[tokio::test]
+async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
+    let checkout = temporary_checkout("a_version_2_manifest");
+    let estate = checkout.join("estates").join("personal");
+    fs::create_dir_all(&estate).unwrap();
+    fs::write(
+        estate.join("estate.json"),
+        r#"{ "owners": { "Alice": {} } }"#,
+    )
+    .unwrap();
+    write_configuration_declaring(
+        &checkout,
+        "everywhere.dotconfig.json",
+        "everywhere",
+        r#""slots_per_bank": 3,
+           "estate": { "name": "personal", "folder": "estates/personal" },"#,
+        "",
+    );
+    let source = ConfigurationSource::LocalDirectory(absolute(checkout.join("config")));
+
+    for (class, host, named) in [
+        (
+            MachineClass::Personal,
+            Host::Workstation,
+            serde_json::json!({ "class": "personal", "host": "workstation" }),
+        ),
+        (
+            MachineClass::Work,
+            Host::Cloud,
+            serde_json::json!({ "class": "work", "host": "cloud" }),
+        ),
+    ] {
+        let desired_state = load_desired_state(
+            std::slice::from_ref(&source),
+            Labels { class, host },
+            &rooted(PathBuf::from("/repositories")),
+            &SourceReaders::local(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            manifest_written_by(&desired_state),
+            serde_json::json!({
+                "version": 2,
+                "labels": named,
+                "configuration_sources": [source.to_string()],
+                "repositories_root": "/repositories",
+                "estates": ["personal"],
+                "slots_per_bank": 3
+            })
+        );
+    }
 }
 
 #[tokio::test]

@@ -35,7 +35,7 @@ fn holding_a_version_2_manifest(machine: &FakeMachine, class: &str, host: &str) 
     );
 }
 
-fn holding_a_version_1_manifest(machine: &FakeMachine, class: &str) {
+pub fn holding_a_version_1_manifest(machine: &FakeMachine, class: &str) {
     holding_a_manifest(
         machine,
         serde_json::json!({

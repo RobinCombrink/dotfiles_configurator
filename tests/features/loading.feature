@@ -155,27 +155,12 @@ Feature: Loading a configuration
     Then loading is refused
     And the refusal mentions "5.0"
 
-  Scenario: An estate's owners are the keys of the owners object in its estate file
-    Given Alice has a configuration for every machine declaring the estate "personal"
-    And the estate "personal" keys the owners "Alice, Bob"
-    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then the machine's manifest places "Alice" in the estate "personal"
-    And the machine's manifest places "Bob" in the estate "personal"
-
-  Scenario: An estate file's fields and values other than its owners' keys are not read
-    Given Alice has a configuration for every machine declaring the estate "personal"
-    And the estate "personal" is written as '{ "$schema": "./estate.schema.json", "owners": { "Alice": { "labels": 7 } }, "tracker": null }'
-    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then the machine's manifest places "Alice" in the estate "personal"
-
   Scenario: The owner of a workspace a configuration builds is keyed by its estate file
     Given Alice has a configuration for every machine declaring the estate "personal" and building the workspace "AliceTools/tools"
     And the estate "personal" keys the owners "Alice, AliceTools"
     And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
     When Alice loads her configurations for a personal machine
-    Then the machine's manifest places "AliceTools" in the estate "personal"
+    Then the machine's manifest names the estate "personal"
 
   Scenario: A workspace owner its estate file does not key is refused
     Given Alice has a configuration for every machine declaring the estate "personal" and building the workspace "AliceTools/tools"
@@ -226,13 +211,6 @@ Feature: Loading a configuration
     Then loading is refused
     And the refusal mentions "Not An Owner"
 
-  Scenario: The owner of a repository a configuration only clones is in no estate
-    Given Alice has a configuration for every machine declaring the estate "personal" and cloning "flutter/flutter"
-    And the estate "personal" keys the owners "Alice"
-    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
-    When Alice loads her configurations for a personal machine
-    Then the machine's manifest places "flutter" in no estate
-
   Scenario: Configurations declaring no estate place no owner in any
     Given Alice has a configuration for every machine linking ".gitconfig" to "gitconfig/.gitconfig"
     And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
@@ -268,17 +246,8 @@ Feature: Loading a configuration
     And Alice has a configuration for personal machines acting as "AliceHobbies", declaring the estate "hobby"
     And the estate "hobby" keys the owners "AliceHobbies, Bob"
     When Alice loads her configurations for a personal machine
-    Then the machine's manifest places "Alice" in the estate "personal"
-    And the machine's manifest places "Bob" in the estate "hobby"
-
-  Scenario: Each estate acts as the account its configuration acts as
-    Given Alice has a configuration for every machine declaring the estate "personal"
-    And the estate "personal" keys the owners "Alice"
-    And Alice has a configuration for personal machines acting as "AliceHobbies", declaring the estate "hobby"
-    And the estate "hobby" keys the owners "AliceHobbies, Bob"
-    When Alice loads her configurations for a personal machine
-    Then the machine's manifest answers for "Alice" as the account "Alice"
-    And the machine's manifest answers for "Bob" as the account "AliceHobbies"
+    Then the machine's manifest names the estate "personal"
+    And the machine's manifest names the estate "hobby"
 
   Scenario: An estate whose name cannot be a directory's is refused
     Given Alice has a configuration for every machine declaring the estate "../personal"

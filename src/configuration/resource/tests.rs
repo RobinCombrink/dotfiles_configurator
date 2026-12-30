@@ -1,17 +1,9 @@
 use {
     super::*,
     crate::configuration::estate::OutsideTheRepository,
-    github_owner::Owner,
-    machine_manifest_document::{
-        EstateName, MachineClass,
-        v1::{Account, Estates, RepositoriesDirectory},
-    },
+    machine_manifest_document::{EstateName, Host, Labels, MachineClass, SlotsPerBank},
     std::path::Path,
 };
-
-fn rooted(directory: &str) -> RepositoriesDirectory {
-    RepositoriesDirectory::try_from(PathBuf::from(directory)).expect("a rooted directory")
-}
 
 fn repository_resource(fields: &str) -> Result<Resource, serde_json::Error> {
     serde_json::from_str(&format!(
@@ -173,23 +165,18 @@ fn a_released_binary_installs_at_its_name_within_the_binaries_directory() {
     );
 }
 
-fn rendered(manifest: MachineManifest) -> String {
-    RenderedManifest::try_from(manifest)
-        .expect("a manifest that serialises")
-        .document()
-        .to_owned()
-}
-
 #[test]
 fn a_registered_manifest_is_written_out_as_the_document_it_renders() {
     let manifest = RenderedManifest::try_from(MachineManifest {
-        repositories_directory_path: rooted("/repositories/Personal"),
-        estates: Estates::default(),
-        slots_per_bank: None,
-        recorded_run: RecordedRun {
+        labels: Labels {
             class: MachineClass::Personal,
-            configuration_sources: Vec::new(),
+            host: Host::Cloud,
         },
+        configuration_sources: Vec::new(),
+        repositories_root: RepositoriesRoot::try_from(PathBuf::from("/repositories"))
+            .expect("a rooted directory"),
+        estates: vec![EstateName::try_from("personal").expect("an estate name")],
+        slots_per_bank: SlotsPerBank::Two,
     })
     .expect("a manifest that serialises");
 
@@ -199,69 +186,12 @@ fn a_registered_manifest_is_written_out_as_the_document_it_renders() {
         written,
         serde_json::json!({
             "registry": "machine_manifest",
-            "machine": {
-                "repositories_directory_path": "/repositories/Personal",
-                "estates": {},
-                "class": "personal",
-                "configuration_sources": []
-            }
-        })
-    );
-}
-
-#[test]
-fn the_manifest_declares_the_repositories_directory_under_a_machine_of_its_own() {
-    let document = rendered(MachineManifest {
-        repositories_directory_path: rooted("/repositories/Personal"),
-        estates: Estates::default(),
-        slots_per_bank: None,
-        recorded_run: RecordedRun {
-            class: MachineClass::Personal,
-            configuration_sources: Vec::new(),
-        },
-    });
-
-    assert_eq!(
-        document,
-        "{\n  \"machine\": {\n    \"repositories_directory_path\": \"/repositories/Personal\",\n    \
-             \"estates\": {},\n    \"class\": \"personal\",\n    \"configuration_sources\": []\n  }\n}"
-    );
-}
-
-#[test]
-fn the_manifest_names_each_estate_with_its_owners_and_account_as_they_were_spelled() {
-    let owner = |spelled: &str| Owner::try_from(spelled).expect("an owner");
-    let account = |spelled: &str| Account::try_from(spelled).expect("an account");
-    let estates = Estates::default()
-        .with(
-            EstateName::try_from("personal").unwrap(),
-            [owner("RobinCombrink")],
-            account("RobinCombrink"),
-        )
-        .and_then(|estates| {
-            estates.with(
-                EstateName::try_from("work").unwrap(),
-                [owner("sample-employer"), owner("Robin-Combrink")],
-                account("Robin-Combrink"),
-            )
-        })
-        .expect("estates no owner is in twice");
-
-    let document = rendered(MachineManifest {
-        repositories_directory_path: rooted("/repositories/Work"),
-        estates,
-        slots_per_bank: None,
-        recorded_run: RecordedRun {
-            class: MachineClass::Work,
-            configuration_sources: Vec::new(),
-        },
-    });
-
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&document).unwrap()["machine"]["estates"],
-        serde_json::json!({
-            "personal": { "owners": ["RobinCombrink"], "account": "RobinCombrink" },
-            "work": { "owners": ["Robin-Combrink", "sample-employer"], "account": "Robin-Combrink" }
+            "version": 2,
+            "labels": { "class": "personal", "host": "cloud" },
+            "configuration_sources": [],
+            "repositories_root": "/repositories",
+            "estates": ["personal"],
+            "slots_per_bank": 2
         })
     );
 }

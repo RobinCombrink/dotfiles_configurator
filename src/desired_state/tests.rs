@@ -1,8 +1,8 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, EstateDeclaration, MachineClass, RepositoryName, RepositoryOwner,
-        Unreadable, selector::selector_written,
+        BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
+        RepositoryName, RepositoryOwner, SlotsPerBank, Unreadable, selector::selector_written,
     },
 };
 
@@ -16,9 +16,13 @@ fn owner(login: &str) -> Owner {
     Owner::try_from(login).expect("an owner")
 }
 
+fn repositories_root() -> RepositoriesRoot {
+    RepositoriesRoot::try_from(PathBuf::from(REPOSITORIES_ROOT)).expect("a rooted directory")
+}
+
 fn roots() -> Arc<EstateRoots> {
     EstateRoots::under(
-        &RepositoriesRoot::try_from(PathBuf::from(REPOSITORIES_ROOT)).expect("a rooted directory"),
+        &repositories_root(),
         Estates::default()
             .with(
                 estate("personal"),
@@ -99,17 +103,15 @@ fn read_from_a_checkout(applies_to: &str, body: &str) -> ResolvedConfiguration {
 fn merged(configurations: Vec<ResolvedConfiguration>) -> Result<DesiredState, Irreconcilable> {
     DesiredState::of(
         configurations,
-        RenderedManifest::try_from(crate::configuration::MachineManifest {
-            repositories_directory_path: crate::configuration::RepositoriesDirectory::try_from(
-                Path::new(REPOSITORIES_ROOT).join("Personal"),
-            )
-            .expect("a rooted directory"),
-            estates: crate::configuration::Estates::default(),
-            slots_per_bank: None,
-            recorded_run: crate::configuration::RecordedRun {
+        RenderedManifest::try_from(MachineManifest {
+            labels: Labels {
                 class: MachineClass::Personal,
-                configuration_sources: Vec::new(),
+                host: Host::Workstation,
             },
+            configuration_sources: Vec::new(),
+            repositories_root: repositories_root(),
+            estates: Vec::new(),
+            slots_per_bank: SlotsPerBank::Two,
         })
         .expect("a manifest naming a directory spelled in UTF-8 renders"),
         Path::new(HOME_DIRECTORY),
@@ -157,7 +159,7 @@ fn every_change_set_carries_the_machine_manifest() {
 }
 
 #[test]
-fn the_machine_manifest_names_the_repositories_directory_it_was_given() {
+fn the_machine_manifest_names_the_repositories_root_it_was_given() {
     let desired_state = a_readable_set(EMPTY).unwrap();
 
     let manifests: Vec<String> = desired_state
@@ -171,8 +173,7 @@ fn the_machine_manifest_names_the_repositories_directory_it_was_given() {
     assert_eq!(
         manifests,
         vec![format!(
-            "registration machine manifest naming {}",
-            Path::new(REPOSITORIES_ROOT).join("Personal").display()
+            "registration machine manifest naming {REPOSITORIES_ROOT}"
         )]
     );
 }

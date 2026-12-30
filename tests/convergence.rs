@@ -20,13 +20,13 @@ use {
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
             ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
             DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-            Estates, GitHubAccount, GitReferenceName, Host, Installer, Labels, LinkSource,
-            MachineClass, MachineManifest, McpScope, McpServerName, Migration, Notice,
+            GitHubAccount, GitReferenceName, Host, Installer, Labels, LinkSource, MachineClass,
+            MachineManifest, McpScope, McpServerName, Migration, Notice,
             OLDEST_READABLE_GENERATION, Package, PackageCurrency, PathInRepository, PresenceCheck,
-            PythonInterpreter, RecordedRun, RecordedSource, Registration, RepositoryClone,
-            Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector, Shell, Symlink,
-            Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName,
-            VariableValue, WingetVersion, WithinTheRepository, recorded_run_in,
+            PythonInterpreter, RecordedSource, Registration, RepositoryClone, Requirement,
+            Resource, SearchPathDirectory, SearchPathEntry, Selector, Shell, Symlink, Tool,
+            UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue,
+            WingetVersion, WithinTheRepository,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
@@ -61,8 +61,7 @@ use {
         PRIVILEGE_NOT_HELD, TipStanding, commit_behind_the_tip, dotfiles_repository_path,
         filesystem_root, repositories_root, repositories_root_path, tip_on_origin,
     },
-    github_owner::Owner,
-    machine_manifest_document::{SlotsPerBank, v1::Document},
+    machine_manifest_document::SlotsPerBank,
     reqwest::StatusCode,
     std::{
         cell::Cell,
@@ -1937,27 +1936,6 @@ fn every_machine_declaring_an_estate_building(
     ));
 }
 
-#[given(
-    expr = "Alice has a configuration for every machine declaring the estate {string} and cloning \
-            {string}"
-)]
-fn every_machine_declaring_an_estate_cloning(
-    world: &mut MachineWorld,
-    estate: String,
-    cloned: String,
-) {
-    let repository = named_repository(&cloned);
-    world.documents.push(document_declaring_an_estate(
-        "everywhere",
-        &estate_in_its_folder(&estate),
-        "[]",
-        &format!(
-            r#"[{{ "kind": "repository", "owner": "{}", "repository": "{}" }}]"#,
-            repository.owner, repository.repository
-        ),
-    ));
-}
-
 #[given(expr = "Alice has a configuration for personal machines declaring the estate {string}")]
 fn personal_declaring_an_estate(world: &mut MachineWorld, estate: String) {
     world.documents.push(document_declaring_an_estate(
@@ -1987,26 +1965,31 @@ fn personal_acting_as_declaring_an_estate(
 }
 
 impl MachineWorld {
-    fn loaded_manifest(&self) -> String {
+    fn loaded_manifest(&self) -> MachineManifest {
         let loaded = self.loaded.as_ref().expect("a desired state was loaded");
         loaded
             .resources
             .iter()
             .find_map(|resource| match resource.declared() {
                 Resource::Registration(Registration::MachineManifest(manifest)) => {
-                    Some(manifest.document().to_owned())
+                    Some(manifest_written_as(manifest.document()))
                 }
                 _ => None,
             })
             .expect("every desired state carries the machine manifest")
     }
 
-    fn loaded_estates(&self) -> Estates {
-        serde_json::from_str::<Document>(&self.loaded_manifest())
-            .expect("a manifest decodes whole")
+    fn held_manifest(&self) -> MachineManifest {
+        let held = self
             .machine
-            .estates
+            .machine_manifest()
+            .expect("the machine holds a manifest");
+        manifest_written_as(&held)
     }
+}
+
+fn manifest_written_as(document: &str) -> MachineManifest {
+    serde_json::from_str(document).expect("a manifest decodes whole")
 }
 
 #[then(expr = "the machine's manifest records a personal machine reading the sources Alice named")]
@@ -2017,54 +2000,24 @@ fn manifest_records_the_run(world: &mut MachineWorld) {
         .map(ConfigurationSource::recorded)
         .collect();
 
+    let manifest = world.loaded_manifest();
     assert_eq!(
-        recorded_run_in(&world.loaded_manifest()).expect("a manifest records its run"),
-        RecordedRun {
-            class: MachineClass::Personal,
-            configuration_sources: named,
-        }
+        (manifest.labels, manifest.configuration_sources),
+        (on_a_workstation(MachineClass::Personal), named)
     );
 }
 
-#[then(expr = "the machine's manifest places {string} in the estate {string}")]
-fn manifest_places_owner_in_estate(world: &mut MachineWorld, owner: String, estate: String) {
-    let estates = world.loaded_estates();
-    let placed = estates.estate_of(&Owner::try_from(owner.as_str()).expect("an owner"));
+#[then(expr = "the machine's manifest names the estate {string}")]
+fn manifest_names_the_estate(world: &mut MachineWorld, estate: String) {
+    let estates = world.loaded_manifest().estates;
+    let named = EstateName::try_from(estate).expect("an estate name");
 
-    assert_eq!(
-        placed,
-        Some(&EstateName::try_from(estate.as_str()).unwrap()),
-        "expected {owner} in the estate {estate}, got {estates:?}"
-    );
-}
-
-#[then(expr = "the machine's manifest places {string} in no estate")]
-fn manifest_places_owner_in_no_estate(world: &mut MachineWorld, owner: String) {
-    let estates = world.loaded_estates();
-
-    assert_eq!(
-        estates.estate_of(&Owner::try_from(owner.as_str()).expect("an owner")),
-        None,
-        "expected {owner} in no estate, got {estates:?}"
-    );
-}
-
-#[then(expr = "the machine's manifest answers for {string} as the account {string}")]
-fn manifest_answers_for_owner_as_account(world: &mut MachineWorld, owner: String, account: String) {
-    let estates = world.loaded_estates();
-
-    assert_eq!(
-        estates
-            .account_of(&Owner::try_from(owner.as_str()).expect("an owner"))
-            .map(machine_manifest_document::v1::Account::as_declared),
-        Some(account.as_str()),
-        "expected {owner} answered for as {account}, got {estates:?}"
-    );
+    assert!(estates.contains(&named), "{estates:?}");
 }
 
 #[then(expr = "the machine's manifest names no estate")]
 fn manifest_names_no_estate(world: &mut MachineWorld) {
-    let estates = world.loaded_estates();
+    let estates = world.loaded_manifest().estates;
 
     assert!(estates.is_empty(), "{estates:?}");
 }
@@ -2086,13 +2039,6 @@ fn slots_per_bank_of(count: u64) -> SlotsPerBank {
     SlotsPerBank::try_from(count).expect("a bank size the manifest can hold")
 }
 
-fn slots_per_bank_in(manifest: &str) -> Option<SlotsPerBank> {
-    serde_json::from_str::<Document>(manifest)
-        .expect("a manifest decodes whole")
-        .machine
-        .slots_per_bank
-}
-
 #[given(expr = "Alice has a configuration for every machine giving each bank {int} slots")]
 fn every_machine_giving_each_bank(world: &mut MachineWorld, slots: u64) {
     world
@@ -2110,19 +2056,17 @@ fn personal_giving_each_bank(world: &mut MachineWorld, slots: u64) {
 #[then(expr = "the machine's manifest gives each bank {int} slots")]
 fn manifest_gives_each_bank(world: &mut MachineWorld, slots: u64) {
     assert_eq!(
-        slots_per_bank_in(&world.loaded_manifest()),
-        Some(slots_per_bank_of(slots))
+        world.loaded_manifest().slots_per_bank,
+        slots_per_bank_of(slots)
     );
 }
 
 #[then(expr = "Alice's machine holds a manifest giving each bank {int} slots")]
 fn machine_holds_a_manifest_giving_each_bank(world: &mut MachineWorld, slots: u64) {
-    let held = world
-        .machine
-        .machine_manifest()
-        .expect("the machine holds a manifest");
-
-    assert_eq!(slots_per_bank_in(&held), Some(slots_per_bank_of(slots)));
+    assert_eq!(
+        world.held_manifest().slots_per_bank,
+        slots_per_bank_of(slots)
+    );
 }
 
 #[given(expr = "Alice declares the cargo package {string}")]
@@ -3931,7 +3875,7 @@ fn the_machine_holds_no_manifest(world: &mut MachineWorld) {
 fn the_last_apply_was_recorded(world: &mut MachineWorld, class: String, source: String) {
     let class = MachineClass::from_str(&class).expect("a machine class");
     let mut manifest = manifest_for(class);
-    manifest.recorded_run.configuration_sources = vec![RecordedSource::from(source)];
+    manifest.configuration_sources = vec![RecordedSource::from(source)];
     world
         .machine
         .write_text_file(
@@ -4034,18 +3978,9 @@ fn the_plan_is_for(world: &mut MachineWorld, class: String, source: String) {
     );
 }
 
-#[then(expr = "Alice's machine holds a manifest naming the repositories directory {string}")]
-fn the_manifest_names_the_repositories_directory(world: &mut MachineWorld, leaf: String) {
-    let held = world
-        .machine
-        .machine_manifest()
-        .expect("the machine holds a manifest");
-    let read: serde_json::Value = serde_json::from_str(&held).expect("a manifest that parses");
-
-    assert_eq!(
-        read["machine"]["repositories_directory_path"],
-        serde_json::json!(repositories_root_path().join(leaf))
-    );
+#[then(expr = "Alice's machine holds a manifest naming the repositories root")]
+fn the_manifest_names_the_repositories_root(world: &mut MachineWorld) {
+    assert_eq!(world.held_manifest().repositories_root, repositories_root());
 }
 
 #[then(expr = "the directory this program installs binaries into is on Alice's own search path")]

@@ -343,7 +343,7 @@ run applies; two declaring it are refused, and so is a set declaring none.
 _Avoid_: bank size, slot count, panes
 
 **Recorded run**:
-The machine class and the configuration sources the run that wrote the machine manifest was given,
+The **labels** and the configuration sources the run that wrote the machine manifest was given,
 carried in the manifest.
 _Avoid_: last run, saved arguments, defaults
 

@@ -5,17 +5,15 @@
 use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
-        repositories_root_path,
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
             CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, Estates,
-            GitHubAccount, GitHubRepository, MachineClass, MachineManifest, Package,
-            PackageCurrency, RecordedRun, RecordedSource, ReleasedBinary, RenderedManifest,
-            RepositoriesDirectory, RepositoryName, RepositoryOwner, Resource, Selector,
-            VersionWord, WingetPackage,
+            GitHubAccount, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
+            PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
+            RepositoryOwner, Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
@@ -167,19 +165,14 @@ pub const RECORDED_SOURCE: &str = "github:Alice/dotfiles/config";
 
 pub fn manifest_for(machine: MachineClass) -> MachineManifest {
     MachineManifest {
-        repositories_directory_path: RepositoriesDirectory::try_from(
-            repositories_root_path().join(match machine {
-                MachineClass::Personal => "Personal",
-                MachineClass::Work => "Work",
-            }),
-        )
-        .expect("a rooted directory"),
-        estates: Estates::default(),
-        slots_per_bank: None,
-        recorded_run: RecordedRun {
+        labels: Labels {
             class: machine,
-            configuration_sources: vec![RecordedSource::from(RECORDED_SOURCE.to_owned())],
+            host: Host::Workstation,
         },
+        configuration_sources: vec![RecordedSource::from(RECORDED_SOURCE.to_owned())],
+        repositories_root: repositories_root(),
+        estates: Vec::new(),
+        slots_per_bank: SlotsPerBank::Two,
     }
 }
 

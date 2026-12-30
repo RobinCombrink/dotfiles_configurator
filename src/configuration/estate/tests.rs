@@ -1,7 +1,8 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryName, Selector,
+        BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryClone, RepositoryName,
+        Resource, Selector,
     },
 };
 
@@ -107,6 +108,22 @@ fn an_account_keyed_in_another_capitalisation_is_one_of_its_estates_owners() {
         estates.owners_of(&estate("personal")),
         Some(&owners(&["Alice"]))
     );
+}
+
+#[test]
+fn the_owner_of_a_repository_a_configuration_only_clones_is_in_no_estate() {
+    let mut cloning = configuration("Alice");
+    cloning
+        .resources
+        .push(Resource::Repository(RepositoryClone {
+            repository: repository("flutter", "flutter"),
+            branch: None,
+            depth: None,
+        }));
+
+    let estates = resolved(&[(cloning, keying("personal", &["Alice"]))]).unwrap();
+
+    assert_eq!(estates.estate_of(&owner("flutter")), None);
 }
 
 #[test]

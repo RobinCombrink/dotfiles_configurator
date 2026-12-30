@@ -11,7 +11,7 @@ no run refuses a bare apply, naming the manifest, before anything on it is read 
 
 The orchestrator calling an apply does not name each machine's set of configurations in an
 uncommitted lefthook overlay of its own. No such overlay was built, and the value it would have
-held already has a home: the manifest's `class` and `configuration_sources`, which every apply
+held already has a home: the manifest's `labels` and `configuration_sources`, which every apply
 writes. A second machine-local copy in the orchestrator
 would be one value settable in two places.
 

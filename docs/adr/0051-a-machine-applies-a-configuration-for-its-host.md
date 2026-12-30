@@ -11,8 +11,8 @@ matches any value, so `{}` selects every machine and `{"class": "personal", "hos
 selects only a personal workstation. A run applies every configuration whose selector selects the
 machine, and refuses only a machine no configuration selects. The machine manifest records the
 labels. An invocation names the machine whole, `--machine` and `--host` together, or names
-neither and replays both labels from the manifest as it replays the class today; naming one
-without the other is refused, so no run pairs a host and a class nobody named together.
+neither and replays both labels from the manifest; naming one without the other is refused, so no
+run pairs a host and a class nobody named together.
 
 This supersedes [ADR 0014](0014-a-configuration-declares-which-machines-it-is-for.md)'s single
 `Context` value. That value answered three questions with one closed set: which machines a file
@@ -75,9 +75,7 @@ the zip-only reader of
   estate root. The configurator's release is read without an account, even where a configuration
   also declares a binary released from the configurator's repository, and so is the newer build a
   configuration this build cannot read asks for.
-- **Until the manifest is written at version 2**, the version 1 manifest a run writes names the
-  repositories root joined with `Personal` or `Work` as its repositories directory, so a version 1
-  reader still recovers the root as that directory's parent; nothing clones there.
-- **Until the manifest is written at version 2**, an apply records only the machine's class and
-  the sources it read. A run naming neither `--machine` nor `--host` reads that version 1 manifest
-  as a workstation's, so a cloud host names both flags on every run.
+- **A cloud host whose manifest is at version 1 names both flags once.** A version 1 manifest
+  records no host and reads as a workstation's
+  ([ADR 0058](0058-machine-json-holds-the-repositories-root-and-the-estates-the-machine-carries.md));
+  the apply naming both records both, and every later run may name neither.

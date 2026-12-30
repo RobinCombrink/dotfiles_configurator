@@ -763,12 +763,7 @@ Feature: Applying a change set
   Scenario: Applying gives a machine with no manifest one naming where it keeps its repositories
     Given Alice's machine holds no manifest
     When Alice applies
-    Then Alice's machine holds a manifest naming the repositories directory "Personal"
-
-  Scenario: A work machine's manifest names the tree that machine's own repositories sit in
-    Given Alice's employer's configuration declares the repository "Employer/tooling"
-    When Alice applies
-    Then Alice's machine holds a manifest naming the repositories directory "Work"
+    Then Alice's machine holds a manifest naming the repositories root
 
   Scenario: Applying records in the machine's manifest how many slots a bank holds
     Given Alice's machine holds no manifest

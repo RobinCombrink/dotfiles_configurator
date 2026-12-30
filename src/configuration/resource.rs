@@ -15,9 +15,7 @@ use {
         },
         version::Version,
     },
-    machine_manifest_document::v1::{
-        Document, MachineManifest, RecordedRun, RepositoriesDirectory,
-    },
+    machine_manifest_document::{MachineManifest, RepositoriesRoot},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -1066,30 +1064,19 @@ pub struct ClaudeMcpServer {
     pub environment: BTreeMap<String, String>,
 }
 
-pub fn recorded_run_in(manifest: &str) -> Result<RecordedRun, serde_json::Error> {
-    #[derive(Deserialize)]
-    struct RecordedOnly {
-        machine: RecordedRun,
-    }
-
-    serde_json::from_str::<RecordedOnly>(manifest).map(|document| document.machine)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedManifest {
     document: String,
-    repositories_directory_path: RepositoriesDirectory,
+    repositories_root: RepositoriesRoot,
 }
 
 impl TryFrom<MachineManifest> for RenderedManifest {
     type Error = serde_json::Error;
 
     fn try_from(manifest: MachineManifest) -> Result<Self, Self::Error> {
-        let repositories_directory_path = manifest.repositories_directory_path.clone();
-
         Ok(Self {
-            document: serde_json::to_string_pretty(&Document { machine: manifest })?,
-            repositories_directory_path,
+            document: serde_json::to_string_pretty(&manifest)?,
+            repositories_root: manifest.repositories_root,
         })
     }
 }
@@ -1105,7 +1092,7 @@ impl Display for RenderedManifest {
         write!(
             formatter,
             "machine manifest naming {}",
-            self.repositories_directory_path.as_path().display()
+            self.repositories_root.as_path().display()
         )
     }
 }

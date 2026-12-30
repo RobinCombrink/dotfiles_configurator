@@ -27,9 +27,7 @@ pub struct RunArguments {
         value_name = "MACHINE",
         help = "Which class of machine this is — `personal` or `work`. Named together with \
                 --host or not at all; named nowhere, the labels the machine manifest records are \
-                used. Until the manifest is written at version 2 it records only the class, and a \
-                run naming neither reads as a workstation, so a cloud host names both on every \
-                run. A configuration applies when its selector names this class or no class at \
+                used. A configuration applies when its selector names this class or no class at \
                 all."
     )]
     pub machine: Option<MachineClass>,
@@ -39,9 +37,7 @@ pub struct RunArguments {
         requires = "machine",
         help = "Where this machine runs — `workstation` or `cloud`. Named together with \
                 --machine or not at all; named nowhere, the labels the machine manifest records \
-                are used. Until the manifest is written at version 2 it records only the class, \
-                and a run naming neither reads as a workstation, so a cloud host names both on \
-                every run. A configuration applies when its selector names this host or no host \
+                are used. A configuration applies when its selector names this host or no host \
                 at all."
     )]
     pub host: Option<Host>,
