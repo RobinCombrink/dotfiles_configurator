@@ -320,6 +320,9 @@ fn screen_after_the_spinner(
     terminal: &InMemoryTerm,
 ) -> String {
     for (_, row) in &presentation.table {
+        row.disable_steady_tick();
+    }
+    for (_, row) in &presentation.table {
         row.force_draw();
     }
     terminal
