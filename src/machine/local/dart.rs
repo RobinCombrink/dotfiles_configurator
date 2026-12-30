@@ -9,7 +9,9 @@ use {
         },
         machine::{
             CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
-            dart_reading::{DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading},
+            dart_reading::{
+                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+            },
         },
     },
     git_names::RemoteName,
@@ -24,8 +26,6 @@ use {
 };
 
 const LOCK_FILE: &str = "pubspec.lock";
-const GIT_SOURCE: &str = "git";
-const PATH_SOURCE: &str = "path";
 const PEELED_SUFFIX: &str = "^{}";
 
 pub fn mirrors(locations: &DartLocations) -> Result<DartMirrors, FileReadFailure> {
@@ -208,39 +208,51 @@ fn executables_of(bundle: &Path) -> Result<Vec<String>, DartReadFailure> {
 
 #[derive(Debug, Deserialize)]
 struct BundleLock {
-    packages: BTreeMap<String, LockedPackage>,
+    packages: BTreeMap<String, LockedSource>,
 }
 
+// 2026-12-29: pub's `system_cache.dart` knows the sources git, hosted, path and sdk, and maps any
+// other name to an unknown source.
 #[derive(Debug, Deserialize)]
-struct LockedPackage {
-    source: String,
-    description: LockedDescription,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum LockedDescription {
+#[serde(tag = "source", content = "description", rename_all = "snake_case")]
+enum LockedSource {
     Git(LockedGitDescription),
-    Other(IgnoredAny),
+    Hosted(IgnoredAny),
+    Path(IgnoredAny),
+    Sdk(IgnoredAny),
+}
+
+impl LockedSource {
+    fn names_code_outside_a_release(&self) -> bool {
+        match self {
+            LockedSource::Git(_) | LockedSource::Path(_) => true,
+            LockedSource::Hosted(_) | LockedSource::Sdk(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct LockedGitDescription {
-    url: String,
-    path: String,
+    url: GitRemoteUrl,
+    path: RepositorySubdirectory,
     #[serde(rename = "resolved-ref")]
-    resolved_reference: String,
+    resolved_reference: GitCommit,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Installed {
     FromTheDeclaredSource(GitCommit),
-    FromElsewhere(String),
+    FromElsewhere(OtherSource),
 }
 
 impl BundleLock {
     fn read(path: &Path) -> Result<Self, DartReadFailure> {
         let text = fs::read_to_string(path).map_err(|error| FileReadFailure::of(path, error))?;
-        serde_saphyr::from_str(&text).map_err(|error| DartReadFailure::LockUnparsed {
+        Self::decoded(path, &text)
+    }
+
+    fn decoded(path: &Path, text: &str) -> Result<Self, DartReadFailure> {
+        serde_saphyr::from_str(text).map_err(|error| DartReadFailure::LockUnparsed {
             lock: path.to_path_buf(),
             error: Arc::new(error),
         })
@@ -253,40 +265,31 @@ impl BundleLock {
         url: &GitRemoteUrl,
         path: &RepositorySubdirectory,
     ) -> Result<Installed, DartReadFailure> {
-        let Some(entry) = self.packages.get(name.as_ref()) else {
+        let Some(source) = self.packages.get(name.as_ref()) else {
             return Err(DartReadFailure::LockHoldsNoEntry {
                 lock: lock.to_path_buf(),
                 package: name.clone(),
             });
         };
-        let (LockedDescription::Git(description), GIT_SOURCE) =
-            (&entry.description, entry.source.as_str())
-        else {
-            return Ok(Installed::FromElsewhere(format!(
-                "a {} source rather than git",
-                entry.source
-            )));
-        };
-        if description.url != url.as_ref() || description.path != path.as_ref() {
-            return Ok(Installed::FromElsewhere(format!(
-                "{} in {}",
-                description.path, description.url
-            )));
-        }
-
-        GitCommit::try_from(description.resolved_reference.as_str())
-            .map(Installed::FromTheDeclaredSource)
-            .map_err(|_| DartReadFailure::LockNamesAnUnreadableCommit {
-                lock: lock.to_path_buf(),
-                listed: description.resolved_reference.clone(),
-            })
+        Ok(match source {
+            LockedSource::Git(locked) if locked.url == *url && locked.path == *path => {
+                Installed::FromTheDeclaredSource(locked.resolved_reference.clone())
+            }
+            LockedSource::Git(locked) => Installed::FromElsewhere(OtherSource::Git {
+                url: locked.url.clone(),
+                path: locked.path.clone(),
+            }),
+            LockedSource::Hosted(_) => Installed::FromElsewhere(OtherSource::Hosted),
+            LockedSource::Path(_) => Installed::FromElsewhere(OtherSource::Path),
+            LockedSource::Sdk(_) => Installed::FromElsewhere(OtherSource::Sdk),
+        })
     }
 
     fn depends_beyond(&self, name: &DartPackageName) -> bool {
         self.packages
             .iter()
             .filter(|(listed, _)| listed.as_str() != name.as_ref())
-            .any(|(_, package)| package.source == GIT_SOURCE || package.source == PATH_SOURCE)
+            .any(|(_, source)| source.names_code_outside_a_release())
     }
 }
 

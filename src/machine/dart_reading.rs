@@ -87,10 +87,6 @@ pub enum DartReadFailure {
         lock: PathBuf,
         package: DartPackageName,
     },
-    LockNamesAnUnreadableCommit {
-        lock: PathBuf,
-        listed: String,
-    },
     SeveralMirrors {
         count: usize,
         url: GitRemoteUrl,
@@ -159,11 +155,6 @@ impl Display for DartReadFailure {
             DartReadFailure::LockHoldsNoEntry { lock, package } => {
                 write!(formatter, "{} holds no entry for {package}", lock.display())
             }
-            DartReadFailure::LockNamesAnUnreadableCommit { lock, listed } => write!(
-                formatter,
-                "{} names {listed:?}, which is not a full commit",
-                lock.display()
-            ),
             DartReadFailure::SeveralMirrors {
                 count,
                 url,
@@ -232,7 +223,6 @@ impl Error for DartReadFailure {
             DartReadFailure::MirrorUnread(UnreadMirror { failure, .. })
             | DartReadFailure::TreeUnread { failure, .. } => Some(failure.as_ref()),
             DartReadFailure::LockHoldsNoEntry { .. }
-            | DartReadFailure::LockNamesAnUnreadableCommit { .. }
             | DartReadFailure::SeveralMirrors { .. }
             | DartReadFailure::OriginUnlisted { .. }
             | DartReadFailure::OriginUnfetched { .. }
@@ -304,13 +294,35 @@ pub enum DartReading {
 pub enum DartDrift {
     NoBundle,
     SeveralBundles(usize),
-    InstalledFromElsewhere(String),
+    InstalledFromElsewhere(OtherSource),
     MissingShims(Vec<String>),
     NoMirror,
     AtAnotherCommit {
         installed: GitCommit,
         desired: GitCommit,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OtherSource {
+    Git {
+        url: GitRemoteUrl,
+        path: RepositorySubdirectory,
+    },
+    Hosted,
+    Path,
+    Sdk,
+}
+
+impl Display for OtherSource {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OtherSource::Git { url, path } => write!(formatter, "{path} in {url}"),
+            OtherSource::Hosted => formatter.write_str("a hosted source rather than git"),
+            OtherSource::Path => formatter.write_str("a path source rather than git"),
+            OtherSource::Sdk => formatter.write_str("an sdk source rather than git"),
+        }
+    }
 }
 
 impl Display for DartDrift {

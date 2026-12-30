@@ -7,7 +7,8 @@ use {
         machine::{
             CommandOutput, Exited,
             dart_reading::{
-                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, UnreadMirror,
+                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+                UnreadMirror,
             },
             local::dart,
         },
@@ -390,12 +391,13 @@ fn a_bundle_installed_from_another_repository_has_drifted() {
     let another = GitRemoteUrl::from("https://example.invalid/another.git");
     machine.bundle(&a_commit('a'), &lock_installing(&another, &a_commit('a')));
 
-    let reading = machine.read_from_files().unwrap();
-
-    let DartReading::Drifted(DartDrift::InstalledFromElsewhere(source)) = reading else {
-        panic!("expected a bundle from another repository to have drifted, got {reading:?}");
-    };
-    assert!(source.contains("another.git"), "{source}");
+    assert_eq!(
+        machine.read_from_files().unwrap(),
+        DartReading::Drifted(DartDrift::InstalledFromElsewhere(OtherSource::Git {
+            url: another,
+            path: RepositorySubdirectory::from(SUBDIRECTORY),
+        }))
+    );
 }
 
 #[test]

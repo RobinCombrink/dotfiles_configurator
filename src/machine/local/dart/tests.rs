@@ -13,17 +13,39 @@ fn installed(depends_beyond_itself: bool) -> InstalledPackage {
     }
 }
 
-fn lock_beside_the_package(source: &str) -> BundleLock {
-    let package = |source: &str| LockedPackage {
-        source: source.to_owned(),
-        description: LockedDescription::Other(IgnoredAny),
-    };
-    BundleLock {
-        packages: BTreeMap::from([
-            (PACKAGE.to_owned(), package(GIT_SOURCE)),
-            ("another".to_owned(), package(source)),
-        ]),
-    }
+fn from_git(commit: &str) -> String {
+    format!(
+        "    description:\n      path: \"tools/findings\"\n      ref: main\n      resolved-ref: \
+         \"{commit}\"\n      url: \"https://example.invalid/findings.git\"\n    source: git\n"
+    )
+}
+
+const FROM_A_HOST: &str = "    description:\n      name: another\n      sha256: \"0d1b\"\n      \
+                           url: \"https://pub.dev\"\n    source: hosted\n";
+const FROM_A_PATH: &str =
+    "    description:\n      path: \"../another\"\n      relative: true\n    source: path\n";
+const FROM_THE_SDK: &str = "    description: flutter\n    source: sdk\n";
+
+fn lock_holding(package: &str, another: &str) -> Result<BundleLock, DartReadFailure> {
+    BundleLock::decoded(
+        Path::new(LOCK_FILE),
+        &format!(
+            "packages:\n  {PACKAGE}:\n    dependency: \"direct main\"\n{package}    version: \
+             \"1.0.0\"\n  another:\n    dependency: transitive\n{another}    version: \"2.0.0\"\n"
+        ),
+    )
+}
+
+fn installed_from(package: &str) -> Installed {
+    lock_holding(package, FROM_A_HOST)
+        .unwrap()
+        .installed_from(
+            Path::new(LOCK_FILE),
+            &DartPackageName::from(PACKAGE),
+            &GitRemoteUrl::from("https://example.invalid/findings.git"),
+            &RepositorySubdirectory::from("tools/findings"),
+        )
+        .unwrap()
 }
 
 fn commit_named_in(listing: &str, name: &str) -> Result<GitCommit, DartReadFailure> {
@@ -67,9 +89,69 @@ fn a_package_depending_on_code_beyond_itself_is_judged_by_its_commit_alone() {
 fn a_package_depends_beyond_itself_through_another_from_git_or_a_path() {
     let name = DartPackageName::from(PACKAGE);
 
-    assert!(lock_beside_the_package(GIT_SOURCE).depends_beyond(&name));
-    assert!(lock_beside_the_package(PATH_SOURCE).depends_beyond(&name));
-    assert!(!lock_beside_the_package("hosted").depends_beyond(&name));
+    let depends_beyond_with = |another: &str| {
+        lock_holding(&from_git(commit('a').as_str()), another)
+            .unwrap()
+            .depends_beyond(&name)
+    };
+
+    assert!(depends_beyond_with(&from_git(commit('b').as_str())));
+    assert!(depends_beyond_with(FROM_A_PATH));
+    assert!(!depends_beyond_with(FROM_A_HOST));
+    assert!(!depends_beyond_with(FROM_THE_SDK));
+}
+
+#[test]
+fn a_package_locked_to_the_declared_repository_is_installed_from_the_commit_it_resolved() {
+    assert_eq!(
+        installed_from(&from_git(commit('a').as_str())),
+        Installed::FromTheDeclaredSource(commit('a'))
+    );
+}
+
+#[test]
+fn a_package_locked_to_a_source_other_than_git_is_installed_from_elsewhere() {
+    for (locked, source) in [
+        (FROM_A_HOST, OtherSource::Hosted),
+        (FROM_A_PATH, OtherSource::Path),
+        (FROM_THE_SDK, OtherSource::Sdk),
+    ] {
+        assert_eq!(installed_from(locked), Installed::FromElsewhere(source));
+    }
+}
+
+#[test]
+fn a_lock_naming_a_source_pub_does_not_have_is_refused() {
+    let refused = lock_holding(
+        &from_git(commit('a').as_str()),
+        "    description: somewhere\n    source: elsewhere\n",
+    );
+
+    assert!(
+        matches!(refused, Err(DartReadFailure::LockUnparsed { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_lock_is_refused_when_the_git_entry_of_any_package_in_it_is_damaged() {
+    let whole = from_git(commit('b').as_str());
+    let without_its_url: String = whole
+        .split_inclusive('\n')
+        .filter(|line| !line.trim_start().starts_with("url:"))
+        .collect();
+    assert_ne!(without_its_url, whole);
+    for damaged in [without_its_url, from_git("bbbb")] {
+        for refused in [
+            lock_holding(&damaged, &whole),
+            lock_holding(&whole, &damaged),
+        ] {
+            assert!(
+                matches!(refused, Err(DartReadFailure::LockUnparsed { .. })),
+                "{damaged} was accepted: {refused:?}"
+            );
+        }
+    }
 }
 
 #[test]
