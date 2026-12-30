@@ -42,6 +42,7 @@ fn building_in_a_process_of_its_own(test: &str, scenario: impl AsyncFnOnce()) {
         .args(["--exact", "--nocapture", &format!("member_build::{test}")])
         .env(A_PROCESS_OF_ITS_OWN, "1")
         .env("CARGO_HOME", cargo_home.path())
+        .env("CARGO_TERM_COLOR", "never")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
