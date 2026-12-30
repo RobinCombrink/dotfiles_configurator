@@ -125,6 +125,56 @@ fn an_interrupted_download_leaves_nothing_at_the_destination_a_later_run_could_r
     assert_ne!(partial_path, destination);
 }
 
+async fn a_server_going_silent_after(answered: &'static str) -> Url {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.read(&mut [0_u8; 4096]).await.unwrap();
+        stream.write_all(answered.as_bytes()).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    Url::parse(&format!("http://{address}/rg.zip")).unwrap()
+}
+
+#[tokio::test]
+async fn a_download_whose_server_goes_silent_fails_and_leaves_nothing_at_the_destination() {
+    for answered in [
+        "",
+        "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nhalf an archive",
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Apply).unwrap();
+        let machine = LocalMachine {
+            home_directory: directory.path().to_path_buf(),
+            tool_directory: directory.path().to_path_buf(),
+            download_directory: directory.path().to_path_buf(),
+            cargo_binaries_directory: directory.path().to_path_buf(),
+            http_client: client_giving_up_after(Duration::from_millis(50)).unwrap(),
+            report: &report,
+            elevated: false,
+        };
+        let url = a_server_going_silent_after(answered).await;
+        let destination = directory.path().join("rg.zip");
+
+        let downloaded = tokio::time::timeout(
+            Duration::from_secs(30),
+            machine.download(&url, &destination),
+        )
+        .await
+        .expect("a silent server held the download");
+
+        let failure = downloaded.unwrap_err();
+        let gave_up = failure
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout);
+        assert!(gave_up, "{failure:#}");
+        assert!(!destination.exists());
+    }
+}
+
 #[test]
 fn a_partial_download_path_cannot_collide_with_a_destination_that_shares_a_stem() {
     let exe = partial_download_path(Path::new("C:\\tools\\rg.exe"));

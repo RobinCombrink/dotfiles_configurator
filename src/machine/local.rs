@@ -60,6 +60,15 @@ pub mod member_build;
 pub mod privileges;
 pub mod workspace;
 
+const SILENCE_ENDING_A_DOWNLOAD: Duration = Duration::from_secs(60);
+
+fn client_giving_up_after(silence: Duration) -> Result<Client> {
+    Client::builder()
+        .read_timeout(silence)
+        .build()
+        .context("Could not make a client to download with")
+}
+
 pub struct LocalMachine<'report> {
     home_directory: PathBuf,
     tool_directory: PathBuf,
@@ -81,7 +90,7 @@ impl<'report> LocalMachine<'report> {
             cargo_binaries_directory: cargo_binaries_directory(&home_directory),
             home_directory,
             tool_directory,
-            http_client: Client::default(),
+            http_client: client_giving_up_after(SILENCE_ENDING_A_DOWNLOAD)?,
             report,
             elevated: this_process_is_elevated()?,
         })
@@ -148,7 +157,7 @@ impl<'report> LocalMachine<'report> {
             .with_context(|| format!("Could not create {}", partial_path.display()))?;
         let mut body = response.bytes_stream();
         while let Some(chunk) = body.next().await {
-            let chunk = chunk?;
+            let chunk = chunk.with_context(|| format!("Could not finish downloading {url}"))?;
             progress.inc(chunk.len() as u64);
             tokio::io::copy(&mut chunk.as_ref(), &mut partial_file).await?;
         }
