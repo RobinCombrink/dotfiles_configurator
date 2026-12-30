@@ -1253,13 +1253,8 @@ impl WriteMachine for LocalMachine<'_, '_> {
     }
 
     fn write_text_file(&self, path: &Path, contents: &str) -> Result<()> {
-        if let Some(parent_directory) = path.parent() {
-            fs::create_dir_all(parent_directory).with_context(|| {
-                format!("Could not create the directory holding {}", path.display())
-            })?;
-        }
-
-        fs::write(path, contents).with_context(|| format!("Could not write {}", path.display()))
+        persisted_file::write_atomically(path, contents)
+            .with_context(|| format!("Could not write {}", path.display()))
     }
 
     async fn clone_repository(
