@@ -13,8 +13,8 @@ Every clone, fetch and deepen runs in-process through gix, and gix's credential 
 reached answers with the account as the username and its token as the password, an anonymous read
 answers with no credential, and a store or an erase does nothing. A token gh's keyring cannot give
 fails the clone, fetch or deepen, naming the account, and nothing falls back to another credential.
-A clone that fails leaves no directory behind. A clone takes the repository, its URL and its
-directory, and no account.
+A clone that fails removes only what it created; a folder that was there before is left as it was.
+A clone takes the repository, its URL and its directory, and no account.
 
 At the start of every apply, each existing workspace clone's tracked branch is fetched, moving its
 remote-tracking ref as git's default refspec does and leaving the clone's depth unchanged, so a

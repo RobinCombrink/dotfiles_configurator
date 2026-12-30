@@ -9,12 +9,17 @@ use {
     },
     git_seeding::{a_commit, a_repository, file_url_of, git},
     seeding::Seeding,
-    std::{fs, num::NonZeroU32, path::Path},
+    std::{
+        fs,
+        num::NonZeroU32,
+        path::{Path, PathBuf},
+    },
     tempfile::TempDir,
 };
 
 const MAIN: &str = "main";
 const STABLE: &str = "stable";
+const LONGEST_PATH_LIBGIT2_TAKES: usize = 4096;
 const TRACKED: &str = "tracked.txt";
 const ONLY_ON_STABLE: &str = "only-on-stable.txt";
 const UNCHANGED_BY_CORE_AUTOCRLF: &str = "* -text\n.gitattributes text\n";
@@ -462,4 +467,95 @@ fn a_fresh_clone_lands_on_the_declared_branch_and_tracks_it() {
 
     made.assert_follows(&upstream.tip());
     made.assert_tracks_stable();
+}
+
+fn fails_to_clone(url: &str, directory: &Path) {
+    clone::make(url, directory, None, git2::FetchOptions::new()).expect_err("the clone fails");
+}
+
+fn url_of_no_repository(beside: &TempDir) -> String {
+    file_url_of(&beside.path().join("no-such-origin"))
+}
+
+fn a_directory_too_deep_for_a_repository_inside(root: &TempDir) -> PathBuf {
+    let mut directory = root.path().to_path_buf();
+    while directory.as_os_str().len() < LONGEST_PATH_LIBGIT2_TAKES - 210 {
+        directory.push("d".repeat(200));
+    }
+    let left = LONGEST_PATH_LIBGIT2_TAKES - "/.git/".len() - directory.as_os_str().len();
+    directory.join("d".repeat(left - 2))
+}
+
+#[test]
+fn a_clone_that_fails_leaves_a_folder_that_was_there_with_its_files() {
+    let upstream = Upstream::new(seeding::seeding!());
+    let there_before = tempfile::tempdir().expect("a directory with files");
+    let file = there_before.path().join("unpacked.txt");
+    fs::write(&file, "as Alice has it\n").expect("the directory is writable");
+
+    fails_to_clone(&file_url_of(upstream.origin.path()), there_before.path());
+
+    assert_eq!(
+        fs::read_to_string(&file).ok().as_deref(),
+        Some("as Alice has it\n")
+    );
+    assert_eq!(entries_of(there_before.path()), ["unpacked.txt"]);
+}
+
+#[test]
+fn a_clone_that_fails_leaves_an_empty_folder_that_was_there_empty() {
+    let there_before = tempfile::tempdir().expect("an empty directory");
+
+    fails_to_clone(&url_of_no_repository(&there_before), there_before.path());
+
+    assert!(there_before.path().exists(), "the folder was removed");
+    assert!(entries_of(there_before.path()).is_empty());
+}
+
+#[test]
+fn a_clone_that_fails_leaves_no_folder_where_there_was_none() {
+    let beside = tempfile::tempdir().expect("a directory for the clone");
+    let directory = beside.path().join("clone");
+
+    fails_to_clone(&url_of_no_repository(&beside), &directory);
+
+    assert!(!directory.exists());
+}
+
+#[test]
+fn a_clone_whose_repository_cannot_be_created_leaves_no_folder_where_there_was_none() {
+    let upstream = Upstream::new(seeding::seeding!());
+    let root = tempfile::tempdir().expect("a directory for the clone");
+    let directory = a_directory_too_deep_for_a_repository_inside(&root);
+    fs::create_dir_all(directory.parent().expect("a parent")).expect("the parent can be made");
+
+    fails_to_clone(&file_url_of(upstream.origin.path()), &directory);
+
+    assert!(!directory.exists());
+}
+
+#[test]
+fn a_clone_whose_repository_cannot_be_created_leaves_an_empty_folder_that_was_there_empty() {
+    let upstream = Upstream::new(seeding::seeding!());
+    let root = tempfile::tempdir().expect("a directory for the clone");
+    let directory = a_directory_too_deep_for_a_repository_inside(&root);
+    fs::create_dir_all(&directory).expect("the directory can be made");
+
+    fails_to_clone(&file_url_of(upstream.origin.path()), &directory);
+
+    assert!(directory.exists(), "the folder was removed");
+    assert!(entries_of(&directory).is_empty());
+}
+
+fn entries_of(directory: &Path) -> Vec<String> {
+    fs::read_dir(directory)
+        .expect("the directory is there")
+        .map(|entry| {
+            entry
+                .expect("the entry can be read")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
 }

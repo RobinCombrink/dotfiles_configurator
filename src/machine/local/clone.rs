@@ -13,7 +13,12 @@ use {
         RepositoryState, StatusOptions,
         build::{CheckoutBuilder, RepoBuilder},
     },
-    std::{path::Path, sync::Arc},
+    std::{
+        fs,
+        io::ErrorKind,
+        path::{Path, PathBuf},
+        sync::Arc,
+    },
 };
 
 const ORIGIN: &str = "origin";
@@ -119,10 +124,25 @@ pub fn make(
         builder.branch(branch.as_ref());
     }
 
+    let created_by_the_clone = outermost_absent(clone_directory);
     builder
         .fetch_options(fetch_options)
         .clone(url, clone_directory)
         .map(|_| ())
+        .inspect_err(|_| {
+            if let Some(created) = created_by_the_clone {
+                let _ = fs::remove_dir_all(created);
+            }
+        })
+}
+
+fn outermost_absent(clone_directory: &Path) -> Option<PathBuf> {
+    [clone_directory.to_path_buf(), clone_directory.join(".git")]
+        .into_iter()
+        .find(|path| {
+            path.symlink_metadata()
+                .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+        })
 }
 
 // ADR 0059

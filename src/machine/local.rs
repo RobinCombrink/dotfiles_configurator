@@ -1237,10 +1237,6 @@ impl WriteMachine for LocalMachine<'_, '_> {
                 FetchDepth::from(clone.depth),
             ),
         )
-        .map_err(|error| {
-            let _ = fs::remove_dir_all(&directory_path);
-            anyhow!(error)
-        })
         .with_context(|| format!("Could not clone {url} into {}", directory_path.display()));
 
         progress.finish(format!("cloned {repository}"));
