@@ -313,6 +313,43 @@ fn a_bundle_without_a_copy_of_its_repository_in_the_pub_cache_has_drifted() {
     );
 }
 
+fn a_mirror_whose_configuration_is_broken(machine: &Machine) -> PathBuf {
+    let another = Origin::holding(&[("README.md", "another repository\n")]);
+    let mirror = machine.mirror(&another, "a_broken-000000");
+    fs::write(mirror.join("config"), "[remote \"origin\"\n").expect("the mirror is writable");
+    mirror
+}
+
+#[test]
+fn a_mirror_that_cannot_be_read_is_named_when_no_other_is_a_copy_of_the_repository() {
+    let machine = Machine::new();
+    machine.bundle(
+        &a_commit('a'),
+        &lock_installing(&elsewhere(), &a_commit('a')),
+    );
+    let broken = a_mirror_whose_configuration_is_broken(&machine);
+
+    let reading = machine.read(&declared(elsewhere(), "main"));
+
+    let Err(DartReadFailure::MirrorUnread { mirror, .. }) = reading else {
+        panic!("expected the mirror to be unreadable, got {reading:?}");
+    };
+    assert_eq!(mirror, broken);
+}
+
+#[test]
+fn an_unrelated_mirror_that_cannot_be_read_blocks_no_package() {
+    let origin = the_package_alone();
+    let machine = Machine::new();
+    a_mirror_whose_configuration_is_broken(&machine);
+    installed_from_head(&machine, &origin);
+
+    assert_eq!(
+        machine.read(&declared(origin.url(), "main")).unwrap(),
+        DartReading::Current
+    );
+}
+
 #[test]
 fn a_package_dart_has_no_bundle_of_has_drifted() {
     assert_eq!(

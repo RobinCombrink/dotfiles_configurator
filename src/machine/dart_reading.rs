@@ -38,6 +38,10 @@ pub enum DartReadFailure {
         url: GitRemoteUrl,
         mirrors: PathBuf,
     },
+    MirrorUnread {
+        mirror: PathBuf,
+        failure: FailedExit,
+    },
     OriginUnlisted {
         mirror: PathBuf,
         url: GitRemoteUrl,
@@ -111,6 +115,11 @@ impl Display for DartReadFailure {
                 "{count} copies of {url} sit under {}, so which one pub reads cannot be told",
                 mirrors.display()
             ),
+            DartReadFailure::MirrorUnread { mirror, failure } => write!(
+                formatter,
+                "git could not read which repository {} is a copy of, {failure}",
+                mirror.display()
+            ),
             DartReadFailure::OriginUnlisted {
                 mirror,
                 url,
@@ -163,6 +172,7 @@ impl Error for DartReadFailure {
             DartReadFailure::LockHoldsNoEntry { .. }
             | DartReadFailure::LockNamesAnUnreadableCommit { .. }
             | DartReadFailure::SeveralMirrors { .. }
+            | DartReadFailure::MirrorUnread { .. }
             | DartReadFailure::OriginUnlisted { .. }
             | DartReadFailure::OriginUnfetched { .. }
             | DartReadFailure::OriginAnsweredAnUnreadableCommit { .. }

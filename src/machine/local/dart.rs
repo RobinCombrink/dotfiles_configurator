@@ -8,7 +8,7 @@ use {
             GitRemoteUrl, RepositorySubdirectory,
         },
         machine::{
-            CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
+            CommandOutput, Exited, FailedExit, FileReadFailure, ProgramStartFailure,
             dart_reading::{DartDrift, DartLocations, DartReadFailure, DartReading},
         },
     },
@@ -25,6 +25,10 @@ const LOCK_FILE: &str = "pubspec.lock";
 const GIT_SOURCE: &str = "git";
 const PATH_SOURCE: &str = "path";
 const PEELED_SUFFIX: &str = "^{}";
+// 2026-12-30: `git config --get remote.origin.url` exits 1 in a repository naming no such remote,
+// and 128 with "fatal: bad config line 2 in file ./config" in one whose configuration cannot be
+// parsed. git 2.56.1 on Windows 11.
+const GIT_CONFIG_HOLDS_NO_SUCH_KEY: i32 = 1;
 
 pub fn read(
     locations: &DartLocations,
@@ -279,16 +283,27 @@ fn mirror_of(
     git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
 ) -> Result<Option<PathBuf>, DartReadFailure> {
     let mut matching = Vec::new();
+    let mut unread = None;
     for candidate in directories_in(mirrors)? {
         let output = git(&candidate, &["config", "--get", "remote.origin.url"])?;
-        if output.exited.succeeded() && output.standard_output.trim() == url.as_ref() {
-            matching.push(candidate);
+        match output.exited {
+            Exited::Code(0) if output.standard_output.trim() == url.as_ref() => {
+                matching.push(candidate);
+            }
+            Exited::Code(0 | GIT_CONFIG_HOLDS_NO_SUCH_KEY) => {}
+            Exited::Code(_) | Exited::WithoutCode => {
+                unread.get_or_insert(DartReadFailure::MirrorUnread {
+                    mirror: candidate,
+                    failure: FailedExit::from(&output),
+                });
+            }
         }
     }
 
-    match matching.len() {
-        0 | 1 => Ok(matching.pop()),
-        several => Err(DartReadFailure::SeveralMirrors {
+    match (matching.len(), unread) {
+        (0, Some(unread)) => Err(unread),
+        (0 | 1, _) => Ok(matching.pop()),
+        (several, _) => Err(DartReadFailure::SeveralMirrors {
             count: several,
             url: url.clone(),
             mirrors: mirrors.to_path_buf(),
