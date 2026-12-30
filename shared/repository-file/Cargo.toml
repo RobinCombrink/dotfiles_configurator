@@ -12,9 +12,7 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 child-answer = { path = "../child-answer" }
-tempfile = "3.27"
+tempfile.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true

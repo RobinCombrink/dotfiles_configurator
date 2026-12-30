@@ -11,27 +11,25 @@ at-commit = ["dep:git-reading"]
 oracle = ["dep:child-answer", "dep:serde_json"]
 
 [dependencies]
-cargo-lock = "11.1.0"
+cargo-lock.workspace = true
 cargo-names = { path = "../cargo-names" }
-cargo_toml = "1.0.1"
+cargo_toml.workspace = true
 child-answer = { path = "../../shared/child-answer", optional = true }
 git-reading = { path = "../../shared/git-reading", optional = true }
-globset = "0.4.19"
-semver = { version = "1.0.28", features = ["serde"] }
-serde = { version = "1.0.219", features = ["derive"] }
-serde_json = { version = "1.0.142", optional = true }
-thiserror = "2.0.12"
-toml = "1.1.2"
+globset.workspace = true
+semver = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true }
+thiserror.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 cargo-workspace = { path = ".", features = ["at-commit", "oracle"] }
 git-names = { path = "../../shared/git-names" }
 git-seeding = { path = "../../shared/git-seeding" }
-proptest = "1.12.0"
+proptest.workspace = true
 seeding = { path = "../../shared/seeding" }
-tempfile = "3.20.0"
+tempfile.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true

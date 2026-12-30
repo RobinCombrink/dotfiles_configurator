@@ -11,9 +11,7 @@ name = "claude_home"
 path = "src/lib.rs"
 
 [dependencies]
-dunce = "1"
+dunce.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true

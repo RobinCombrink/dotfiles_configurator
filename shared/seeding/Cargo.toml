@@ -11,9 +11,7 @@ name = "seeding"
 path = "src/lib.rs"
 
 [dependencies]
-rand = "0.10"
+rand.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true

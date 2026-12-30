@@ -6,5 +6,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-cargo-lock = { version = "11.1.0", features = ["dependency-tree"] }
-toml = "0.8.23"
+cargo-lock = { workspace = true, features = ["dependency-tree"] }
+toml.workspace = true
+
+[lints]
+workspace = true

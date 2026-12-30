@@ -18,9 +18,7 @@ git-names = { path = "../git-names" }
 [dev-dependencies]
 git-seeding = { path = "../git-seeding" }
 seeding = { path = "../seeding" }
-tempfile = "3.27"
+tempfile.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true

@@ -21,11 +21,11 @@ harness = false
 
 [dependencies]
 claude-home = { path = "../claude-home" }
-dunce = "1"
+dunce.workspace = true
 git-names = { path = "../git-names" }
 non-empty = { path = "../non-empty" }
 platform = { path = "../platform" }
-thiserror = "2"
+thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
@@ -35,9 +35,7 @@ clock = { path = "../clock" }
 git-seeding = { path = "../git-seeding" }
 libtest-filter = { path = "../libtest-filter" }
 seeding = { path = "../seeding" }
-tempfile = "3.27"
+tempfile.workspace = true
 
-[lints.clippy]
-excessive_nesting = "deny"
-fn_params_excessive_bools = "deny"
-too_many_arguments = "deny"
+[lints]
+workspace = true
