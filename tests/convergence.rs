@@ -57,7 +57,7 @@ use {
         version::Version,
     },
     fake_machine::{
-        CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, FakeMachine, LauncherCopy,
+        CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, FakeMachine, LauncherCopy,
         PRIVILEGE_NOT_HELD, TipStanding, commit_behind_the_tip, dotfiles_repository_path,
         filesystem_root, repositories_root, repositories_root_path, tip_on_origin,
     },
@@ -2531,9 +2531,22 @@ fn binaries_superseded(world: &mut MachineWorld, expected: usize) {
     assert_eq!(world.machine.superseded_image_count(), expected);
 }
 
-#[then(expr = "cargo was asked to install {int} time(s)")]
-fn cargo_asked_to_install(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.machine.cargo_installs(), expected);
+#[then(expr = "replacing the binary {string} was tried {int} time(s)")]
+fn replacing_a_binary_was_tried(world: &mut MachineWorld, binary: String, expected: usize) {
+    let replaced = CrateName::from(binary.as_str());
+    let tries = world
+        .machine
+        .cargo_commands()
+        .into_iter()
+        .filter(|command| match command {
+            CargoCommand::Placed(crate_name) | CargoCommand::Installed(crate_name) => {
+                *crate_name == replaced
+            }
+            CargoCommand::ReapedBuildsExcept(_) | CargoCommand::Built { .. } => false,
+        })
+        .count();
+
+    assert_eq!(tries, expected);
 }
 
 #[given(expr = "cargo installed {string} from content the workspace has since changed")]

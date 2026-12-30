@@ -428,7 +428,7 @@ Feature: Applying a change set
     And Neovim is not installed on Alice's machine
     When Alice applies
     Then Neovim is installed on Alice's machine
-    And cargo was asked to install 1 time
+    And replacing the binary "session-mining" was tried 1 time
 
   Scenario: A command without a presence check is attempted once rather than on every pass
     Given Alice declares the command "refresh-completions" with no presence check
