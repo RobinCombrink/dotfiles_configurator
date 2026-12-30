@@ -4,11 +4,9 @@ use {
         names::{ConfigurationName, GitHubAccount, RepositoryOwner},
         resource::{LinkSource, Symlink},
     },
+    estates::{Account, Estates, EstatesRefused},
     github_owner::{NotAnOwner, Owner},
-    machine_manifest_document::{
-        EstateName, MANIFEST_DIRECTORY,
-        v1::{Account, Estates, EstatesRefused},
-    },
+    machine_manifest_document::{EstateName, MANIFEST_DIRECTORY, RepositoriesRoot},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -320,6 +318,7 @@ impl Configuration {
 }
 
 pub fn resolve_estates<'configuration>(
+    repositories_root: &RepositoriesRoot,
     configurations: impl IntoIterator<
         Item = (
             &'configuration ConfigurationName,
@@ -329,7 +328,7 @@ pub fn resolve_estates<'configuration>(
     >,
 ) -> Result<Estates, EstateConflict> {
     let mut declared_by: BTreeMap<EstateName, &ConfigurationName> = BTreeMap::new();
-    let mut estates = Estates::default();
+    let mut estates = Estates::beneath(repositories_root.clone());
 
     for (name, configuration, estate) in configurations {
         let Some(estate) = estate else {

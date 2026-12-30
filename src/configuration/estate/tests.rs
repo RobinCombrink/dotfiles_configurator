@@ -61,6 +61,7 @@ fn configuration_name(position: usize) -> ConfigurationName {
 fn resolved(declared: &[(Configuration, Option<ReadEstate>)]) -> Result<Estates, EstateConflict> {
     let names: Vec<ConfigurationName> = (0..declared.len()).map(configuration_name).collect();
     resolve_estates(
+        &RepositoriesRoot::try_from(PathBuf::from("/repositories")).expect("a rooted directory"),
         names
             .iter()
             .zip(declared)
@@ -95,8 +96,11 @@ fn an_estate_acts_as_the_account_of_the_configuration_declaring_it() {
     .unwrap();
 
     assert_eq!(
-        estates.account_of(&owner("Bob")).map(Account::as_declared),
-        Some("Alice")
+        estates
+            .accounts()
+            .map(|(estate, account)| (estate.as_str(), account.as_declared()))
+            .collect::<Vec<_>>(),
+        vec![("personal", "Alice")]
     );
 }
 

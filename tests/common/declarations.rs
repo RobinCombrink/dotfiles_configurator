@@ -10,8 +10,8 @@ use {
         apply_lock::ApplyLock,
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
-            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, Estates,
-            GitHubAccount, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
+            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, GitHubAccount,
+            GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
             PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
             RepositoryOwner, Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
         },
@@ -24,6 +24,7 @@ use {
         prerequisite::SigningIn,
         reporting::{RunKind, RunReport, Screen},
     },
+    estates::Estates,
     std::{
         collections::BTreeMap,
         io::{self, Write},
@@ -135,16 +136,13 @@ pub async fn enacted_signing_in(
 }
 
 pub fn estate_roots() -> Arc<EstateRoots> {
-    let account = |login: &str| {
-        machine_manifest_document::v1::Account::try_from(login).expect("an account login")
-    };
+    let account = |login: &str| estates::Account::try_from(login).expect("an account login");
     let owner = |login: &str| github_owner::Owner::try_from(login).expect("an owner login");
     let estate = |name: &str| {
         dotfiles_configurator::configuration::EstateName::try_from(name).expect("an estate name")
     };
-    EstateRoots::under(
-        &repositories_root(),
-        Estates::default()
+    EstateRoots::of(
+        Estates::beneath(repositories_root())
             .with(
                 estate("personal"),
                 ["Alice", "AliceTools", "flutter"].map(owner),

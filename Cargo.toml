@@ -101,6 +101,7 @@ strum = { version = "0.28.0", features = ["derive"] }
 url = { version = "2.5.4", features = ["serde"] }
 github-owner = { path = "crates/github-owner", features = ["schema"] }
 machine-manifest-document = { path = "crates/machine-manifest-document", features = ["schema"] }
+estates = { path = "crates/estates", features = ["schema"] }
 
 [target.'cfg(target_family = "windows")'.build-dependencies]
 winresource = "0.1.23"

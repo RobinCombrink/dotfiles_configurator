@@ -248,6 +248,7 @@ pub async fn load_desired_state(
     }
 
     let estates = resolve_estates(
+        repositories_root,
         applicable
             .iter()
             .map(|(loaded, _)| (&loaded.name, &loaded.configuration, loaded.estate.as_ref())),
@@ -264,7 +265,7 @@ pub async fn load_desired_state(
     let mut migrations: Vec<Migration> = Vec::new();
     let mut announcements: Vec<Notice> = Vec::new();
     let estate_names = estates.names().cloned().collect();
-    let roots = EstateRoots::under(repositories_root, estates);
+    let roots = EstateRoots::of(estates);
     let mut resolved: Vec<ResolvedConfiguration> = Vec::new();
     for (loaded, read_from) in applicable {
         match loaded.pending {

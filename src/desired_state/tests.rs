@@ -4,6 +4,8 @@ use {
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
         RepositoryName, RepositoryOwner, SlotsPerBank, Unreadable, selector::selector_written,
     },
+    estates::Account,
+    machine_manifest_document::RepositoriesRoot,
 };
 
 const REPOSITORIES_ROOT: &str = "/repositories";
@@ -21,19 +23,18 @@ fn repositories_root() -> RepositoriesRoot {
 }
 
 fn roots() -> Arc<EstateRoots> {
-    EstateRoots::under(
-        &repositories_root(),
-        Estates::default()
+    EstateRoots::of(
+        Estates::beneath(repositories_root())
             .with(
                 estate("personal"),
                 [owner("Alice")],
-                machine_manifest_document::v1::Account::try_from("Alice").unwrap(),
+                Account::try_from("Alice").unwrap(),
             )
             .and_then(|estates| {
                 estates.with(
                     estate("work"),
                     [owner("Employer")],
-                    machine_manifest_document::v1::Account::try_from("Employer").unwrap(),
+                    Account::try_from("Employer").unwrap(),
                 )
             })
             .expect("two estates of distinct owners"),

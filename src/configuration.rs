@@ -68,7 +68,6 @@ pub use {
 
 pub use machine_manifest_document::{
     EstateName, Host, Labels, MachineClass, MachineManifest, RecordedSource, SlotsPerBank,
-    v1::Estates,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
