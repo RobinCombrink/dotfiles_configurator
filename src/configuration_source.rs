@@ -156,7 +156,7 @@ struct ParsedConfiguration {
 
 #[derive(Debug)]
 enum Written {
-    Locally(PathBuf),
+    Locally { path: PathBuf, read: String },
     OnGitHub,
 }
 
@@ -686,7 +686,10 @@ impl PinnedSource<'_> {
                 Ok(ParsedConfiguration {
                     name: source,
                     reading,
-                    written: Written::Locally(path),
+                    written: Written::Locally {
+                        path,
+                        read: contents,
+                    },
                 })
             })
             .collect()
@@ -751,8 +754,8 @@ impl ParsedConfiguration {
         let pending = match reading.migrated_from {
             None => Pending::Nothing,
             Some(from) => match written {
-                Written::Locally(path) => Pending::Rewriting(
-                    Migration::of(&path, &reading.configuration, from)
+                Written::Locally { path, read } => Pending::Rewriting(
+                    Migration::of(&path, read, &reading.configuration, from)
                         .map_err(Unreadable::Malformed)?,
                 ),
                 Written::OnGitHub => Pending::Announcing(Notice::SourceCannotBeRewritten {

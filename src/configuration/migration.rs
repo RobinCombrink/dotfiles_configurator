@@ -8,7 +8,7 @@ use {
         workspace::CargoWorkspace,
     },
     crate::configuration::DeclaredNotice,
-    anyhow::{Context as _, Result},
+    anyhow::{Context as _, Result, ensure},
     machine_manifest_document::SlotsPerBank,
     serde::Deserialize,
     serde_json::ser::PrettyFormatter,
@@ -55,17 +55,34 @@ impl OutgoingConfiguration {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Migration {
     path: PathBuf,
+    read: String,
     rewritten: String,
     from: Generation,
 }
 
 impl Migration {
-    pub fn of(path: &Path, configuration: &Configuration, from: Generation) -> Result<Self> {
+    pub fn of(
+        path: &Path,
+        read: String,
+        configuration: &Configuration,
+        from: Generation,
+    ) -> Result<Self> {
         Ok(Self {
             path: path.to_path_buf(),
+            read,
             rewritten: as_written(configuration)?,
             from,
         })
+    }
+
+    pub fn over(&self, held: &str) -> Result<&str> {
+        ensure!(
+            held == self.read,
+            "{} was edited after this run read it, so it was not rewritten; run again to migrate \
+             the edited file",
+            self.path.display()
+        );
+        Ok(self.contents())
     }
 
     pub fn path(&self) -> &Path {

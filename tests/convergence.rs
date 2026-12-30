@@ -3831,6 +3831,7 @@ fn a_configuration_a_generation_behind() -> Migration {
 
     Migration::of(
         &migrated_configuration_path(),
+        String::new(),
         &configuration,
         BUILD_GENERATION.stepped_by(-1),
     )

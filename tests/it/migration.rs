@@ -6,10 +6,11 @@ use {
             BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
         },
         configuration_source::{
-            AbsoluteDirectory, ConfigurationSource, LoadFailure, WriteSource, load_desired_state,
+            AbsoluteDirectory, ConfigurationSource, LoadFailure, load_desired_state,
         },
         convergence::plan,
         desired_state::DesiredState,
+        machine::local::rewrite_unless_edited,
         reporting::RunKind,
         source_reader::SourceReaders,
     },
@@ -89,19 +90,28 @@ async fn load(checkout: &Path) -> DesiredState {
     attempt_to_load(checkout).await.unwrap()
 }
 
-struct RealFilesystem;
-
-impl WriteSource for RealFilesystem {
-    fn rewrite(&self, migration: &Migration) -> anyhow::Result<()> {
-        fs::write(migration.path(), migration.contents())?;
-        Ok(())
+fn rewrite_all(migrations: &[Migration]) {
+    for migration in migrations {
+        rewrite_unless_edited(migration).unwrap();
     }
 }
 
-fn rewrite_all(migrations: &[Migration]) {
-    for migration in migrations {
-        RealFilesystem.rewrite(migration).unwrap();
-    }
+#[tokio::test]
+async fn a_document_edited_after_it_was_read_keeps_the_edit_and_the_refusal_names_it() {
+    let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
+    let checkout = a_checkout_holding("edited_document", &documents);
+    let path = checkout.join("config").join("personal.dotconfig.json");
+    let edited = format!("{}\n", personal_document(&checkout));
+
+    let desired_state = load(&checkout).await;
+    fs::write(&path, &edited).unwrap();
+    let refusal = rewrite_unless_edited(&desired_state.migrations[0]).unwrap_err();
+
+    assert_eq!(personal_document(&checkout), edited);
+    assert!(
+        refusal.to_string().contains(&path.display().to_string()),
+        "{refusal}"
+    );
 }
 
 #[tokio::test]

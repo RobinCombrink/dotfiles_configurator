@@ -1589,9 +1589,16 @@ impl WriteMachine for LocalMachine<'_> {
 
 impl WriteSource for LocalMachine<'_> {
     fn rewrite(&self, migration: &Migration) -> Result<()> {
-        fs::write(migration.path(), migration.contents())
-            .with_context(|| format!("Could not rewrite {}", migration.path().display()))
+        rewrite_unless_edited(migration)
     }
+}
+
+pub fn rewrite_unless_edited(migration: &Migration) -> Result<()> {
+    let path = migration.path();
+    let held = fs::read_to_string(path)
+        .with_context(|| format!("Could not read {} before rewriting it", path.display()))?;
+    persisted_file::write_atomically(path, migration.over(&held)?)
+        .with_context(|| format!("Could not rewrite {}", path.display()))
 }
 
 fn shell_invocation(shell: Shell, args: &[String]) -> (String, Vec<String>) {
