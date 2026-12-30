@@ -1,5 +1,6 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use chrono::{DateTime, TimeDelta, Utc};
 use clock::{Clock, SystemClock};
 
 const A_SHORT_WAIT: Duration = Duration::from_millis(5);
@@ -25,11 +26,16 @@ async fn the_system_clock_wakes_an_awaited_sleep() {
 }
 
 #[test]
-fn the_system_clock_reads_a_moment_that_moves_forward() {
-    let clock = SystemClock;
-    let first = clock.now();
+fn the_system_clock_reads_the_present_moment() {
+    let read = SystemClock.now();
 
-    clock.sleep_blocking(A_SHORT_WAIT);
-
-    assert!(clock.now() > first);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the reading under test is compared with the wall clock itself"
+    )]
+    let present = DateTime::<Utc>::from(SystemTime::now());
+    assert!(
+        (present - read).abs() <= TimeDelta::minutes(1),
+        "{read} is not {present}"
+    );
 }
