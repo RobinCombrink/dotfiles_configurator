@@ -94,8 +94,7 @@ async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
         Placement::Held(
             reason @ (HeldReason::ElevationDeclined
             | HeldReason::ReportedInUse(_)
-            | HeldReason::UpgradedByItsPublisher
-            | HeldReason::Clone(_)),
+            | HeldReason::UpgradedByItsPublisher),
         ) => {
             bail!("The newer build could not be installed: {reason}")
         }

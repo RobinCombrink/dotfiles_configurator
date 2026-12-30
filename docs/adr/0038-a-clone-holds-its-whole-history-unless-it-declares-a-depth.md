@@ -34,9 +34,8 @@ from the clone.
 ## Consequences
 
 - **The generation moves**, per ADR 0028: a document can name the new field.
-- **A clone declaring a depth is converged whatever its depth.** Apply deepens a clone and never
-  makes one shallower, so a declared depth governs history as it is first fetched. Apply also moves
-  a clone forward along a branch its repository declares
-  ([ADR 0059](0059-a-clone-follows-the-branch-its-repository-declares.md)).
+- **A clone declaring a depth is converged whatever its depth.** Deepening is the only direction
+  apply moves a clone, so a declared depth governs the clone as it is first made and never makes an
+  existing clone shallower.
 - **Whether a clone is shallow is read from the machine**, like every other actual state, and a
   clone whose history cannot be read is unassessable rather than drifted.

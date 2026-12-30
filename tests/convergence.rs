@@ -20,13 +20,13 @@ use {
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
             ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
             DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-            GitHubAccount, GitReferenceName, Host, Installer, Labels, LinkSource, MachineClass,
-            MachineManifest, McpScope, McpServerName, Migration, Notice,
-            OLDEST_READABLE_GENERATION, Package, PackageCurrency, PathInRepository, PresenceCheck,
-            PythonInterpreter, RecordedSource, Registration, RepositoryClone, Requirement,
-            Resource, SearchPathDirectory, SearchPathEntry, Selector, Shell, Symlink, Tool,
-            UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue,
-            WingetVersion, WithinTheRepository,
+            GitHubAccount, Host, Installer, Labels, LinkSource, MachineClass, MachineManifest,
+            McpScope, McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package,
+            PackageCurrency, PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource,
+            Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
+            SearchPathEntry, Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage,
+            UvToolVersion, Variable, VariableName, VariableValue, WingetVersion,
+            WithinTheRepository,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
@@ -43,7 +43,6 @@ use {
         machine::{
             CommandOutput, ElevatedWork, Exited, FailedExit, HeldReason, OsError, PrivilegeRefusal,
             ReadInvocation, ReadMachine, WriteMachine,
-            clone_reading::{BranchDrift, CheckedOut, CloneHold},
             dart_reading::{DartReadFailure, DartReading},
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{
@@ -57,9 +56,9 @@ use {
         version::Version,
     },
     fake_machine::{
-        CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, FakeMachine, LauncherCopy,
-        PRIVILEGE_NOT_HELD, TipStanding, commit_behind_the_tip, dotfiles_repository_path,
-        filesystem_root, repositories_root, repositories_root_path, tip_on_origin,
+        CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, Checkout, FakeMachine,
+        LauncherCopy, PRIVILEGE_NOT_HELD, TipStanding, dotfiles_repository_path, filesystem_root,
+        repositories_root, repositories_root_path,
     },
     machine_manifest_document::SlotsPerBank,
     reqwest::StatusCode,
@@ -1518,7 +1517,6 @@ fn declare_repository_at_a_depth(world: &mut MachineWorld, owner_and_name: Strin
     world.resources.push(Resource::Repository(RepositoryClone {
         repository: named_repository(&owner_and_name),
         depth: Some(clone_depth(commits)),
-        branch: None,
     }));
 }
 
@@ -1529,142 +1527,15 @@ fn already_cloned_at_a_depth(world: &mut MachineWorld, owner_and_name: String, c
         .hold_shallow_clone(&clone_directory_of(&owner_and_name), clone_depth(commits));
 }
 
-fn declare_repository_on(
-    world: &mut MachineWorld,
-    owner_and_name: &str,
-    branch: &str,
-    depth: Option<CloneDepth>,
-) {
-    world.resources.push(Resource::Repository(RepositoryClone {
-        repository: named_repository(owner_and_name),
-        depth,
-        branch: Some(GitReferenceName::from(branch)),
-    }));
-}
-
-#[given(expr = "Alice declares the repository {string} on the branch {string}")]
-fn declare_repository_on_a_branch(
-    world: &mut MachineWorld,
-    owner_and_name: String,
-    branch: String,
-) {
-    declare_repository_on(world, &owner_and_name, &branch, None);
-}
-
-#[given(expr = "Alice declares the repository {string} on the branch {string} at a depth of {int}")]
-fn declare_repository_on_a_branch_at_a_depth(
-    world: &mut MachineWorld,
-    owner_and_name: String,
-    branch: String,
-    commits: u32,
-) {
-    declare_repository_on(world, &owner_and_name, &branch, Some(clone_depth(commits)));
-}
-
-#[given(expr = "{string} is already cloned on Alice's machine at the tip of {string}")]
-fn already_cloned_at_the_tip(world: &mut MachineWorld, owner_and_name: String, branch: String) {
-    world.machine.hold_clone_with(
-        &clone_directory_of(&owner_and_name),
-        CheckedOut::Branch(GitReferenceName::from(branch)),
-        TipStanding::AtTheTip,
-    );
-}
-
 #[given(expr = "{string} is already cloned on Alice's machine behind the tip of {string}")]
 fn already_cloned_behind_the_tip(world: &mut MachineWorld, owner_and_name: String, branch: String) {
     world.machine.hold_clone_with(
         &clone_directory_of(&owner_and_name),
-        CheckedOut::Branch(GitReferenceName::from(branch)),
-        TipStanding::BehindTheTip,
+        Checkout {
+            branch,
+            standing: TipStanding::BehindTheTip,
+        },
     );
-}
-
-#[given(expr = "{string} is already cloned on Alice's machine with no branch checked out")]
-fn already_cloned_with_no_branch(world: &mut MachineWorld, owner_and_name: String) {
-    world.machine.hold_clone_with(
-        &clone_directory_of(&owner_and_name),
-        CheckedOut::NoBranch,
-        TipStanding::AtTheTip,
-    );
-}
-
-#[given(expr = "the origin of the clone of {string} does not answer")]
-fn origin_does_not_answer(world: &mut MachineWorld, owner_and_name: String) {
-    world
-        .machine
-        .make_origin_unlistable(&clone_directory_of(&owner_and_name));
-}
-
-#[given(expr = "the clone of {string} holds uncommitted changes")]
-fn clone_holds_uncommitted_changes(world: &mut MachineWorld, owner_and_name: String) {
-    let clone_directory = clone_directory_of(&owner_and_name);
-    world.machine.hold_unmovable_clone(
-        &clone_directory,
-        CloneHold::UnfinishedWork(clone_directory.clone()),
-    );
-}
-
-#[given(expr = "the {string} of the clone of {string} holds a commit found nowhere else")]
-fn clone_holds_a_commit_of_its_own(
-    world: &mut MachineWorld,
-    branch: String,
-    owner_and_name: String,
-) {
-    world.machine.hold_unmovable_clone(
-        &clone_directory_of(&owner_and_name),
-        commits_only_on(&branch),
-    );
-}
-
-fn commits_only_on(branch: &str) -> CloneHold {
-    CloneHold::CommitsOnlyInTheClone {
-        branch: GitReferenceName::from(branch),
-        commit: commit_behind_the_tip(),
-    }
-}
-
-#[then(expr = "the clone of {string} is at the tip of {string}")]
-fn clone_is_at_the_tip(world: &mut MachineWorld, owner_and_name: String, branch: String) {
-    assert_eq!(
-        world
-            .machine
-            .checked_out_in(&clone_directory_of(&owner_and_name)),
-        Some((
-            CheckedOut::Branch(GitReferenceName::from(branch)),
-            tip_on_origin()
-        ))
-    );
-}
-
-fn hold_of(world: &MachineWorld, owner_and_name: &str) -> CloneHold {
-    let reasons: Vec<&HeldReason> = world
-        .outcome()
-        .held
-        .iter()
-        .filter(|held| held.resource.to_string().contains(owner_and_name))
-        .map(|held| &held.reason)
-        .collect();
-    let [HeldReason::Clone(hold)] = reasons.as_slice() else {
-        panic!("{reasons:?}");
-    };
-    hold.clone()
-}
-
-#[then(expr = "the clone of {string} is reported as held for its uncommitted changes")]
-fn clone_is_held_for_its_changes(world: &mut MachineWorld, owner_and_name: String) {
-    assert_eq!(
-        hold_of(world, &owner_and_name),
-        CloneHold::UnfinishedWork(clone_directory_of(&owner_and_name))
-    );
-}
-
-#[then(expr = "the clone of {string} is reported as held for the commits only its {string} holds")]
-fn clone_is_held_for_its_own_commits(
-    world: &mut MachineWorld,
-    owner_and_name: String,
-    branch: String,
-) {
-    assert_eq!(hold_of(world, &owner_and_name), commits_only_on(&branch));
 }
 
 #[then(expr = "the clone of {string} holds its whole history")]
@@ -3050,78 +2921,6 @@ fn change_set_reports_a_shallow_clone(world: &mut MachineWorld, name: String) {
     assert!(
         matches!(reason, DriftReason::ShallowClone { .. }),
         "{reason:?}"
-    );
-}
-
-fn assert_branch_drift(world: &MachineWorld, name: &str, expected: &BranchDrift) {
-    let reason = world.drift_of(name);
-    let DriftReason::Branch(drift) = reason else {
-        panic!("{reason:?}");
-    };
-
-    assert_eq!(drift, expected);
-}
-
-#[then(expr = "the change set reports the clone of {string} as on {string} rather than {string}")]
-fn change_set_reports_a_clone_on_another_branch(
-    world: &mut MachineWorld,
-    name: String,
-    checked_out: String,
-    declared: String,
-) {
-    assert_branch_drift(
-        world,
-        &name,
-        &BranchDrift::NotCheckedOut {
-            declared: GitReferenceName::from(declared),
-            checked_out: CheckedOut::Branch(GitReferenceName::from(checked_out)),
-        },
-    );
-}
-
-#[then(expr = "the change set reports the clone of {string} as on no branch rather than {string}")]
-fn change_set_reports_a_clone_on_no_branch(
-    world: &mut MachineWorld,
-    name: String,
-    declared: String,
-) {
-    assert_branch_drift(
-        world,
-        &name,
-        &BranchDrift::NotCheckedOut {
-            declared: GitReferenceName::from(declared),
-            checked_out: CheckedOut::NoBranch,
-        },
-    );
-}
-
-#[then(expr = "the change set reports the clone of {string} as behind the tip of {string}")]
-fn change_set_reports_a_clone_behind_the_tip(
-    world: &mut MachineWorld,
-    name: String,
-    branch: String,
-) {
-    assert_branch_drift(
-        world,
-        &name,
-        &BranchDrift::WithoutTheTip {
-            branch: GitReferenceName::from(branch),
-            commit: commit_behind_the_tip(),
-            tip: tip_on_origin(),
-        },
-    );
-}
-
-#[then(expr = "the change set reports the branches of the origin of {string} as unlisted")]
-fn change_set_reports_an_origin_as_unlisted(world: &mut MachineWorld, name: String) {
-    let impediment = world.impediment_of(&name);
-
-    assert!(
-        matches!(impediment, Impediment::ActualStateUnreadable(_))
-            && impediment
-                .to_string()
-                .contains("could not list its branches"),
-        "{impediment:?}"
     );
 }
 

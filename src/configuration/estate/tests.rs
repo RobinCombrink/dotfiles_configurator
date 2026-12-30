@@ -121,7 +121,6 @@ fn the_owner_of_a_repository_a_configuration_only_clones_is_in_no_estate() {
         .resources
         .push(Resource::Repository(RepositoryClone {
             repository: repository("flutter", "flutter"),
-            branch: None,
             depth: None,
         }));
 

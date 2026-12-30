@@ -1,14 +1,13 @@
 use {
     crate::{
         configuration::{
-            Answer, CloneDepth, CrateName, CrateVersion, DartPackage, GitHubAccount,
-            GitHubRepository, GitReferenceName, McpServerName, PresenceCheck, Shell, Tool,
-            VariableName, VariableValue, path_folding,
+            Answer, CrateName, CrateVersion, DartPackage, GitHubAccount, GitHubRepository,
+            McpServerName, PresenceCheck, Shell, Tool, VariableName, VariableValue, path_folding,
         },
         machine::{
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
-            clone_reading::{CloneHold, CloneReadFailure, HeadReading},
+            clone_reading::CloneReadFailure,
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartLocations, DartReadFailure, DartReading},
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
@@ -31,7 +30,6 @@ use {
 
 pub mod build_cache;
 pub mod build_reading;
-pub mod clone_following;
 pub mod clone_reading;
 pub mod crate_index_reading;
 pub mod dart_reading;
@@ -282,7 +280,6 @@ pub enum HeldReason {
     ElevationDeclined,
     ReportedInUse(String),
     UpgradedByItsPublisher,
-    Clone(CloneHold),
 }
 
 impl Display for HeldReason {
@@ -297,7 +294,6 @@ impl Display for HeldReason {
             HeldReason::UpgradedByItsPublisher => {
                 formatter.write_str("its publisher upgrades it rather than winget")
             }
-            HeldReason::Clone(hold) => Display::fmt(hold, formatter),
         }
     }
 }
@@ -371,14 +367,6 @@ pub trait ReadMachine {
     fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure>;
 
     fn clone_is_shallow(&self, clone_directory: &Path) -> Result<bool, CloneReadFailure>;
-
-    // ADR 0059
-    fn read_clone_head(
-        &self,
-        clone_directory: &Path,
-        branch: &GitReferenceName,
-        account: &GitHubAccount,
-    ) -> Result<HeadReading, CloneReadFailure>;
 
     /// The latest release a repository has published, or `None` where it has published none at
     /// all. A repository that could not be asked is an error rather than an empty answer.
@@ -522,16 +510,6 @@ pub trait WriteMachine: ReadMachine {
         clone_directory: &Path,
         account: &GitHubAccount,
     ) -> impl std::future::Future<Output = Result<()>>;
-
-    // ADR 0059
-    fn follow_branch(
-        &self,
-        repository: &GitHubRepository,
-        clone_directory: &Path,
-        branch: &GitReferenceName,
-        depth: Option<CloneDepth>,
-        account: &GitHubAccount,
-    ) -> impl std::future::Future<Output = Result<Placement>>;
 
     fn download_installer(
         &self,

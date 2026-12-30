@@ -557,9 +557,7 @@ fn a_directory_holding_no_clone_is_refused_naming_it_rather_than_read_as_whole()
 
     let failure = clone::is_shallow(not_a_clone.path()).unwrap_err();
 
-    let CloneReadFailure::Unopened { clone, .. } = failure else {
-        panic!("{failure:?}");
-    };
+    let CloneReadFailure::Unopened { clone, .. } = failure;
     assert_eq!(clone, not_a_clone.path());
 }
 

@@ -23,7 +23,6 @@ use {
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
             build_cache::CloneName,
-            clone_reading::{BranchDrift, CloneReadFailure},
             dart_reading::DartReading,
             environment_reading::SearchPathReading,
             fvm_reading::{self, FlutterInUse, FvmInstallation, FvmReadFailure, WantedFlutter},
@@ -660,17 +659,10 @@ fn assess_declared(
     readings: &SourceReadings,
 ) -> Assessment {
     match resource.declared() {
-        Resource::Repository(clone) => {
-            match (
-                resource.clone_directory(&clone.repository),
-                resource.account(),
-            ) {
-                (Some(clone_directory), Some(account)) => {
-                    assess_repository(clone, &clone_directory, account, machine)
-                }
-                (None, _) | (_, None) => placed_by_no_configuration(),
-            }
-        }
+        Resource::Repository(clone) => match resource.clone_directory(&clone.repository) {
+            Some(clone_directory) => assess_repository(clone, &clone_directory, machine),
+            None => placed_by_no_configuration(),
+        },
         Resource::Application(Application::Installer(installer)) => {
             assess_installer(installer, machine)
         }
@@ -779,22 +771,12 @@ fn assess_dart_package(package: &DartPackage, machine: &impl ReadMachine) -> Ass
 fn assess_repository(
     clone: &RepositoryClone,
     clone_directory: &Path,
-    account: &GitHubAccount,
     machine: &impl ReadMachine,
 ) -> Assessment {
     if !machine.path_exists(&clone_directory.join(".git")) {
         return Assessment::Drifted(DriftReason::NoClone {
             clone_directory: clone_directory.to_path_buf(),
         });
-    }
-    match branch_drift(clone, clone_directory, account, machine) {
-        Ok(None) => {}
-        Ok(Some(drift)) => return Assessment::Drifted(DriftReason::Branch(drift)),
-        Err(failure) => {
-            return Assessment::Unassessable(Impediment::ActualStateUnreadable(
-                UnreadableReason::read_failed(failure),
-            ));
-        }
     }
     if !clone.holds_whole_history() {
         return Assessment::Converged;
@@ -809,20 +791,6 @@ fn assess_repository(
             UnreadableReason::read_failed(failure),
         )),
     }
-}
-
-fn branch_drift(
-    clone: &RepositoryClone,
-    clone_directory: &Path,
-    account: &GitHubAccount,
-    machine: &impl ReadMachine,
-) -> Result<Option<BranchDrift>, CloneReadFailure> {
-    let Some(branch) = &clone.branch else {
-        return Ok(None);
-    };
-    Ok(machine
-        .read_clone_head(clone_directory, branch, account)?
-        .drift_from(branch))
 }
 
 fn assess_installer(installer: &Installer, machine: &impl ReadMachine) -> Assessment {

@@ -38,62 +38,7 @@ Feature: Planning what a machine needs
     Then the change set reports 0 changes
     And the change set reports the machine as converged
 
-  Scenario: A clone on "master" is reported as a change where "stable" is declared
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine at the tip of "master"
-    When Alice plans
-    Then the change set reports 1 change
-    And the change set reports the clone of "flutter/flutter" as on "master" rather than "stable"
-    And nothing on Alice's machine has changed
-
-  Scenario: A clone with no branch checked out is reported as a change
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine with no branch checked out
-    When Alice plans
-    Then the change set reports 1 change
-    And the change set reports the clone of "flutter/flutter" as on no branch rather than "stable"
-
-  Scenario: A clone behind the tip of the branch declared is reported as a change
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine behind the tip of "stable"
-    When Alice plans
-    Then the change set reports 1 change
-    And the change set reports the clone of "flutter/flutter" as behind the tip of "stable"
-    And nothing on Alice's machine has changed
-
-  Scenario: A clone at the tip of the branch declared is reported as converged
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine at the tip of "stable"
-    When Alice plans
-    Then the change set reports 0 changes
-    And the change set reports the machine as converged
-
-  Scenario: A shallow clone at the tip of the branch declared is reported as converged where a depth is declared
-    Given Alice declares the repository "flutter/flutter" on the branch "stable" at a depth of 1
-    And "flutter/flutter" is already cloned on Alice's machine at a depth of 1
-    And "flutter/flutter" is already cloned on Alice's machine at the tip of "stable"
-    When Alice plans
-    Then the change set reports 0 changes
-    And the change set reports the machine as converged
-
-  Scenario: A shallow clone at the tip of the branch declared is reported as a change where no depth is declared
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine at a depth of 1
-    And "flutter/flutter" is already cloned on Alice's machine at the tip of "stable"
-    When Alice plans
-    Then the change set reports 1 change
-    And the change set reports the clone of "flutter/flutter" as shallow
-
-  Scenario: A clone whose origin does not say where the branch declared is cannot be read
-    Given Alice declares the repository "flutter/flutter" on the branch "stable"
-    And "flutter/flutter" is already cloned on Alice's machine at the tip of "stable"
-    And the origin of the clone of "flutter/flutter" does not answer
-    When Alice plans
-    Then the change set reports 0 changes
-    And the change set reports 1 blocked resource
-    And the change set reports the branches of the origin of "flutter/flutter" as unlisted
-
-  Scenario: A clone behind the tip of "master" is reported as converged where no branch is declared
+  Scenario: A clone behind the tip of "master" is reported as converged
     Given Alice declares the repository "flutter/flutter"
     And "flutter/flutter" is already cloned on Alice's machine behind the tip of "master"
     When Alice plans

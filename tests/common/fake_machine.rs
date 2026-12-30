@@ -8,10 +8,10 @@ use {
         configuration::{
             Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
             CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
-            FlutterVersion, GitCommit, GitHubAccount, GitHubRepository, GitReferenceName,
-            Installer, MachineClass, MachineManifest, McpServerName, Migration, PresenceCheck,
-            PythonInterpreter, ReleasedBinary, RepositoryClone, Shell, Tool, UvToolName,
-            UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
+            FlutterVersion, GitHubAccount, GitHubRepository, Installer, MachineClass,
+            MachineManifest, McpServerName, Migration, PresenceCheck, PythonInterpreter,
+            ReleasedBinary, RepositoryClone, Shell, Tool, UvToolName, UvToolVersion, VariableName,
+            VariableValue, WingetPackageId, WingetVersion,
         },
         configuration_source::{EnvironmentFailure, WriteSource},
         currency::{own_currency, own_release_asset_name, own_release_repository},
@@ -24,7 +24,7 @@ use {
             WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
-            clone_reading::{CheckedOut, CloneHold, CloneReadFailure, HeadReading, OriginTip},
+            clone_reading::CloneReadFailure,
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartDrift, DartReadFailure, DartReading},
             environment_reading::{
@@ -136,9 +136,7 @@ struct MachineState {
     unaskable_sources: BTreeSet<(GitHubRepository, String)>,
     clones: Vec<(GitHubRepository, GitHubAccount)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
-    checkouts: BTreeMap<PathBuf, (CheckedOut, TipStanding)>,
-    unlistable_origins: BTreeSet<PathBuf>,
-    unmovable_clones: BTreeMap<PathBuf, CloneHold>,
+    checkouts: BTreeMap<PathBuf, Checkout>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
     user_search_path: Vec<PathBuf>,
     machine_search_path: Vec<PathBuf>,
@@ -163,22 +161,13 @@ pub enum TipStanding {
     BehindTheTip,
 }
 
-impl TipStanding {
-    fn commit(self) -> GitCommit {
-        match self {
-            TipStanding::AtTheTip => tip_on_origin(),
-            TipStanding::BehindTheTip => commit_behind_the_tip(),
-        }
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkout {
+    pub branch: String,
+    pub standing: TipStanding,
 }
 
-pub fn tip_on_origin() -> GitCommit {
-    GitCommit::try_from("fd84ba6db81f0e5a9c7b3d2e1f60718293a4b5c6").expect("a full commit")
-}
-
-pub fn commit_behind_the_tip() -> GitCommit {
-    GitCommit::try_from("c197ca5199e0f1a2b3c4d5e6f708192a3b4c5d6e").expect("a full commit")
-}
+const DEFAULT_BRANCH_ON_ORIGIN: &str = "main";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -1452,39 +1441,16 @@ impl FakeMachine {
             .copied()
     }
 
-    pub fn hold_clone_with(
-        &self,
-        clone_directory: &Path,
-        checked_out: CheckedOut,
-        standing: TipStanding,
-    ) {
+    pub fn hold_clone_with(&self, clone_directory: &Path, checkout: Checkout) {
         let mut state = self.state.borrow_mut();
         materialise_clone(&mut state, clone_directory);
         state
             .checkouts
-            .insert(clone_directory.to_path_buf(), (checked_out, standing));
+            .insert(clone_directory.to_path_buf(), checkout);
     }
 
-    pub fn checked_out_in(&self, clone_directory: &Path) -> Option<(CheckedOut, GitCommit)> {
-        self.state
-            .borrow()
-            .checkouts
-            .get(clone_directory)
-            .map(|(checked_out, standing)| (checked_out.clone(), standing.commit()))
-    }
-
-    pub fn make_origin_unlistable(&self, clone_directory: &Path) {
-        self.state
-            .borrow_mut()
-            .unlistable_origins
-            .insert(clone_directory.to_path_buf());
-    }
-
-    pub fn hold_unmovable_clone(&self, clone_directory: &Path, hold: CloneHold) {
-        self.state
-            .borrow_mut()
-            .unmovable_clones
-            .insert(clone_directory.to_path_buf(), hold);
+    pub fn checked_out_in(&self, clone_directory: &Path) -> Option<Checkout> {
+        self.state.borrow().checkouts.get(clone_directory).cloned()
     }
 
     pub fn dotfiles_repository_is_cloned(&self) -> bool {
@@ -1579,8 +1545,6 @@ impl FakeMachine {
             clones,
             shallow_clones,
             checkouts,
-            unlistable_origins,
-            unmovable_clones,
             version_output_by_binary_path,
             user_search_path,
             machine_search_path,
@@ -1625,8 +1589,8 @@ impl FakeMachine {
              {cargo_commands:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
-             {clones:?}|{shallow_clones:?}|{checkouts:?}|{unlistable_origins:?}|\
-             {unmovable_clones:?}|{version_output_by_binary_path:?}|{user_search_path:?}|\
+             {clones:?}|{shallow_clones:?}|{checkouts:?}|\
+             {version_output_by_binary_path:?}|{user_search_path:?}|\
              {machine_search_path:?}|{machine_search_path_unreadable:?}|\
              {environment_variables:?}|{claude_mcp_servers:?}|\
              {mcp_servers_claude_refuses_to_add:?}|{failing_downloads:?}|\
@@ -2231,40 +2195,6 @@ impl ReadMachine for FakeMachine {
             .contains_key(clone_directory))
     }
 
-    fn read_clone_head(
-        &self,
-        clone_directory: &Path,
-        _branch: &GitReferenceName,
-        _account: &GitHubAccount,
-    ) -> Result<HeadReading, CloneReadFailure> {
-        let state = self.state.borrow();
-        if state.unlistable_origins.contains(clone_directory) {
-            return Err(CloneReadFailure::OriginUnlisted {
-                clone: clone_directory.to_path_buf(),
-                error: Arc::new(git2::Error::from_str("the origin did not answer")),
-            });
-        }
-
-        let (checked_out, standing) = state
-            .checkouts
-            .get(clone_directory)
-            .cloned()
-            .unwrap_or_else(|| {
-                panic!(
-                    "no scenario declared what {} has checked out",
-                    clone_directory.display()
-                )
-            });
-        Ok(HeadReading {
-            checked_out,
-            commit: standing.commit(),
-            tip: match standing {
-                TipStanding::AtTheTip => OriginTip::Held,
-                TipStanding::BehindTheTip => OriginTip::Missing(tip_on_origin()),
-            },
-        })
-    }
-
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
@@ -2625,35 +2555,16 @@ impl WriteMachine for FakeMachine {
                     .shallow_clones
                     .insert(clone_directory.to_path_buf(), depth);
             }
-            if let Some(branch) = &clone.branch {
-                state.checkouts.insert(
-                    clone_directory.to_path_buf(),
-                    (CheckedOut::Branch(branch.clone()), TipStanding::AtTheTip),
-                );
-            }
+            state.checkouts.insert(
+                clone_directory.to_path_buf(),
+                Checkout {
+                    branch: DEFAULT_BRANCH_ON_ORIGIN.to_owned(),
+                    standing: TipStanding::AtTheTip,
+                },
+            );
             Ok(())
         })
         .await
-    }
-
-    async fn follow_branch(
-        &self,
-        _repository: &GitHubRepository,
-        clone_directory: &Path,
-        branch: &GitReferenceName,
-        _depth: Option<CloneDepth>,
-        _account: &GitHubAccount,
-    ) -> Result<Placement> {
-        let mut state = self.state.borrow_mut();
-        if let Some(hold) = state.unmovable_clones.get(clone_directory) {
-            return Ok(Placement::Held(HeldReason::Clone(hold.clone())));
-        }
-
-        state.checkouts.insert(
-            clone_directory.to_path_buf(),
-            (CheckedOut::Branch(branch.clone()), TipStanding::AtTheTip),
-        );
-        Ok(Placement::Placed)
     }
 
     async fn deepen_clone(

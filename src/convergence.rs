@@ -8,7 +8,7 @@ use {
         desired_state::{
             ChangeSetResource, DesiredState, Precedence, ResolvedResource, ResolvedWorkspace,
         },
-        machine::{clone_reading::BranchDrift, dart_reading::DartDrift, fvm_reading::FlutterDrift},
+        machine::{dart_reading::DartDrift, fvm_reading::FlutterDrift},
         reporting::RunReport,
         version::Version,
     },
@@ -103,7 +103,6 @@ pub enum DriftReason {
     ShallowClone {
         clone_directory: PathBuf,
     },
-    Branch(BranchDrift),
     NotInstalled {
         presence_check: PresenceCheck,
     },
@@ -196,7 +195,6 @@ impl Display for DriftReason {
                 "{} holds a shallow clone rather than the whole history",
                 clone_directory.display()
             ),
-            DriftReason::Branch(drift) => Display::fmt(drift, formatter),
             DriftReason::NotInstalled { presence_check } => {
                 write!(formatter, "not installed — {presence_check}")
             }
