@@ -1301,9 +1301,13 @@ fn dart_cannot_replace_a_running_package(world: &mut MachineWorld, name: String)
 #[then(expr = "dart holds {string} as its reference names it on Alice's machine")]
 fn dart_now_holds_package_currently(world: &mut MachineWorld, name: String) {
     let declared = declared_dart_package(world, &name);
+    let mirrors = world.machine.read_dart_mirrors().unwrap();
 
     assert_eq!(
-        world.machine.read_dart_package(&declared).unwrap(),
+        world
+            .machine
+            .read_dart_package(&declared, &mirrors)
+            .unwrap(),
         DartReading::Current
     );
 }

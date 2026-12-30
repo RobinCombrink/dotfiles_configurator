@@ -126,6 +126,7 @@ workspace-lock = { path = "crates/workspace-lock" }
 workspace-members = { path = "crates/workspace-members" }
 persisted-file = { path = "shared/persisted-file" }
 git-names = { path = "shared/git-names" }
+git-reading = { path = "shared/git-reading" }
 sha2.workspace = true
 github-owner = { path = "crates/github-owner", features = ["schema"] }
 machine-manifest-document = { path = "crates/machine-manifest-document", features = ["schema"] }

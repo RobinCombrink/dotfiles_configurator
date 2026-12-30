@@ -23,7 +23,7 @@ use {
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
             build_cache::CloneName,
-            dart_reading::DartReading,
+            dart_reading::{DartMirrors, DartReading},
             environment_reading::SearchPathReading,
             fvm_reading::{self, FlutterInUse, FvmInstallation, FvmReadFailure, WantedFlutter},
             release_reading::ReleaseReading,
@@ -57,6 +57,7 @@ pub struct SourceReadings {
     own_copies: BTreeMap<PathBuf, OwnCopies>,
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
     newest_crates: BTreeMap<CrateName, SourceReading<CrateVersion>>,
+    dart_mirrors: SourceReading<DartMirrors>,
     search_path: SourceReading<SearchPathReading>,
     sign_ins: SourceReading<SignInReadings>,
 }
@@ -78,6 +79,7 @@ impl SourceReadings {
         let mut newest_flutter_is_needed = false;
         let mut cargo_is_needed = !desired_state.workspaces.is_empty();
         let mut search_path_is_needed = false;
+        let mut dart_is_needed = false;
         let mut released_from: BTreeMap<GitHubRepository, ReadAnswer> = BTreeMap::new();
         let mut kept_at_newest: BTreeSet<CrateName> = BTreeSet::new();
         for resource in &desired_state.resources {
@@ -109,7 +111,10 @@ impl SourceReadings {
                     fvm_is_needed = true;
                     newest_flutter_is_needed |= package.version.is_latest();
                 }
-                Resource::Package(Package::Dart(_)) => search_path_is_needed = true,
+                Resource::Package(Package::Dart(_)) => {
+                    dart_is_needed = true;
+                    search_path_is_needed = true;
+                }
                 Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(_)) => {
                     search_path_is_needed = true;
                 }
@@ -213,6 +218,15 @@ impl SourceReadings {
             own_copies,
             releases,
             newest_crates,
+            dart_mirrors: match dart_is_needed && machine.tool_is_present(Tool::Dart) {
+                false => SourceReading::NotRequested(ReadSource::DartMirrors),
+                true => match machine.read_dart_mirrors() {
+                    Ok(mirrors) => SourceReading::Read(mirrors),
+                    Err(failure) => {
+                        SourceReading::Unreadable(UnreadableReason::read_failed(failure))
+                    }
+                },
+            },
             search_path: match search_path_is_needed {
                 false => SourceReading::NotRequested(ReadSource::SearchPath),
                 true => match machine.read_search_path() {
@@ -660,7 +674,9 @@ fn assess_declared(
         }
         Resource::Package(Package::UvTool(package)) => assess_uv_tool(package, readings),
         Resource::Package(Package::DotnetTool(package)) => assess_dotnet_tool(package, readings),
-        Resource::Package(Package::Dart(package)) => assess_dart_package(package, machine),
+        Resource::Package(Package::Dart(package)) => {
+            assess_dart_package(package, machine, readings)
+        }
         Resource::Package(Package::Fvm(package)) => assess_flutter_sdk(package, machine, readings),
         Resource::Package(Package::Cargo(package)) => {
             assess_declared_cargo_package(package, machine, readings)
@@ -744,8 +760,16 @@ fn requirement_is_met(
     }
 }
 
-fn assess_dart_package(package: &DartPackage, machine: &impl ReadMachine) -> Assessment {
-    match machine.read_dart_package(package) {
+fn assess_dart_package(
+    package: &DartPackage,
+    machine: &impl ReadMachine,
+    readings: &SourceReadings,
+) -> Assessment {
+    let mirrors = match readings.dart_mirrors.read() {
+        Ok(mirrors) => mirrors,
+        Err(impediment) => return Assessment::Unassessable(impediment),
+    };
+    match machine.read_dart_package(package, mirrors) {
         Ok(DartReading::Current) => Assessment::Converged,
         Ok(DartReading::Drifted(drift)) => Assessment::Drifted(DriftReason::Dart(drift)),
         Err(failure) => Assessment::Unassessable(Impediment::ActualStateUnreadable(

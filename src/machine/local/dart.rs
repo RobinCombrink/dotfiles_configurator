@@ -8,10 +8,12 @@ use {
             GitRemoteUrl, RepositorySubdirectory,
         },
         machine::{
-            CommandOutput, Exited, FailedExit, FileReadFailure, ProgramStartFailure,
-            dart_reading::{DartDrift, DartLocations, DartReadFailure, DartReading},
+            CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
+            dart_reading::{DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading},
         },
     },
+    git_names::RemoteName,
+    git_reading::{Entry, Repository, TreeId, Unreadable},
     serde::{Deserialize, de::IgnoredAny},
     std::{
         collections::BTreeMap,
@@ -25,14 +27,25 @@ const LOCK_FILE: &str = "pubspec.lock";
 const GIT_SOURCE: &str = "git";
 const PATH_SOURCE: &str = "path";
 const PEELED_SUFFIX: &str = "^{}";
-// 2026-12-30: `git config --get remote.origin.url` exits 1 in a repository naming no such remote,
-// and 128 with "fatal: bad config line 2 in file ./config" in one whose configuration cannot be
-// parsed. git 2.56.1 on Windows 11.
-const GIT_CONFIG_HOLDS_NO_SUCH_KEY: i32 = 1;
+
+pub fn mirrors(locations: &DartLocations) -> Result<DartMirrors, FileReadFailure> {
+    let cache = locations.mirrors();
+    let copies = directories_in(&cache)?.into_iter().map(|mirror| {
+        let url = origin_of(&mirror);
+        (mirror, url)
+    });
+    Ok(DartMirrors::of(cache, copies))
+}
+
+fn origin_of(mirror: &Path) -> Result<Option<GitRemoteUrl>, Unreadable> {
+    let url = Repository::open(mirror)?.remote_url(&RemoteName::origin())?;
+    Ok(url.map(GitRemoteUrl::from))
+}
 
 pub fn read(
     locations: &DartLocations,
     package: &DartPackage,
+    mirrors: &DartMirrors,
     git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
 ) -> Result<DartReading, DartReadFailure> {
     let DartSource::Git {
@@ -74,7 +87,7 @@ pub fn read(
         return Ok(DartReading::Drifted(DartDrift::MissingShims(missing)));
     }
 
-    let Some(mirror) = mirror_of(&locations.mirrors(), url, git)? else {
+    let Some(mirror) = mirrors.copy_of(url)? else {
         return Ok(DartReading::Drifted(DartDrift::NoMirror));
     };
 
@@ -84,14 +97,14 @@ pub fn read(
         }
         DartReference::Tracking(name) => name,
     };
-    let desired = commit_origin_names(&mirror, tracked, url, git)?;
+    let desired = commit_origin_names(mirror, tracked, url, git)?;
     if let Judgement::Settled(reading) = installed.judged_against(&desired) {
         return Ok(reading);
     }
 
-    fetch(&mirror, tracked, url, git)?;
-    let installed_tree = subtree(&mirror, &installed.commit, path, git)?;
-    let desired_tree = subtree(&mirror, &desired, path, git)?;
+    fetch(mirror, tracked, url, git)?;
+    let installed_tree = subtree(mirror, &installed.commit, path)?;
+    let desired_tree = subtree(mirror, &desired, path)?;
     match installed_tree == desired_tree {
         true => Ok(DartReading::Current),
         false => Ok(installed.compared_by_commit(&desired)),
@@ -277,40 +290,6 @@ impl BundleLock {
     }
 }
 
-fn mirror_of(
-    mirrors: &Path,
-    url: &GitRemoteUrl,
-    git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
-) -> Result<Option<PathBuf>, DartReadFailure> {
-    let mut matching = Vec::new();
-    let mut unread = None;
-    for candidate in directories_in(mirrors)? {
-        let output = git(&candidate, &["config", "--get", "remote.origin.url"])?;
-        match output.exited {
-            Exited::Code(0) if output.standard_output.trim() == url.as_ref() => {
-                matching.push(candidate);
-            }
-            Exited::Code(0 | GIT_CONFIG_HOLDS_NO_SUCH_KEY) => {}
-            Exited::Code(_) | Exited::WithoutCode => {
-                unread.get_or_insert(DartReadFailure::MirrorUnread {
-                    mirror: candidate,
-                    failure: FailedExit::from(&output),
-                });
-            }
-        }
-    }
-
-    match (matching.len(), unread) {
-        (0, Some(unread)) => Err(unread),
-        (0 | 1, _) => Ok(matching.pop()),
-        (several, _) => Err(DartReadFailure::SeveralMirrors {
-            count: several,
-            url: url.clone(),
-            mirrors: mirrors.to_path_buf(),
-        }),
-    }
-}
-
 fn commit_origin_names(
     mirror: &Path,
     name: &GitReferenceName,
@@ -401,17 +380,30 @@ fn subtree(
     mirror: &Path,
     commit: &GitCommit,
     path: &RepositorySubdirectory,
-    git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
-) -> Result<String, DartReadFailure> {
-    let object = format!("{commit}:{path}");
-    let output = git(mirror, &["rev-parse", object.as_str()])?;
-    match output.exited.succeeded() {
-        true => Ok(output.standard_output.trim().to_owned()),
-        false => Err(DartReadFailure::TreeUnnamed {
+) -> Result<TreeId, DartReadFailure> {
+    let entry = entry_at(mirror, commit, path).map_err(|failure| DartReadFailure::TreeUnread {
+        mirror: mirror.to_path_buf(),
+        failure: Arc::new(failure),
+    })?;
+    match entry {
+        Some(Entry::Tree(tree)) => Ok(tree),
+        Some(Entry::Blob(_) | Entry::ExecutableBlob(_) | Entry::Symlink(_) | Entry::Commit(_))
+        | None => Err(DartReadFailure::MirrorHoldsNoDirectory {
             mirror: mirror.to_path_buf(),
             commit: commit.clone(),
             path: path.clone(),
-            failure: FailedExit::from(&output),
         }),
     }
+}
+
+fn entry_at(
+    mirror: &Path,
+    commit: &GitCommit,
+    path: &RepositorySubdirectory,
+) -> Result<Option<Entry>, Unreadable> {
+    let repository = Repository::open(mirror)?;
+    let Some(tree) = repository.tree(commit)? else {
+        return Ok(None);
+    };
+    tree.entry(path.as_ref())
 }

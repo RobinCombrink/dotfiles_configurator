@@ -26,7 +26,7 @@ use {
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
             crate_index_reading::CrateIndexReadFailure,
-            dart_reading::{DartDrift, DartReadFailure, DartReading},
+            dart_reading::{DartDrift, DartMirrors, DartReadFailure, DartReading},
             environment_reading::{
                 MachineSearchPath, RegistryReadFailure, SearchPathPlace, SearchPathReading,
             },
@@ -78,6 +78,7 @@ struct MachineState {
     winget_upgrade_refusals: BTreeMap<WingetPackageId, CommandOutput>,
     dart_readings: BTreeMap<DartPackageName, Result<DartReading, DartReadFailure>>,
     dart_install_refusals: BTreeMap<DartPackageName, CommandOutput>,
+    dart_mirror_listings: usize,
     uv_tools: BTreeMap<UvToolName, UvToolVersion>,
     uv_newest_versions: BTreeMap<UvToolName, UvToolVersion>,
     uv_tool_interpreters: BTreeMap<UvToolName, Option<PythonInterpreter>>,
@@ -1218,6 +1219,10 @@ impl FakeMachine {
             .insert(id.clone(), version.clone());
     }
 
+    pub fn dart_mirror_listings(&self) -> usize {
+        self.state.borrow().dart_mirror_listings
+    }
+
     pub fn hold_dart_package_reading(
         &self,
         name: &DartPackageName,
@@ -1500,6 +1505,7 @@ impl FakeMachine {
             winget_upgrade_refusals,
             dart_readings,
             dart_install_refusals,
+            dart_mirror_listings: _,
             uv_tools,
             uv_newest_versions,
             uv_tool_interpreters,
@@ -2306,7 +2312,16 @@ impl ReadMachine for FakeMachine {
         }
     }
 
-    fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
+    fn read_dart_mirrors(&self) -> Result<DartMirrors, FileReadFailure> {
+        self.state.borrow_mut().dart_mirror_listings += 1;
+        Ok(DartMirrors::of(self.dart_locations().mirrors(), []))
+    }
+
+    fn read_dart_package(
+        &self,
+        package: &DartPackage,
+        _mirrors: &DartMirrors,
+    ) -> Result<DartReading, DartReadFailure> {
         match self.state.borrow().dart_readings.get(&package.name) {
             None => Ok(DartReading::Drifted(DartDrift::NoBundle)),
             Some(reading) => reading.clone(),

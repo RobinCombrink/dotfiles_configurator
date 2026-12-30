@@ -13,6 +13,7 @@ mod change_set;
 mod closing_notices;
 mod dangling_links;
 mod dart_installation;
+mod dart_mirrors;
 mod declared_clone;
 mod flutter_sdk;
 mod fresh_clone;

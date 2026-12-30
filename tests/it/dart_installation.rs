@@ -6,7 +6,9 @@ use {
         },
         machine::{
             CommandOutput, Exited,
-            dart_reading::{DartDrift, DartLocations, DartReadFailure, DartReading},
+            dart_reading::{
+                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, UnreadMirror,
+            },
             local::dart,
         },
     },
@@ -164,17 +166,25 @@ impl Machine {
     }
 
     fn read(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
-        dart::read(&self.locations(), package, &|directory, arguments| {
-            Ok(git_in(directory, arguments))
-        })
+        dart::read(
+            &self.locations(),
+            package,
+            &self.mirrors_held(),
+            &|directory, arguments| Ok(git_in(directory, arguments)),
+        )
     }
 
     fn read_from_files(&self) -> Result<DartReading, DartReadFailure> {
         dart::read(
             &self.locations(),
             &declared(elsewhere(), "main"),
+            &self.mirrors_held(),
             &|_, arguments| panic!("git was asked {arguments:?}"),
         )
+    }
+
+    fn mirrors_held(&self) -> DartMirrors {
+        dart::mirrors(&self.locations()).expect("the pub cache lists")
     }
 }
 
@@ -329,9 +339,9 @@ fn a_mirror_that_cannot_be_read_is_named_when_no_other_is_a_copy_of_the_reposito
     );
     let broken = a_mirror_whose_configuration_is_broken(&machine);
 
-    let reading = machine.read(&declared(elsewhere(), "main"));
+    let reading = machine.read_from_files();
 
-    let Err(DartReadFailure::MirrorUnread { mirror, .. }) = reading else {
+    let Err(DartReadFailure::MirrorUnread(UnreadMirror { mirror, .. })) = reading else {
         panic!("expected the mirror to be unreadable, got {reading:?}");
     };
     assert_eq!(mirror, broken);

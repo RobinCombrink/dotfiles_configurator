@@ -789,6 +789,7 @@ dependencies = [
  "flate2",
  "futures",
  "git-names",
+ "git-reading",
  "git-seeding",
  "git2",
  "github-owner",

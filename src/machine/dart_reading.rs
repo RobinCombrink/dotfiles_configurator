@@ -5,13 +5,71 @@ use {
         },
         machine::{FailedExit, FileReadFailure, ProgramStartFailure},
     },
+    git_reading::Unreadable,
     std::{
+        collections::BTreeMap,
         error::Error,
         fmt::{Display, Formatter},
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::Arc,
     },
 };
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone)]
+pub struct DartMirrors {
+    cache: PathBuf,
+    by_url: BTreeMap<GitRemoteUrl, Vec<PathBuf>>,
+    unread: Option<UnreadMirror>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UnreadMirror {
+    pub mirror: PathBuf,
+    pub failure: Arc<Unreadable>,
+}
+
+impl DartMirrors {
+    pub fn of(
+        cache: PathBuf,
+        copies: impl IntoIterator<Item = (PathBuf, Result<Option<GitRemoteUrl>, Unreadable>)>,
+    ) -> Self {
+        let mut by_url: BTreeMap<GitRemoteUrl, Vec<PathBuf>> = BTreeMap::new();
+        let mut unread = None;
+        for (mirror, url) in copies {
+            match url {
+                Ok(Some(url)) => by_url.entry(url).or_default().push(mirror),
+                Ok(None) => {}
+                Err(failure) => {
+                    unread.get_or_insert(UnreadMirror {
+                        mirror,
+                        failure: Arc::new(failure),
+                    });
+                }
+            }
+        }
+        Self {
+            cache,
+            by_url,
+            unread,
+        }
+    }
+
+    pub fn copy_of(&self, url: &GitRemoteUrl) -> Result<Option<&Path>, DartReadFailure> {
+        match (self.by_url.get(url).map(Vec::as_slice), &self.unread) {
+            (Some([mirror]), _) => Ok(Some(mirror)),
+            (Some([]) | None, Some(unread)) => Err(DartReadFailure::MirrorUnread(unread.clone())),
+            (Some([]) | None, None) => Ok(None),
+            (Some(several), _) => Err(DartReadFailure::SeveralMirrors {
+                count: several.len(),
+                url: url.clone(),
+                mirrors: self.cache.clone(),
+            }),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum DartReadFailure {
@@ -38,10 +96,7 @@ pub enum DartReadFailure {
         url: GitRemoteUrl,
         mirrors: PathBuf,
     },
-    MirrorUnread {
-        mirror: PathBuf,
-        failure: FailedExit,
-    },
+    MirrorUnread(UnreadMirror),
     OriginUnlisted {
         mirror: PathBuf,
         url: GitRemoteUrl,
@@ -60,11 +115,14 @@ pub enum DartReadFailure {
         url: GitRemoteUrl,
         reference: GitReferenceName,
     },
-    TreeUnnamed {
+    TreeUnread {
+        mirror: PathBuf,
+        failure: Arc<Unreadable>,
+    },
+    MirrorHoldsNoDirectory {
         mirror: PathBuf,
         commit: GitCommit,
         path: RepositorySubdirectory,
-        failure: FailedExit,
     },
 }
 
@@ -115,9 +173,9 @@ impl Display for DartReadFailure {
                 "{count} copies of {url} sit under {}, so which one pub reads cannot be told",
                 mirrors.display()
             ),
-            DartReadFailure::MirrorUnread { mirror, failure } => write!(
+            DartReadFailure::MirrorUnread(UnreadMirror { mirror, failure }) => write!(
                 formatter,
-                "git could not read which repository {} is a copy of, {failure}",
+                "which repository {} is a copy of could not be told: {failure}",
                 mirror.display()
             ),
             DartReadFailure::OriginUnlisted {
@@ -148,14 +206,16 @@ impl Display for DartReadFailure {
                     "origin {url} holds no reference named {reference}"
                 )
             }
-            DartReadFailure::TreeUnnamed {
+            DartReadFailure::TreeUnread { mirror, failure } => {
+                write!(formatter, "in {}, {failure}", mirror.display())
+            }
+            DartReadFailure::MirrorHoldsNoDirectory {
                 mirror,
                 commit,
                 path,
-                failure,
             } => write!(
                 formatter,
-                "git could not name the tree of {path} at {commit} in {}, {failure}",
+                "{} holds no directory {path} at {commit}",
                 mirror.display()
             ),
         }
@@ -169,15 +229,16 @@ impl Error for DartReadFailure {
             DartReadFailure::ProgramStart(failure) => failure.source(),
             DartReadFailure::PubspecUnparsed { error, .. }
             | DartReadFailure::LockUnparsed { error, .. } => Some(error.as_ref()),
+            DartReadFailure::MirrorUnread(UnreadMirror { failure, .. })
+            | DartReadFailure::TreeUnread { failure, .. } => Some(failure.as_ref()),
             DartReadFailure::LockHoldsNoEntry { .. }
             | DartReadFailure::LockNamesAnUnreadableCommit { .. }
             | DartReadFailure::SeveralMirrors { .. }
-            | DartReadFailure::MirrorUnread { .. }
             | DartReadFailure::OriginUnlisted { .. }
             | DartReadFailure::OriginUnfetched { .. }
             | DartReadFailure::OriginAnsweredAnUnreadableCommit { .. }
             | DartReadFailure::OriginHoldsNoReference { .. }
-            | DartReadFailure::TreeUnnamed { .. } => None,
+            | DartReadFailure::MirrorHoldsNoDirectory { .. } => None,
         }
     }
 }

@@ -268,6 +268,7 @@ pub enum ReadSource {
     LatestRelease(GitHubRepository),
     CratesIndex(CrateName),
     DotnetToolSearch(DotnetToolId),
+    DartMirrors,
 }
 
 impl ReadSource {
@@ -294,6 +295,9 @@ impl Display for ReadSource {
             }
             ReadSource::DotnetToolSearch(id) => {
                 write!(formatter, "what NuGet publishes for {id}")
+            }
+            ReadSource::DartMirrors => {
+                formatter.write_str("the copies of repositories in pub's cache")
             }
         }
     }

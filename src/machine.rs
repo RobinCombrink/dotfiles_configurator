@@ -9,7 +9,7 @@ use {
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
             crate_index_reading::CrateIndexReadFailure,
-            dart_reading::{DartLocations, DartReadFailure, DartReading},
+            dart_reading::{DartLocations, DartMirrors, DartReadFailure, DartReading},
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
             release_reading::{ReleaseReadFailure, ReleaseReading},
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
@@ -465,7 +465,14 @@ pub trait ReadMachine {
         }
     }
 
-    fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure>;
+    // ADR 0010
+    fn read_dart_mirrors(&self) -> Result<DartMirrors, FileReadFailure>;
+
+    fn read_dart_package(
+        &self,
+        package: &DartPackage,
+        mirrors: &DartMirrors,
+    ) -> Result<DartReading, DartReadFailure>;
 
     // ADR 0022
     fn displacement_directories(&self) -> Vec<PathBuf>;

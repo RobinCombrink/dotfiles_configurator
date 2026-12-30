@@ -17,7 +17,7 @@ use {
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
             crate_index_reading::{self, CrateIndexReadFailure},
-            dart_reading::{DartReadFailure, DartReading},
+            dart_reading::{DartMirrors, DartReadFailure, DartReading},
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
             incoming_name,
             invocation::without_terminal_prompts,
@@ -1189,19 +1189,32 @@ impl ReadMachine for LocalMachine<'_> {
         environment::read_variable(name)
     }
 
-    fn read_dart_package(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
-        dart::read(&self.dart_locations(), package, &|directory, arguments| {
-            let arguments: Vec<String> = ["-C".to_owned(), directory.display().to_string()]
-                .into_iter()
-                .chain(arguments.iter().map(|argument| (*argument).to_owned()))
-                .collect();
-            capture_with(
-                Path::new(Tool::Git.program()),
-                &arguments,
-                &without_terminal_prompts(),
-                self.report,
-            )
-        })
+    fn read_dart_mirrors(&self) -> Result<DartMirrors, FileReadFailure> {
+        dart::mirrors(&self.dart_locations())
+    }
+
+    fn read_dart_package(
+        &self,
+        package: &DartPackage,
+        mirrors: &DartMirrors,
+    ) -> Result<DartReading, DartReadFailure> {
+        dart::read(
+            &self.dart_locations(),
+            package,
+            mirrors,
+            &|directory, arguments| {
+                let arguments: Vec<String> = ["-C".to_owned(), directory.display().to_string()]
+                    .into_iter()
+                    .chain(arguments.iter().map(|argument| (*argument).to_owned()))
+                    .collect();
+                capture_with(
+                    Path::new(Tool::Git.program()),
+                    &arguments,
+                    &without_terminal_prompts(),
+                    self.report,
+                )
+            },
+        )
     }
 }
 
