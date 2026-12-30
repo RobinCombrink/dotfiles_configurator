@@ -324,9 +324,45 @@ impl RecordUntracking {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceBuild<'reading> {
+pub struct WorkspaceSource {
     clone_directory: PathBuf,
     clone_name: CloneName,
+    revision: Revision,
+}
+
+impl WorkspaceSource {
+    pub fn of(clone_directory: PathBuf, revision: Revision) -> Option<Self> {
+        Some(Self {
+            clone_name: CloneName::of(&clone_directory)?,
+            clone_directory,
+            revision,
+        })
+    }
+
+    pub fn clone_directory(&self) -> &Path {
+        &self.clone_directory
+    }
+
+    pub fn revision(&self) -> &Revision {
+        &self.revision
+    }
+
+    pub fn directory(&self, build_cache: &Path) -> PathBuf {
+        self.clone_name.source_directory_in(build_cache)
+    }
+
+    pub fn build_directory(&self, build_cache: &Path) -> PathBuf {
+        self.clone_name.build_directory_in(build_cache)
+    }
+
+    pub fn environment(&self, build_cache: &Path) -> Vec<(String, String)> {
+        cargo_environment(Some(&self.build_directory(build_cache)))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceBuild<'reading> {
+    source: WorkspaceSource,
     reading: &'reading WorkspaceReading,
     members: BTreeSet<CrateName>,
 }
@@ -343,19 +379,14 @@ impl<'reading> WorkspaceBuild<'reading> {
         }
 
         Some(Self {
-            clone_name: CloneName::of(&clone_directory)?,
-            clone_directory,
+            source: WorkspaceSource::of(clone_directory, reading.revision.clone())?,
             reading,
             members,
         })
     }
 
-    pub fn clone_directory(&self) -> &Path {
-        &self.clone_directory
-    }
-
-    pub fn revision(&self) -> &Revision {
-        &self.reading.revision
+    pub fn source(&self) -> &WorkspaceSource {
+        &self.source
     }
 
     pub fn members(&self) -> &BTreeSet<CrateName> {
@@ -383,18 +414,6 @@ impl<'reading> WorkspaceBuild<'reading> {
         }
         arguments
     }
-
-    pub fn build_directory(&self, build_cache: &Path) -> PathBuf {
-        self.clone_name.build_directory_in(build_cache)
-    }
-
-    pub fn source_directory(&self, build_cache: &Path) -> PathBuf {
-        self.clone_name.source_directory_in(build_cache)
-    }
-
-    pub fn environment(&self, build_cache: &Path) -> Vec<(String, String)> {
-        cargo_environment(Some(&self.build_directory(build_cache)))
-    }
 }
 
 impl Display for WorkspaceBuild<'_> {
@@ -404,8 +423,8 @@ impl Display for WorkspaceBuild<'_> {
             formatter,
             "{} at {} in {}",
             members.join(", "),
-            self.revision(),
-            self.clone_directory.display()
+            self.source.revision(),
+            self.source.clone_directory().display()
         )
     }
 }

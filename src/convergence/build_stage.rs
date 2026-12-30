@@ -58,7 +58,7 @@ pub async fn build(
     machine.reap_builds_except(&KeptBuilds {
         revisions: builds
             .iter()
-            .map(|build| build.revision().clone())
+            .map(|build| build.source().revision().clone())
             .collect(),
         declared,
     });
@@ -71,7 +71,7 @@ pub async fn build(
             .converging(&entry, machine.build_workspace_members(build))
             .await;
         built.extend(members.into_iter().map(|member| {
-            let clone_directory = build.clone_directory().to_path_buf();
+            let clone_directory = build.source().clone_directory().to_path_buf();
             ((clone_directory, member.crate_name.clone()), member)
         }));
         let Some(error) = unfinished else {

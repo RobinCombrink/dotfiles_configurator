@@ -1,14 +1,18 @@
 use {
     crate::{
         machine::{
-            CommandOutput, Placement, Tool, WorkspaceBuild,
+            CommandOutput, Placement, Tool, WorkspaceBuild, WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
             local::{StandardOutput, capture, placed_onto, refused, stream},
+            workspace_reading::Revision,
         },
         reporting::RunReport,
     },
     anyhow::{Context, Result, bail},
-    std::{fs, path::Path},
+    std::{
+        fs,
+        path::{Path, PathBuf},
+    },
 };
 
 const WHY_THE_WORKTREE_IS_LOCKED: &str =
@@ -20,79 +24,75 @@ pub async fn build(
     build_cache: &Path,
     report: &RunReport,
 ) -> WorkspaceBuilt {
-    let source = build.source_directory(build_cache);
-    if let Err(failure) = check_out(build, &source, report) {
-        return WorkspaceBuilt::nothing(failure);
+    match check_out(build.source(), build_cache, report) {
+        Ok(worktree) => run_cargo(build, &worktree, build_cache, report)
+            .await
+            .unwrap_or_else(WorkspaceBuilt::nothing),
+        Err(failure) => WorkspaceBuilt::nothing(failure),
     }
-
-    run_cargo(build, &source, build_cache, report)
-        .await
-        .unwrap_or_else(WorkspaceBuilt::nothing)
 }
 
 pub fn place(built: &BuiltMember, cargo_binaries_directory: &Path) -> Result<Placement> {
     placed_onto(cargo_binaries_directory, &built.binaries)
 }
 
-fn check_out(build: &WorkspaceBuild<'_>, source: &Path, report: &RunReport) -> Result<()> {
-    if !source.exists() {
-        return recreate(build, source, report);
+fn check_out(source: &WorkspaceSource, build_cache: &Path, report: &RunReport) -> Result<PathBuf> {
+    let worktree = source.directory(build_cache);
+    if !worktree.exists() {
+        recreate(source, &worktree, report)?;
+        return Ok(worktree);
     }
 
-    let Err(unmovable) = move_to_the_revision(build, source, report) else {
-        return Ok(());
-    };
-    report.note(&format!(
-        "{} is made afresh and its build is cold: {unmovable:#}",
-        source.display()
-    ));
-    recreate(build, source, report)
+    if let Err(unmovable) = move_to_the_revision(source.revision(), &worktree, report) {
+        report.note(&format!(
+            "{} is made afresh and its build is cold: {unmovable:#}",
+            worktree.display()
+        ));
+        recreate(source, &worktree, report)?;
+    }
+    Ok(worktree)
 }
 
-fn move_to_the_revision(
-    build: &WorkspaceBuild<'_>,
-    source: &Path,
-    report: &RunReport,
-) -> Result<()> {
+fn move_to_the_revision(revision: &Revision, worktree: &Path, report: &RunReport) -> Result<()> {
     // 2026-12-30: git run in a directory holding no `.git` of its own acts on the repository of
     // whichever directory above it has one. git 2.56.1.
-    if !source.join(".git").is_file() {
+    if !worktree.join(".git").is_file() {
         bail!("it is not a worktree");
     }
-    let changes = git(source, &["status", "--porcelain"], report)?.standard_output;
+    let changes = git(worktree, &["status", "--porcelain"], report)?.standard_output;
     if !changes.is_empty() {
         bail!("it holds changes nothing committed: {}", changes.trim_end());
     }
     git(
-        source,
-        &["checkout", "--detach", build.revision().as_ref()],
+        worktree,
+        &["checkout", "--detach", revision.as_ref()],
         report,
     )?;
 
-    let lock = git(source, &["rev-parse", "--git-path", "locked"], report)?.standard_output;
-    if source.join(lock.trim_end()).exists() {
+    let lock = git(worktree, &["rev-parse", "--git-path", "locked"], report)?.standard_output;
+    if worktree.join(lock.trim_end()).exists() {
         return Ok(());
     }
     git(
-        source,
+        worktree,
         &[
             "worktree",
             "lock",
             "--reason",
             WHY_THE_WORKTREE_IS_LOCKED,
-            &source.display().to_string(),
+            &worktree.display().to_string(),
         ],
         report,
     )?;
     Ok(())
 }
 
-fn recreate(build: &WorkspaceBuild<'_>, source: &Path, report: &RunReport) -> Result<()> {
-    let clone_directory = build.clone_directory();
-    let source_argument = source.display().to_string();
-    if source.exists() {
-        fs::remove_dir_all(source)
-            .with_context(|| format!("Could not clear {}", source.display()))?;
+fn recreate(source: &WorkspaceSource, worktree: &Path, report: &RunReport) -> Result<()> {
+    let clone_directory = source.clone_directory();
+    let worktree_argument = worktree.display().to_string();
+    if worktree.exists() {
+        fs::remove_dir_all(worktree)
+            .with_context(|| format!("Could not clear {}", worktree.display()))?;
     }
 
     // 2026-12-30: `git worktree remove` takes `--force` twice for a locked worktree, accepts one
@@ -100,7 +100,13 @@ fn recreate(build: &WorkspaceBuild<'_>, source: &Path, report: &RunReport) -> Re
     // `git worktree prune` keeps a locked one. git 2.56.1.
     let forgotten = git(
         clone_directory,
-        &["worktree", "remove", "--force", "--force", &source_argument],
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            "--force",
+            &worktree_argument,
+        ],
         report,
     );
     git(clone_directory, &["worktree", "prune"], report)?;
@@ -113,8 +119,8 @@ fn recreate(build: &WorkspaceBuild<'_>, source: &Path, report: &RunReport) -> Re
             "--lock",
             "--reason",
             WHY_THE_WORKTREE_IS_LOCKED,
-            &source_argument,
-            build.revision().as_ref(),
+            &worktree_argument,
+            source.revision().as_ref(),
         ],
         report,
     );
@@ -127,7 +133,7 @@ fn recreate(build: &WorkspaceBuild<'_>, source: &Path, report: &RunReport) -> Re
 
 async fn run_cargo(
     build: &WorkspaceBuild<'_>,
-    source: &Path,
+    worktree: &Path,
     build_cache: &Path,
     report: &RunReport,
 ) -> Result<WorkspaceBuilt> {
@@ -135,8 +141,8 @@ async fn run_cargo(
     let mut output = stream(
         Path::new(Tool::Cargo.program()),
         &arguments,
-        &build.environment(build_cache),
-        Some(source),
+        &build.source().environment(build_cache),
+        Some(worktree),
         StandardOutput::ReadByTheCaller,
         report,
     )

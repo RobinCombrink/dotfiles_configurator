@@ -816,10 +816,12 @@ impl FakeMachine {
 
     fn building_members(&self, build: &WorkspaceBuild<'_>) -> Vec<BuiltMember> {
         let release = build
+            .source()
             .build_directory(&self.build_cache_directory())
             .join("release");
         let mut state = self.state.borrow_mut();
         let failing = state.members_failing_to_build.clone();
+        let revision = build.source().revision();
 
         build
             .binaries_by_member()
@@ -832,7 +834,7 @@ impl FakeMachine {
                         let path = release.join(binary.file_name());
                         state
                             .version_output_by_binary_path
-                            .insert(path.clone(), format!("{binary} {}\n", build.revision()));
+                            .insert(path.clone(), format!("{binary} {revision}\n"));
                         path
                     })
                     .collect(),
@@ -2851,8 +2853,8 @@ impl WriteMachine for FakeMachine {
                 .borrow_mut()
                 .cargo_commands
                 .push(CargoCommand::Built {
-                    clone_directory: build.clone_directory().to_path_buf(),
-                    revision: build.revision().clone(),
+                    clone_directory: build.source().clone_directory().to_path_buf(),
+                    revision: build.source().revision().clone(),
                     members: build.members().clone(),
                 });
 

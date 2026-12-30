@@ -49,7 +49,7 @@ pub use {
     invocation::{
         DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, RefusedCopy,
         ReplacementCommands, ReplacingInvocation, ResolvedCargoSource, WorkspaceBuild,
-        WriteInvocation,
+        WorkspaceSource, WriteInvocation,
     },
 };
 

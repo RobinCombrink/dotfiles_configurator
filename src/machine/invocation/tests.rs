@@ -354,6 +354,7 @@ fn a_workspace_builds_every_revision_in_the_one_directory_and_no_install_builds_
             changed(&["stop-gate"]),
         )
         .expect("one member to build")
+        .source()
         .environment(&build_cache())
     };
     let earlier = environment_at("1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718");
@@ -368,13 +369,15 @@ fn a_workspace_builds_every_revision_in_the_one_directory_and_no_install_builds_
 
 #[test]
 fn a_workspace_build_checks_its_revision_out_beside_rather_than_inside_its_build_directory() {
-    let reading = workspace_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c", &["stop-gate"]);
-    let build = WorkspaceBuild::of(clone_directory(), &reading, changed(&["stop-gate"]))
-        .expect("one member to build");
+    let source = WorkspaceSource::of(
+        clone_directory(),
+        Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+    )
+    .expect("a clone directory with a name");
 
-    let source = build.source_directory(&build_cache());
+    let worktree = source.directory(&build_cache());
 
-    assert!(!source.starts_with(build.build_directory(&build_cache())));
+    assert!(!worktree.starts_with(source.build_directory(&build_cache())));
 }
 
 fn registering(server: ClaudeMcpServer) -> ReplacingInvocation {
