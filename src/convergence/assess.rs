@@ -20,9 +20,13 @@ use {
         currency::own_release_repository,
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
         machine::{
-            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, build_cache::CloneName,
-            dart_reading::DartReading, environment_reading::SearchPathReading,
-            release_reading::ReleaseReading, workspace_reading::WorkspaceReading,
+            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
+            build_cache::CloneName,
+            clone_reading::{BranchDrift, CloneReadFailure},
+            dart_reading::DartReading,
+            environment_reading::SearchPathReading,
+            release_reading::ReleaseReading,
+            workspace_reading::WorkspaceReading,
         },
         prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
         version::Version,
@@ -703,18 +707,13 @@ fn assess_repository(
             clone_directory: clone_directory.to_path_buf(),
         });
     }
-    if let Some(branch) = &clone.branch {
-        match machine.read_clone_head(clone_directory, branch, account) {
-            Ok(reading) => {
-                if let Some(drift) = reading.drift_from(branch) {
-                    return Assessment::Drifted(DriftReason::Branch(drift));
-                }
-            }
-            Err(failure) => {
-                return Assessment::Unassessable(Impediment::ActualStateUnreadable(
-                    UnreadableReason::read_failed(failure),
-                ));
-            }
+    match branch_drift(clone, clone_directory, account, machine) {
+        Ok(None) => {}
+        Ok(Some(drift)) => return Assessment::Drifted(DriftReason::Branch(drift)),
+        Err(failure) => {
+            return Assessment::Unassessable(Impediment::ActualStateUnreadable(
+                UnreadableReason::read_failed(failure),
+            ));
         }
     }
     if !clone.holds_whole_history() {
@@ -730,6 +729,20 @@ fn assess_repository(
             UnreadableReason::read_failed(failure),
         )),
     }
+}
+
+fn branch_drift(
+    clone: &RepositoryClone,
+    clone_directory: &Path,
+    account: &GitHubAccount,
+    machine: &impl ReadMachine,
+) -> Result<Option<BranchDrift>, CloneReadFailure> {
+    let Some(branch) = &clone.branch else {
+        return Ok(None);
+    };
+    Ok(machine
+        .read_clone_head(clone_directory, branch, account)?
+        .drift_from(branch))
 }
 
 fn assess_installer(installer: &Installer, machine: &impl ReadMachine) -> Assessment {
