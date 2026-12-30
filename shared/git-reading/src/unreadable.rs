@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::string::FromUtf8Error;
 use std::sync::Arc;
 
-use git_names::{Commit, RefName, Revision};
+use git_names::{Commit, RefName, RemoteName, Revision};
 use gix::config::file::SectionRef;
 use gix::error::Class;
 
@@ -42,9 +42,10 @@ pub enum Reading {
     Repository { holding: PathBuf },
     Revision(Revision),
     Reference(RefName),
+    RemoteUrl(RemoteName),
     MergeBase { of: Commit, and: Commit },
     Tree { of: Commit },
-    Blob { at: String, beneath: TreeId },
+    Entry { at: String, beneath: TreeId },
     Entries { of: TreeId },
     Difference { from: TreeId, to: TreeId },
 }
@@ -76,9 +77,10 @@ impl fmt::Display for Reading {
             Reading::MergeBase { of, and } => {
                 write!(formatter, "the merge base of {of} and {and}")
             }
+            Reading::RemoteUrl(remote) => write!(formatter, "the URL of the remote {remote}"),
             Reading::Tree { of } => write!(formatter, "the tree of {of}"),
-            Reading::Blob { at, beneath } => {
-                write!(formatter, "the blob at {at} in the tree {beneath}")
+            Reading::Entry { at, beneath } => {
+                write!(formatter, "the entry at {at} in the tree {beneath}")
             }
             Reading::Entries { of } => write!(formatter, "the entries of the tree {of}"),
             Reading::Difference { from, to } => {
@@ -95,7 +97,7 @@ pub enum Fault {
     NotFetched(Arc<gix::Error>),
     OwnedByAnotherUser,
     ReferenceStorage { named: String },
-    PathNotUtf8(FromUtf8Error),
+    NotUtf8(FromUtf8Error),
 }
 
 impl Fault {
@@ -147,9 +149,9 @@ impl fmt::Display for Fault {
                 formatter,
                 "its references are kept as {named}, and only files can be read"
             ),
-            Fault::PathNotUtf8(error) => write!(
+            Fault::NotUtf8(error) => write!(
                 formatter,
-                "{:?} is not named in UTF-8: {error}",
+                "{:?} is not written in UTF-8: {error}",
                 String::from_utf8_lossy(error.as_bytes())
             ),
         }
@@ -161,7 +163,7 @@ impl Error for Fault {
         match self {
             Fault::Store(error) | Fault::NotFetched(error) => Some(error.as_ref()),
             Fault::Comparison(error) => Some(error.as_ref()),
-            Fault::PathNotUtf8(error) => Some(error),
+            Fault::NotUtf8(error) => Some(error),
             Fault::OwnedByAnotherUser | Fault::ReferenceStorage { .. } => None,
         }
     }
@@ -184,6 +186,6 @@ impl From<gix::diff::tree::Error> for Fault {
 
 impl From<FromUtf8Error> for Fault {
     fn from(error: FromUtf8Error) -> Self {
-        Fault::PathNotUtf8(error)
+        Fault::NotUtf8(error)
     }
 }

@@ -25,6 +25,8 @@ if let Some(head) = repository.resolve(&Revision::Head)?
 - `reference` answers the object a ref points at, following symbolic refs and leaving a tag
   unpeeled. On Windows a ref named for a device, such as `aux`, is read from `packed-refs` alone,
   since opening its loose file would open the device.
+- `remote_url` answers a remote's URL as the repository's configuration writes it, without the
+  rewriting `url.<base>.insteadOf` asks of git.
 - `merge_base` answers the best common ancestor of two commits. Of several it answers the one
   `git merge-base` prints where no commit-graph is written: the one committed last, and the one
   git's walk meets first where they tie. A commit-graph changes no answer here, though it can
@@ -32,6 +34,7 @@ if let Some(head) = repository.resolve(&Revision::Head)?
 - `tree` answers a commit's `Tree`, which borrows its repository.
 - `Tree::blob` reads the content at a path separated by `/`; a symbolic link's content is the
   path it points at.
+- `Tree::entry` answers what one path holds, a directory included, with its object id.
 - `Tree::entries` lists every path beneath the tree, directories included, as
   `git ls-tree -r -t` does.
 - `Tree::diff` names every path that changed between two trees, as `git diff-tree -r` does:

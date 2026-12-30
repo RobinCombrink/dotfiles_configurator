@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 use std::path::Path;
 
-use git_names::{Commit, RefName, Revision};
+use git_names::{Commit, RefName, RemoteName, Revision};
 use gix::bstr::ByteSlice;
 use gix::objs::Kind;
 use gix::refs::FullNameRef;
@@ -42,6 +42,16 @@ impl Repository {
             .target_of(reference.as_str())
             .map_err(Reading::Reference(reference.clone()).failed_in(&self.0))?;
         Ok(target.map(ObjectId))
+    }
+
+    pub fn remote_url(&self, remote: &RemoteName) -> Result<Option<String>, Unreadable> {
+        let key = format!("remote.{remote}.url");
+        self.0
+            .config_snapshot()
+            .string(key.as_str())
+            .map(|written| String::from_utf8(written.into()))
+            .transpose()
+            .map_err(|error| Reading::RemoteUrl(remote.clone()).failed()(error.into()))
     }
 
     pub fn merge_base(&self, of: &Commit, and: &Commit) -> Result<Option<Commit>, Unreadable> {

@@ -198,6 +198,37 @@ fn a_blob_of_bytes_that_are_not_text_is_read_unchanged() {
 }
 
 #[test]
+fn an_entry_is_answered_at_its_path_as_the_listing_answers_it() {
+    let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
+    let opened = Repository::open(repository.path()).expect("a repository");
+    let tree = tree_of(&opened, &head_of(repository.path()));
+    let listed = tree.entries().expect("the entries read");
+
+    for path in ["notes", "notes/plain.txt", "notes/link", "vendored"] {
+        assert_eq!(
+            tree.entry(path).expect("the entry reads").as_ref(),
+            Some(&listed[path]),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_path_holding_nothing_has_no_entry() {
+    let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
+    let opened = Repository::open(repository.path()).expect("a repository");
+    let tree = tree_of(&opened, &head_of(repository.path()));
+
+    for absent in ["", "absent", "notes/absent", "notes/plain.txt/beneath"] {
+        assert_eq!(
+            tree.entry(absent).expect("the entry reads"),
+            None,
+            "{absent:?}"
+        );
+    }
+}
+
+#[test]
 fn a_path_holding_no_blob_answers_none() {
     let repository = a_repository_of_every_entry_kind(&mut seeding::seeding!());
 
@@ -421,7 +452,7 @@ fn a_path_that_is_not_utf_8_is_unreadable_naming_its_bytes() {
 
     let Unreadable {
         reading: Reading::Entries { of },
-        fault: Fault::PathNotUtf8(error),
+        fault: Fault::NotUtf8(error),
     } = &refused
     else {
         panic!("expected the path to be refused, got {refused:?}");

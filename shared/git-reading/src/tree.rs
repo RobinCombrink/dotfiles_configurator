@@ -45,7 +45,17 @@ pub struct Tree<'repository>(pub(crate) gix::Tree<'repository>);
 impl Tree<'_> {
     pub fn blob(&self, path: &str) -> Result<Option<Vec<u8>>, Unreadable> {
         self.content_at(path).map_err(
-            Reading::Blob {
+            Reading::Entry {
+                at: path.to_owned(),
+                beneath: self.id(),
+            }
+            .failed_in(self.0.repo),
+        )
+    }
+
+    pub fn entry(&self, path: &str) -> Result<Option<Entry>, Unreadable> {
+        self.entry_at(path).map_err(
+            Reading::Entry {
                 at: path.to_owned(),
                 beneath: self.id(),
             }

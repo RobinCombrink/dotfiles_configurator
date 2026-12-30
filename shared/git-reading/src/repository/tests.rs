@@ -820,6 +820,52 @@ fn a_repository_moves_to_the_thread_that_reads_it() {
 }
 
 #[test]
+fn a_remote_answers_its_url_as_written() {
+    let repository = a_repository(&mut seeding::seeding!());
+    for (key, value) in [
+        ("remote.origin.url", "short:notes.git"),
+        ("url.https://example.invalid/.insteadOf", "short:"),
+    ] {
+        git(repository.path(), &["config", key, value]);
+    }
+
+    assert_eq!(
+        opened_at(repository.path())
+            .remote_url(&RemoteName::origin())
+            .expect("the configuration reads"),
+        Some("short:notes.git".to_owned())
+    );
+}
+
+#[test]
+fn a_repository_without_a_remote_has_no_url_for_it() {
+    let repository = a_repository(&mut seeding::seeding!());
+
+    assert_eq!(
+        opened_at(repository.path())
+            .remote_url(&RemoteName::origin())
+            .expect("the configuration reads"),
+        None
+    );
+}
+
+#[test]
+fn a_repository_whose_configuration_does_not_parse_is_unreadable() {
+    let repository = a_repository(&mut seeding::seeding!());
+    std::fs::write(
+        repository.path().join(".git/config"),
+        "[remote \"origin\"\n",
+    )
+    .expect("the configuration is writable");
+
+    let refused = Repository::open(repository.path()).expect_err("the configuration is refused");
+
+    let Fault::Store(_) = refused.fault else {
+        panic!("expected the configuration to be refused, got {refused:?}");
+    };
+}
+
+#[test]
 fn a_repository_nested_in_another_answers_for_itself() {
     let mut seeding = seeding::seeding!();
     let outer = a_committed_repository(&mut seeding);
