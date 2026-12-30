@@ -24,11 +24,10 @@ fn a_repository_declaring_no_depth_is_written_back_without_one() {
 }
 
 #[test]
-fn a_branch_left_in_a_repositorys_declaration_is_ignored() {
-    assert_eq!(
-        repository_resource(r#", "branch": "stable""#).unwrap(),
-        repository_resource("").unwrap()
-    );
+fn a_repository_naming_a_branch_is_refused_naming_the_key() {
+    let refusal = repository_resource(r#", "branch": "stable""#).unwrap_err();
+
+    assert!(refusal.to_string().contains("`branch`"), "{refusal}");
 }
 
 fn registry_crate(fields: &str) -> Result<Resource, serde_json::Error> {
@@ -320,7 +319,7 @@ fn a_symlink_declaring_both_sources_is_refused() {
 #[test]
 fn a_symlink_declaring_no_source_is_refused() {
     assert_eq!(
-        symlink_resource(r#""kind_of_source": "none""#)
+        symlink_resource(r#""source": null"#)
             .unwrap_err()
             .to_string(),
         UnsourcedLink::NoSource(PathBuf::from(".claude/skills/common")).to_string()

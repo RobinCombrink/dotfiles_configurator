@@ -199,6 +199,7 @@ impl Display for Resource {
 #[schemars(
     description = "A repository on GitHub, named by the owner it belongs to and its own name."
 )]
+#[serde(deny_unknown_fields)]
 pub struct GitHubRepository {
     pub owner: Owner,
     pub repository: RepositoryName,
@@ -249,16 +250,38 @@ impl Display for GitHubRepository {
     description = "A clone of a repository on GitHub, holding its whole history unless it \
                    declares a depth."
 )]
+#[serde(from = "DeclaredClone")]
 pub struct RepositoryClone {
     #[serde(flatten)]
     pub repository: GitHubRepository,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<CloneDepth>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeclaredClone {
+    owner: Owner,
+    repository: RepositoryName,
+    #[serde(default)]
     #[schemars(
         description = "How many commits of history the clone holds, counted back from the tip. \
                        Absent, the clone holds all of it, and a clone already made shallow is \
                        deepened."
     )]
-    pub depth: Option<CloneDepth>,
+    depth: Option<CloneDepth>,
+}
+
+impl From<DeclaredClone> for RepositoryClone {
+    fn from(declared: DeclaredClone) -> Self {
+        Self {
+            repository: GitHubRepository {
+                owner: declared.owner,
+                repository: declared.repository,
+            },
+            depth: declared.depth,
+        }
+    }
 }
 
 impl RepositoryClone {
@@ -329,6 +352,7 @@ impl Display for Application {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Installer {
     pub name: ApplicationName,
     pub source: ApplicationSource,
@@ -336,6 +360,7 @@ pub struct Installer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ReleasedBinary {
     pub repository: GitHubRepository,
     pub asset: AssetPattern,
@@ -534,7 +559,7 @@ impl Display for VersionWord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(tag = "source", rename_all = "snake_case")]
+#[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ApplicationSource {
     #[schemars(description = "An installer downloaded straight from a URL.")]
     Uri {
@@ -553,7 +578,12 @@ pub enum ApplicationSource {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[schemars(description = "How the wanted asset is picked out of a release's assets.")]
-#[serde(tag = "match", content = "value", rename_all = "snake_case")]
+#[serde(
+    tag = "match",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum AssetPattern {
     Exact(String),
     Contains(String),
@@ -615,6 +645,7 @@ impl Display for Package {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct WingetPackage {
     pub id: WingetPackageId,
     #[serde(default, skip_serializing_if = "PackageCurrency::is_latest")]
@@ -632,6 +663,7 @@ pub struct WingetPackage {
                    the newest\n\
                    version that resolves unless it declares one version."
 )]
+#[serde(deny_unknown_fields)]
 pub struct UvToolPackage {
     pub name: UvToolName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -650,6 +682,7 @@ pub struct UvToolPackage {
                    NuGet publishes\n\
                    unless it declares one version."
 )]
+#[serde(deny_unknown_fields)]
 pub struct DotnetToolPackage {
     pub id: DotnetToolId,
     #[serde(default, skip_serializing_if = "PackageCurrency::is_latest")]
@@ -669,6 +702,7 @@ const FLUTTER_SDK: &str = "Flutter SDK";
                    version, and kept\n\
                    at the newest stable release unless it declares one version."
 )]
+#[serde(deny_unknown_fields)]
 pub struct FlutterSdkPackage {
     #[serde(default, skip_serializing_if = "PackageCurrency::is_latest")]
     #[schemars(
@@ -683,13 +717,14 @@ pub struct FlutterSdkPackage {
     description = "A Dart command-line package dart install builds from a directory of a git \
                    repository into a bundle of its own."
 )]
+#[serde(deny_unknown_fields)]
 pub struct DartPackage {
     pub name: DartPackageName,
     pub source: DartSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(tag = "source", rename_all = "snake_case")]
+#[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DartSource {
     Git {
         url: GitRemoteUrl,
@@ -779,13 +814,14 @@ impl JsonSchema for DartReference {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct CargoPackage {
     pub crate_name: CrateName,
     pub source: CargoSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(tag = "source", rename_all = "snake_case")]
+#[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CargoSource {
     Registry {
         #[serde(default, skip_serializing_if = "PackageCurrency::is_latest")]
@@ -822,6 +858,7 @@ impl Display for EnvironmentVariable {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Variable {
     pub name: VariableName,
     pub value: VariableValue,
@@ -834,6 +871,7 @@ impl Display for Variable {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SearchPathEntry {
     pub directory: SearchPathDirectory,
 }
@@ -842,7 +880,7 @@ pub struct SearchPathEntry {
 #[derive(
     Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
-#[serde(tag = "in", rename_all = "snake_case")]
+#[serde(tag = "in", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SearchPathDirectory {
     // ADR 0019
     #[serde(skip_deserializing)]
@@ -916,6 +954,7 @@ impl Display for LinkSource {
     description = "A path within a repository the same configuration declares, linked from that \
                    repository's clone."
 )]
+#[serde(deny_unknown_fields)]
 pub struct PathInRepository {
     pub repository: GitHubRepository,
     #[schemars(
@@ -933,6 +972,7 @@ impl Display for PathInRepository {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DeclaredSymlink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_path: Option<PathBuf>,
@@ -1058,6 +1098,7 @@ impl Display for Registration {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ClaudeMcpServer {
     pub name: McpServerName,
     pub scope: McpScope,
@@ -1134,6 +1175,7 @@ impl McpScope {
                    machine fact and so has no identity; one without a presence check has drift on \
                    every run."
 )]
+#[serde(deny_unknown_fields)]
 pub struct Command {
     pub shell: Shell,
     pub args: Vec<String>,

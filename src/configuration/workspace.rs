@@ -8,6 +8,7 @@ use {
 #[derive(
     Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
+#[serde(deny_unknown_fields)]
 pub struct CargoWorkspace {
     pub repository: GitHubRepository,
 }

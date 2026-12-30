@@ -74,22 +74,141 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
 }
 
 #[test]
-fn a_configuration_still_naming_an_account_reads_at_its_generation_as_one_naming_none() {
+fn an_outgoing_configuration_holding_the_keys_its_generation_retired_reads_as_one_without_them() {
+    let read = |body: &str| {
+        parse_configuration(
+            &configuration_json(&OLDEST_READABLE_GENERATION.to_string(), body),
+            &ConfigurationName::from("personal.dotconfig.json"),
+        )
+        .expect("a configuration of the generation before this build's")
+        .configuration
+    };
+
+    let holding_them = read(
+        r#""github_account": "Alice",
+           "resources": [
+               { "kind": "repository", "owner": "Alice", "repository": "notes", "branch": "main" }
+           ]"#,
+    );
+
+    assert_eq!(
+        holding_them,
+        read(
+            r#""resources": [
+                   { "kind": "repository", "owner": "Alice", "repository": "notes" }
+               ]"#
+        )
+    );
+}
+
+#[test]
+fn a_configuration_of_this_generation_naming_an_account_is_refused_naming_the_key() {
+    let refusal = format!(
+        "{:#}",
+        parse(r#""github_account": "Alice", "resources": []"#).unwrap_err()
+    );
+
+    assert!(refusal.contains("`github_account`"), "{refusal}");
+}
+
+fn a_configuration_of_every_shape(generation: Generation) -> serde_json::Value {
+    let notes = serde_json::json!({ "owner": "Alice", "repository": "notes" });
+    let on_the_path = serde_json::json!({ "check": "command_on_path", "command": "wsl" });
+    serde_json::json!({
+        "version": generation.to_string(),
+        "applies_to": { "class": "personal" },
+        "estate": { "name": "personal", "folder": "estates/personal" },
+        "workspaces": [{ "repository": notes }],
+        "resources": [
+            { "kind": "repository", "owner": "Alice", "repository": "notes", "depth": 1 },
+            { "kind": "application", "shape": "installer", "name": "Docker Desktop",
+              "source": { "source": "uri", "uri": "https://example.invalid/docker.exe",
+                          "installer_file_name": "docker.exe" },
+              "presence_check": { "check": "path_exists", "paths": ["Programs/Docker"] } },
+            { "kind": "application", "shape": "installer", "name": "Notes",
+              "source": { "source": "git_hub_release", "owner": "Alice", "repository": "notes",
+                          "asset": { "match": "ends_with", "value": ".exe" } },
+              "presence_check": { "check": "command_output_contains", "shell": "bash",
+                                  "args": ["notes"], "contains": "1" } },
+            { "kind": "application", "shape": "released_binary", "repository": notes,
+              "asset": { "match": "exact", "value": "notes.zip" }, "entry": "notes",
+              "version_word": 2 },
+            { "kind": "package", "manager": "winget", "id": "Microsoft.PowerShell" },
+            { "kind": "package", "manager": "cargo", "crate_name": "cargo-mutants",
+              "source": { "source": "registry" } },
+            { "kind": "package", "manager": "cargo", "crate_name": "notes",
+              "source": { "source": "path", "path": "notes" } },
+            { "kind": "package", "manager": "uv_tool", "name": "ruff" },
+            { "kind": "package", "manager": "dart", "name": "notes",
+              "source": { "source": "git", "url": "https://github.com/Alice/notes",
+                          "path": "cli", "ref": "main" } },
+            { "kind": "package", "manager": "dotnet_tool", "id": "dotnet-ef" },
+            { "kind": "package", "manager": "fvm" },
+            { "kind": "environment_variable", "shape": "variable", "name": "EDITOR",
+              "value": "nvim" },
+            { "kind": "environment_variable", "shape": "search_path_entry",
+              "directory": { "in": "repository", "repository": notes, "path": "bin" } },
+            { "kind": "environment_variable", "shape": "search_path_entry",
+              "directory": { "in": "home", "path": "bin" } },
+            { "kind": "symlink", "source_path": "gitconfig/.gitconfig",
+              "link_path": ".gitconfig" },
+            { "kind": "symlink", "source": { "repository": notes, "path": "notes.toml" },
+              "link_path": "notes.toml" },
+            { "kind": "registration", "registry": "claude_mcp_server", "name": "serena",
+              "scope": "user", "command": "uvx" },
+            { "kind": "command", "shell": "bash", "args": ["wsl --install"],
+              "presence_check": on_the_path },
+        ],
+    })
+}
+
+fn objects_within(value: &serde_json::Value, pointer: String, found: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (key, field) in fields {
+                objects_within(field, format!("{pointer}/{key}"), found);
+            }
+            found.push(pointer);
+        }
+        serde_json::Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                objects_within(item, format!("{pointer}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn a_misspelt_key_anywhere_in_a_configuration_is_refused_naming_it() {
     for generation in [OLDEST_READABLE_GENERATION, BUILD_GENERATION] {
-        let read = |body: &str| {
-            let reading = parse_configuration(
-                &configuration_json(&generation.to_string(), body),
-                &ConfigurationName::from("personal.dotconfig.json"),
-            )
-            .unwrap_or_else(|refusal| panic!("generation {generation}: {refusal}"));
-            (reading.configuration, reading.migrated_from)
-        };
-        let migrated_from = (generation != BUILD_GENERATION).then_some(generation);
+        let whole = a_configuration_of_every_shape(generation);
+        let source = ConfigurationName::from("personal.dotconfig.json");
+        parse_configuration(&whole.to_string(), &source)
+            .unwrap_or_else(|refusal| panic!("generation {generation}: {refusal:#}"));
+        let mut objects = Vec::new();
+        objects_within(&whole, String::new(), &mut objects);
 
-        let naming_an_account = read(r#""github_account": "Alice", "resources": []"#);
+        let read_all_the_same: Vec<String> = objects
+            .into_iter()
+            .filter(|pointer| {
+                let mut misspelt = whole.clone();
+                misspelt
+                    .pointer_mut(pointer)
+                    .expect("an object found in the same document")["verison"] =
+                    serde_json::json!("1.0.0");
+                match parse_configuration(&misspelt.to_string(), &source) {
+                    Ok(_) => true,
+                    Err(refusal) => !format!("{refusal:#}").contains("verison"),
+                }
+            })
+            .collect();
 
-        assert_eq!(naming_an_account, read(r#""resources": []"#));
-        assert_eq!(naming_an_account.1, migrated_from);
+        assert_eq!(
+            read_all_the_same,
+            Vec::<String>::new(),
+            "generation {generation}"
+        );
     }
 }
 

@@ -24,7 +24,7 @@ use {
                    deliberate escape\n\
                    hatch. See ADR 0006."
 )]
-#[serde(tag = "check", rename_all = "snake_case")]
+#[serde(tag = "check", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PresenceCheck {
     #[schemars(
         description = "Any of the candidate paths exists. Relative paths resolve against the home \

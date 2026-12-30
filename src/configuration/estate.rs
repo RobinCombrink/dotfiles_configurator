@@ -18,6 +18,7 @@ use {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[schemars(description = "The estate this configuration governs.")]
+#[serde(deny_unknown_fields)]
 pub struct EstateDeclaration {
     pub name: EstateName,
     #[schemars(

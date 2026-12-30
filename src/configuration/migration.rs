@@ -11,7 +11,7 @@ use {
     anyhow::{Context as _, Result, ensure},
     machine_manifest_document::SlotsPerBank,
     serde::Deserialize,
-    serde_json::ser::PrettyFormatter,
+    serde_json::{Value, ser::PrettyFormatter},
     std::{
         fmt::Display,
         path::{Path, PathBuf},
@@ -20,6 +20,7 @@ use {
 
 // ADR 0026
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OutgoingConfiguration {
     version: Generation,
     applies_to: Selector,
@@ -35,7 +36,29 @@ pub struct OutgoingConfiguration {
     notices: Vec<DeclaredNotice>,
 }
 
+fn without_retired_keys(mut document: Value) -> Value {
+    if let Some(configuration) = document.as_object_mut() {
+        configuration.remove("github_account");
+    }
+
+    let resources = document.get_mut("resources").and_then(Value::as_array_mut);
+    for resource in resources
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        if resource.get("kind").and_then(Value::as_str) == Some("repository") {
+            resource.remove("branch");
+        }
+    }
+    document
+}
+
 impl OutgoingConfiguration {
+    pub fn read(document: Value) -> Result<Self, serde_path_to_error::Error<serde_json::Error>> {
+        serde_path_to_error::deserialize(without_retired_keys(document))
+    }
+
     pub fn migrated(self) -> (Configuration, Generation) {
         (
             Configuration {

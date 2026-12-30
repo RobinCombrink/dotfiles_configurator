@@ -77,6 +77,7 @@ pub use machine_manifest_document::{
                           as a set of resources and the notices that accompany them, and which \
                           machines it is for."
 )]
+#[serde(deny_unknown_fields)]
 pub struct Configuration {
     #[schemars(
         description = "The lowest generation of dotfiles_configurator that can read this \
@@ -264,7 +265,7 @@ pub fn parse_configuration(
     let reading = match required == OLDEST_READABLE_GENERATION {
         true => {
             let outgoing: migration::OutgoingConfiguration =
-                serde_path_to_error::deserialize(document)
+                migration::OutgoingConfiguration::read(document)
                     .with_context(|| {
                         format!("{source} is not a valid generation {required} configuration")
                     })

@@ -55,41 +55,12 @@
       }
     }
   },
+  "additionalProperties": false,
   "required": [
     "version",
     "applies_to"
   ],
   "$defs": {
-    "Application": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "shape": {
-              "type": "string",
-              "const": "installer"
-            }
-          },
-          "$ref": "#/$defs/Installer",
-          "required": [
-            "shape"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "shape": {
-              "type": "string",
-              "const": "released_binary"
-            }
-          },
-          "$ref": "#/$defs/ReleasedBinary",
-          "required": [
-            "shape"
-          ]
-        }
-      ]
-    },
     "ApplicationName": {
       "description": "The name an application is known by.",
       "type": "string"
@@ -112,6 +83,7 @@
               "format": "uri"
             }
           },
+          "additionalProperties": false,
           "required": [
             "source",
             "uri",
@@ -136,6 +108,7 @@
               "const": "git_hub_release"
             }
           },
+          "additionalProperties": false,
           "required": [
             "source",
             "owner",
@@ -163,6 +136,7 @@
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "match",
             "value"
@@ -179,6 +153,7 @@
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "match",
             "value"
@@ -195,6 +170,7 @@
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "match",
             "value"
@@ -209,21 +185,6 @@
         "type": "string"
       },
       "minItems": 1
-    },
-    "CargoPackage": {
-      "type": "object",
-      "properties": {
-        "crate_name": {
-          "$ref": "#/$defs/CrateName"
-        },
-        "source": {
-          "$ref": "#/$defs/CargoSource"
-        }
-      },
-      "required": [
-        "crate_name",
-        "source"
-      ]
     },
     "CargoSource": {
       "oneOf": [
@@ -246,6 +207,7 @@
               ]
             }
           },
+          "additionalProperties": false,
           "required": [
             "source"
           ]
@@ -261,6 +223,7 @@
               "const": "path"
             }
           },
+          "additionalProperties": false,
           "required": [
             "source",
             "path"
@@ -275,71 +238,9 @@
           "$ref": "#/$defs/GitHubRepository"
         }
       },
+      "additionalProperties": false,
       "required": [
         "repository"
-      ]
-    },
-    "ClaudeMcpServer": {
-      "type": "object",
-      "properties": {
-        "args": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        },
-        "command": {
-          "type": "string"
-        },
-        "environment": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": {}
-        },
-        "name": {
-          "$ref": "#/$defs/McpServerName"
-        },
-        "scope": {
-          "$ref": "#/$defs/McpScope"
-        }
-      },
-      "required": [
-        "name",
-        "scope",
-        "command"
-      ]
-    },
-    "Command": {
-      "description": "An arbitrary shell invocation, and the resource kind of last resort. A command claims no\nmachine fact and so has no identity; one without a presence check has drift on every run.",
-      "type": "object",
-      "properties": {
-        "args": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "presence_check": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PresenceCheck"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "shell": {
-          "$ref": "#/$defs/Shell"
-        }
-      },
-      "required": [
-        "shell",
-        "args"
       ]
     },
     "CrateName": {
@@ -350,22 +251,6 @@
       "description": "The exact version Cargo installs the crate at, written as MAJOR.MINOR.PATCH. A requirement such as ^27 is refused.",
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+([-+].+)?$"
-    },
-    "DartPackage": {
-      "description": "A Dart command-line package dart install builds from a directory of a git repository into a bundle of its own.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "$ref": "#/$defs/DartPackageName"
-        },
-        "source": {
-          "$ref": "#/$defs/DartSource"
-        }
-      },
-      "required": [
-        "name",
-        "source"
-      ]
     },
     "DartPackageName": {
       "description": "The name a Dart package declares in its pubspec, which dart install also names its bundle by.",
@@ -394,6 +279,7 @@
               "$ref": "#/$defs/GitRemoteUrl"
             }
           },
+          "additionalProperties": false,
           "required": [
             "source",
             "url",
@@ -411,63 +297,10 @@
       "description": "The NuGet package id a .NET global tool is published under, compared without regard to case as NuGet compares ids.",
       "type": "string"
     },
-    "DotnetToolPackage": {
-      "description": "A .NET global tool dotnet installs from NuGet, kept at the newest version NuGet publishes\nunless it declares one version.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/DotnetToolId"
-        },
-        "version": {
-          "description": "The one version dotnet keeps the tool at, newer and older versions alike being drift. Absent, the tool is kept at the newest version NuGet publishes.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DotnetToolVersion"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id"
-      ]
-    },
     "DotnetToolVersion": {
       "description": "The exact version dotnet installs the tool at, written as MAJOR.MINOR.PATCH. A version that does not parse is refused.",
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+([-+].+)?$"
-    },
-    "EnvironmentVariable": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "shape": {
-              "type": "string",
-              "const": "variable"
-            }
-          },
-          "$ref": "#/$defs/Variable",
-          "required": [
-            "shape"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "shape": {
-              "type": "string",
-              "const": "search_path_entry"
-            }
-          },
-          "$ref": "#/$defs/SearchPathEntry",
-          "required": [
-            "shape"
-          ]
-        }
-      ]
     },
     "EstateDeclaration": {
       "description": "The estate this configuration governs.",
@@ -481,6 +314,7 @@
           "$ref": "#/$defs/EstateName"
         }
       },
+      "additionalProperties": false,
       "required": [
         "name",
         "folder"
@@ -490,23 +324,6 @@
       "description": "The name of an estate, which also names its directory: letters, digits, '-' and '_' alone.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$"
-    },
-    "FlutterSdkPackage": {
-      "description": "The Flutter SDK this machine uses, installed by fvm and made its global version, and kept\nat the newest stable release unless it declares one version.",
-      "type": "object",
-      "properties": {
-        "version": {
-          "description": "The one release fvm keeps in use, newer and older releases alike being drift. Absent, the newest stable release fvm lists is kept in use.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FlutterVersion"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      }
     },
     "FlutterVersion": {
       "description": "The release of the Flutter SDK fvm installs, written as MAJOR.MINOR.PATCH. A channel name, or anything else that is not one release, is refused.",
@@ -528,6 +345,7 @@
           "$ref": "#/$defs/RepositoryName"
         }
       },
+      "additionalProperties": false,
       "required": [
         "owner",
         "repository"
@@ -543,25 +361,6 @@
       "enum": [
         "workstation",
         "cloud"
-      ]
-    },
-    "Installer": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "$ref": "#/$defs/ApplicationName"
-        },
-        "presence_check": {
-          "$ref": "#/$defs/PresenceCheck"
-        },
-        "source": {
-          "$ref": "#/$defs/ApplicationSource"
-        }
-      },
-      "required": [
-        "name",
-        "source",
-        "presence_check"
       ]
     },
     "MachineClass": {
@@ -589,89 +388,6 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$"
     },
-    "Package": {
-      "description": "A resource whose installation is owned by a package manager, which is consequently also what\ncan be asked whether it is installed. Which manager owns it is part of what the resource is,\nso it is the variant rather than a field.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "winget"
-            }
-          },
-          "$ref": "#/$defs/WingetPackage",
-          "required": [
-            "manager"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "cargo"
-            }
-          },
-          "$ref": "#/$defs/CargoPackage",
-          "required": [
-            "manager"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "uv_tool"
-            }
-          },
-          "$ref": "#/$defs/UvToolPackage",
-          "required": [
-            "manager"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "dart"
-            }
-          },
-          "$ref": "#/$defs/DartPackage",
-          "required": [
-            "manager"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "dotnet_tool"
-            }
-          },
-          "$ref": "#/$defs/DotnetToolPackage",
-          "required": [
-            "manager"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "manager": {
-              "type": "string",
-              "const": "fvm"
-            }
-          },
-          "$ref": "#/$defs/FlutterSdkPackage",
-          "required": [
-            "manager"
-          ]
-        }
-      ]
-    },
     "PathInRepository": {
       "description": "A path within a repository the same configuration declares, linked from that repository's clone.",
       "type": "object",
@@ -684,6 +400,7 @@
           "$ref": "#/$defs/GitHubRepository"
         }
       },
+      "additionalProperties": false,
       "required": [
         "repository",
         "path"
@@ -704,6 +421,7 @@
               "$ref": "#/$defs/Candidates"
             }
           },
+          "additionalProperties": false,
           "required": [
             "check",
             "paths"
@@ -721,6 +439,7 @@
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "check",
             "command"
@@ -747,6 +466,7 @@
               "$ref": "#/$defs/Shell"
             }
           },
+          "additionalProperties": false,
           "required": [
             "check",
             "shell",
@@ -760,83 +480,6 @@
       "description": "The Python interpreter uv builds a tool's environment with when it first installs it, in any form `uv tool install --python` accepts.",
       "type": "string"
     },
-    "Registration": {
-      "description": "A record this machine holds in another tool's configuration.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "registry": {
-              "type": "string",
-              "const": "claude_mcp_server"
-            }
-          },
-          "$ref": "#/$defs/ClaudeMcpServer",
-          "required": [
-            "registry"
-          ]
-        }
-      ]
-    },
-    "ReleasedBinary": {
-      "type": "object",
-      "properties": {
-        "asset": {
-          "$ref": "#/$defs/AssetPattern"
-        },
-        "entry": {
-          "$ref": "#/$defs/ArchiveEntry"
-        },
-        "repository": {
-          "$ref": "#/$defs/GitHubRepository"
-        },
-        "version_arguments": {
-          "type": "array",
-          "default": [
-            "--version"
-          ],
-          "items": {
-            "type": "string"
-          }
-        },
-        "version_word": {
-          "type": "integer",
-          "format": "uint",
-          "minimum": 1
-        }
-      },
-      "required": [
-        "repository",
-        "asset",
-        "entry",
-        "version_word"
-      ]
-    },
-    "RepositoryClone": {
-      "description": "A clone of a repository on GitHub, holding its whole history unless it declares a depth.",
-      "type": "object",
-      "properties": {
-        "depth": {
-          "description": "How many commits of history the clone holds, counted back from the tip. Absent, the clone holds all of it, and a clone already made shallow is deepened.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 1
-        },
-        "owner": {
-          "$ref": "#/$defs/Owner"
-        },
-        "repository": {
-          "$ref": "#/$defs/RepositoryName"
-        }
-      },
-      "required": [
-        "owner",
-        "repository"
-      ]
-    },
     "RepositoryName": {
       "description": "A repository's own name, which is also the name of the directory it is cloned into.",
       "type": "string"
@@ -849,16 +492,35 @@
       "description": "One declared fact about a machine, whose actual state can be read and whose drift can be\nclosed.",
       "oneOf": [
         {
+          "description": "A clone of a repository on GitHub, holding its whole history unless it declares a depth.",
           "type": "object",
           "properties": {
+            "depth": {
+              "description": "How many commits of history the clone holds, counted back from the tip. Absent, the clone holds all of it, and a clone already made shallow is deepened.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 1
+            },
             "kind": {
               "type": "string",
               "const": "repository"
+            },
+            "owner": {
+              "$ref": "#/$defs/Owner"
+            },
+            "repository": {
+              "$ref": "#/$defs/RepositoryName"
             }
           },
-          "$ref": "#/$defs/RepositoryClone",
+          "additionalProperties": false,
           "required": [
-            "kind"
+            "kind",
+            "owner",
+            "repository"
           ]
         },
         {
@@ -869,12 +531,77 @@
               "const": "application"
             }
           },
-          "$ref": "#/$defs/Application",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/ApplicationName"
+                },
+                "presence_check": {
+                  "$ref": "#/$defs/PresenceCheck"
+                },
+                "shape": {
+                  "type": "string",
+                  "const": "installer"
+                },
+                "source": {
+                  "$ref": "#/$defs/ApplicationSource"
+                }
+              },
+              "required": [
+                "shape",
+                "name",
+                "source",
+                "presence_check"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "asset": {
+                  "$ref": "#/$defs/AssetPattern"
+                },
+                "entry": {
+                  "$ref": "#/$defs/ArchiveEntry"
+                },
+                "repository": {
+                  "$ref": "#/$defs/GitHubRepository"
+                },
+                "shape": {
+                  "type": "string",
+                  "const": "released_binary"
+                },
+                "version_arguments": {
+                  "type": "array",
+                  "default": [
+                    "--version"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "version_word": {
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "shape",
+                "repository",
+                "asset",
+                "entry",
+                "version_word"
+              ]
+            }
+          ],
           "required": [
             "kind"
           ]
         },
         {
+          "description": "A resource whose installation is owned by a package manager, which is consequently also what\ncan be asked whether it is installed. Which manager owns it is part of what the resource is,\nso it is the variant rather than a field.",
           "type": "object",
           "properties": {
             "kind": {
@@ -882,7 +609,162 @@
               "const": "package"
             }
           },
-          "$ref": "#/$defs/Package",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/WingetPackageId"
+                },
+                "manager": {
+                  "type": "string",
+                  "const": "winget"
+                },
+                "version": {
+                  "description": "The one version winget keeps the package at, newer and older versions alike being drift. Absent, the package is kept at the newest version winget offers.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WingetVersion"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "manager",
+                "id"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "crate_name": {
+                  "$ref": "#/$defs/CrateName"
+                },
+                "manager": {
+                  "type": "string",
+                  "const": "cargo"
+                },
+                "source": {
+                  "$ref": "#/$defs/CargoSource"
+                }
+              },
+              "required": [
+                "manager",
+                "crate_name",
+                "source"
+              ]
+            },
+            {
+              "description": "A Python package uv installs as a tool in an environment of its own, kept at the newest\nversion that resolves unless it declares one version.",
+              "type": "object",
+              "properties": {
+                "manager": {
+                  "type": "string",
+                  "const": "uv_tool"
+                },
+                "name": {
+                  "$ref": "#/$defs/UvToolName"
+                },
+                "python": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PythonInterpreter"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "description": "The one version uv keeps the tool at. Absent, the tool is kept at the newest version that resolves.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "manager",
+                "name"
+              ]
+            },
+            {
+              "description": "A Dart command-line package dart install builds from a directory of a git repository into a bundle of its own.",
+              "type": "object",
+              "properties": {
+                "manager": {
+                  "type": "string",
+                  "const": "dart"
+                },
+                "name": {
+                  "$ref": "#/$defs/DartPackageName"
+                },
+                "source": {
+                  "$ref": "#/$defs/DartSource"
+                }
+              },
+              "required": [
+                "manager",
+                "name",
+                "source"
+              ]
+            },
+            {
+              "description": "A .NET global tool dotnet installs from NuGet, kept at the newest version NuGet publishes\nunless it declares one version.",
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/DotnetToolId"
+                },
+                "manager": {
+                  "type": "string",
+                  "const": "dotnet_tool"
+                },
+                "version": {
+                  "description": "The one version dotnet keeps the tool at, newer and older versions alike being drift. Absent, the tool is kept at the newest version NuGet publishes.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/DotnetToolVersion"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "manager",
+                "id"
+              ]
+            },
+            {
+              "description": "The Flutter SDK this machine uses, installed by fvm and made its global version, and kept\nat the newest stable release unless it declares one version.",
+              "type": "object",
+              "properties": {
+                "manager": {
+                  "type": "string",
+                  "const": "fvm"
+                },
+                "version": {
+                  "description": "The one release fvm keeps in use, newer and older releases alike being drift. Absent, the newest stable release fvm lists is kept in use.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/FlutterVersion"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "manager"
+              ]
+            }
+          ],
           "required": [
             "kind"
           ]
@@ -895,7 +777,44 @@
               "const": "environment_variable"
             }
           },
-          "$ref": "#/$defs/EnvironmentVariable",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/VariableName"
+                },
+                "shape": {
+                  "type": "string",
+                  "const": "variable"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "shape",
+                "name",
+                "value"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "$ref": "#/$defs/SearchPathDirectory"
+                },
+                "shape": {
+                  "type": "string",
+                  "const": "search_path_entry"
+                }
+              },
+              "required": [
+                "shape",
+                "directory"
+              ]
+            }
+          ],
           "required": [
             "kind"
           ]
@@ -914,6 +833,7 @@
           ]
         },
         {
+          "description": "A record this machine holds in another tool's configuration.",
           "type": "object",
           "properties": {
             "kind": {
@@ -921,22 +841,84 @@
               "const": "registration"
             }
           },
-          "$ref": "#/$defs/Registration",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "args": {
+                  "type": "array",
+                  "default": [],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "command": {
+                  "type": "string"
+                },
+                "environment": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": {}
+                },
+                "name": {
+                  "$ref": "#/$defs/McpServerName"
+                },
+                "registry": {
+                  "type": "string",
+                  "const": "claude_mcp_server"
+                },
+                "scope": {
+                  "$ref": "#/$defs/McpScope"
+                }
+              },
+              "required": [
+                "registry",
+                "name",
+                "scope",
+                "command"
+              ]
+            }
+          ],
           "required": [
             "kind"
           ]
         },
         {
+          "description": "An arbitrary shell invocation, and the resource kind of last resort. A command claims no\nmachine fact and so has no identity; one without a presence check has drift on every run.",
           "type": "object",
           "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "kind": {
               "type": "string",
               "const": "command"
+            },
+            "presence_check": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PresenceCheck"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "shell": {
+              "$ref": "#/$defs/Shell"
             }
           },
-          "$ref": "#/$defs/Command",
+          "additionalProperties": false,
           "required": [
-            "kind"
+            "kind",
+            "shell",
+            "args"
           ]
         }
       ]
@@ -957,6 +939,7 @@
               "$ref": "#/$defs/GitHubRepository"
             }
           },
+          "additionalProperties": false,
           "required": [
             "in",
             "repository",
@@ -974,22 +957,12 @@
               "type": "string"
             }
           },
+          "additionalProperties": false,
           "required": [
             "in",
             "path"
           ]
         }
-      ]
-    },
-    "SearchPathEntry": {
-      "type": "object",
-      "properties": {
-        "directory": {
-          "$ref": "#/$defs/SearchPathDirectory"
-        }
-      },
-      "required": [
-        "directory"
       ]
     },
     "Selector": {
@@ -1060,76 +1033,10 @@
       "description": "The name a Python package is published under, which uv also knows the tool it installs by.",
       "type": "string"
     },
-    "UvToolPackage": {
-      "description": "A Python package uv installs as a tool in an environment of its own, kept at the newest\nversion that resolves unless it declares one version.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "$ref": "#/$defs/UvToolName"
-        },
-        "python": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PythonInterpreter"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "version": {
-          "description": "The one version uv keeps the tool at. Absent, the tool is kept at the newest version that resolves.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "Variable": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "$ref": "#/$defs/VariableName"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "value"
-      ]
-    },
     "VariableName": {
       "description": "The name of a variable to set. Every name except Path, which a search path entry declares instead.",
       "type": "string",
       "minLength": 1
-    },
-    "WingetPackage": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/WingetPackageId"
-        },
-        "version": {
-          "description": "The one version winget keeps the package at, newer and older versions alike being drift. Absent, the package is kept at the newest version winget offers.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WingetVersion"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id"
-      ]
     },
     "WingetPackageId": {
       "description": "The identifier winget knows a package by.",
