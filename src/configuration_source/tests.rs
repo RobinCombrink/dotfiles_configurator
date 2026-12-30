@@ -1,7 +1,7 @@
 use super::*;
 use crate::configuration::{
-    BUILD_GENERATION, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration, Resource,
-    WithinTheRepository, selector::selector_written,
+    BUILD_GENERATION, Generation, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration,
+    Resource, WithinTheRepository, selector::selector_written,
 };
 use std::{env, fs::File, io::Write, process};
 
@@ -796,7 +796,7 @@ async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configuration
 async fn a_github_source_lists_its_configurations_at_the_commit_it_was_pinned_to() {
     let github = github_answering("200 OK", "[]".to_owned()).await;
 
-    github::list_directory_files(&alices_dotfiles(), "config", &head(), &github.client)
+    github::list_directory(&alices_dotfiles(), "config", &head(), &github.client)
         .await
         .unwrap();
 
@@ -804,6 +804,147 @@ async fn a_github_source_lists_its_configurations_at_the_commit_it_was_pinned_to
         github.request_line.await.unwrap(),
         format!("GET /repos/Alice/dotfiles/contents/config?ref={HEAD} HTTP/1.1")
     );
+}
+
+fn entry_github_could_list(path: &str, kind: &str) -> Content {
+    serde_json::from_value(github::content_github_could_send(path, kind, None))
+        .expect("a content item the API could have sent")
+}
+
+#[test]
+fn only_the_files_of_a_github_folder_named_as_configurations_are_read_in_a_stable_order() {
+    let listed = vec![
+        entry_github_could_list("config/work.dotconfig.json", "file"),
+        entry_github_could_list("config/README.md", "file"),
+        entry_github_could_list("config/folder.dotconfig.json", "dir"),
+        entry_github_could_list("config/everywhere.dotconfig.json", "file"),
+    ];
+
+    assert_eq!(
+        configurations_among(listed),
+        [
+            "config/everywhere.dotconfig.json",
+            "config/work.dotconfig.json"
+        ]
+    );
+}
+
+fn fetched(path: &str, documents: Vec<Result<String>>) -> FetchedFile {
+    FetchedFile {
+        path: path.to_owned(),
+        documents: Ok(documents),
+    }
+}
+
+fn a_configuration_of_generation(generation: Generation) -> String {
+    format!(r#"{{ "version": "{generation}", "applies_to": {{}}, "resources": [] }}"#)
+}
+
+#[test]
+fn a_file_of_a_github_source_that_cannot_be_read_leaves_the_files_after_it_read() {
+    let files = vec![
+        FetchedFile {
+            path: "config/unfetched.dotconfig.json".to_owned(),
+            documents: Err(EnvironmentFailure::NoReader {
+                repository: alices_dotfiles(),
+            }),
+        },
+        fetched(
+            "config/undecodable.dotconfig.json",
+            vec![Err(anyhow!("GitHub carried no content for it"))],
+        ),
+        fetched(
+            "config/unparsable.dotconfig.json",
+            vec![Ok("not a configuration".to_owned())],
+        ),
+        fetched(
+            "config/readable.dotconfig.json",
+            vec![Ok(a_configuration_of_generation(BUILD_GENERATION))],
+        ),
+    ];
+
+    let parsed = parsed_from_github(&alices_dotfiles(), files);
+
+    let [
+        Err(SourceFailure::Environment(EnvironmentFailure::NoReader { .. })),
+        Err(SourceFailure::Unreadable(_)),
+        Err(SourceFailure::Unreadable(_)),
+        Ok(readable),
+    ] = parsed.as_slice()
+    else {
+        panic!("{parsed:?}");
+    };
+    assert_eq!(
+        readable.name,
+        ConfigurationName::from("Alice/dotfiles/config/readable.dotconfig.json".to_owned())
+    );
+}
+
+fn pending_for(generation: Generation, written: Written) -> Pending {
+    let name = everywhere_on_github();
+    let reading = parse_configuration(&a_configuration_of_generation(generation), &name).unwrap();
+    Pending::of(&name, &reading, written).unwrap()
+}
+
+fn everywhere_on_github() -> ConfigurationName {
+    ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json".to_owned())
+}
+
+#[test]
+fn an_older_configuration_read_from_github_is_announced_rather_than_rewritten() {
+    let pending = pending_for(OLDEST_READABLE_GENERATION, Written::OnGitHub);
+
+    let Pending::Announcing(notice) = pending else {
+        panic!("{pending:?}");
+    };
+    assert_eq!(
+        notice,
+        Notice::SourceCannotBeRewritten {
+            source: everywhere_on_github(),
+            from: OLDEST_READABLE_GENERATION,
+        }
+    );
+}
+
+#[test]
+fn a_configuration_of_this_builds_generation_read_from_github_leaves_nothing_to_announce() {
+    let pending = pending_for(BUILD_GENERATION, Written::OnGitHub);
+
+    assert!(matches!(pending, Pending::Nothing), "{pending:?}");
+}
+
+fn estate_file_on_github() -> EstateFileName {
+    EstateFileName::from("Alice/dotfiles/estates/personal/estate.json".to_owned())
+}
+
+fn an_estate_document() -> Result<String> {
+    Ok(r#"{ "owners": { "Alice": {} }, "account": "Alice" }"#.to_owned())
+}
+
+#[test]
+fn an_estate_path_github_answers_with_one_file_is_read_as_that_estate() {
+    let estate = estate_answered_with(
+        &personal_estate(),
+        estate_file_on_github(),
+        vec![an_estate_document()],
+    )
+    .unwrap();
+
+    assert_eq!(keyed_owners(&estate), vec!["Alice"]);
+}
+
+#[test]
+fn an_estate_path_github_answers_with_other_than_one_file_is_refused() {
+    for documents in [vec![], vec![an_estate_document(), an_estate_document()]] {
+        let answered = documents.len();
+
+        let refused = estate_answered_with(&personal_estate(), estate_file_on_github(), documents);
+
+        assert!(
+            matches!(refused, Err(SourceFailure::Unreadable(_))),
+            "{answered} files were taken as an estate: {refused:?}"
+        );
+    }
 }
 
 #[tokio::test]

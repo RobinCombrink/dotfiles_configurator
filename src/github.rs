@@ -116,13 +116,13 @@ fn decoded_content_of(item: &Content, repository: &GitHubRepository) -> Result<S
     })
 }
 
-pub async fn list_directory_files(
+pub async fn list_directory(
     repository: &GitHubRepository,
     directory: &str,
     at: &GitCommit,
     octocrab: &Arc<Octocrab>,
-) -> Result<Vec<String>, EnvironmentFailure> {
-    let contents = octocrab
+) -> Result<Vec<Content>, EnvironmentFailure> {
+    octocrab
         .repos(
             repository.owner.as_declared(),
             repository.repository.as_ref(),
@@ -135,16 +135,8 @@ pub async fn list_directory_files(
         .map_err(|failure| EnvironmentFailure::GitHubFetch {
             path: repository.path_named(directory),
             failure,
-        })?;
-
-    let mut file_paths: Vec<String> = contents
-        .items
-        .into_iter()
-        .filter(|item| item.r#type == "file")
-        .map(|item| item.path)
-        .collect();
-    file_paths.sort();
-    Ok(file_paths)
+        })
+        .map(|contents| contents.items)
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ use {
     anyhow::{Result, anyhow},
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
-    octocrab::Octocrab,
+    octocrab::{Octocrab, models::repos::Content},
     std::{
         fmt::{Display, Formatter},
         fs, io,
@@ -706,32 +706,79 @@ impl PinnedSource<'_> {
             Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
         };
 
-        let file_paths = match github::list_directory_files(repository, directory, at, client).await
-        {
-            Ok(file_paths) => file_paths,
+        let entries = match github::list_directory(repository, directory, at, client).await {
+            Ok(entries) => entries,
             Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
         };
 
-        let mut loaded: Vec<Result<ParsedConfiguration, SourceFailure>> = Vec::new();
-        for file_path in file_paths
-            .iter()
-            .filter(|file_path| is_configuration_file(file_path))
-        {
-            let source = ConfigurationName::from(repository.path_named(file_path));
-            match github::get_file_contents(repository, file_path, at, client).await {
-                Err(failure) => loaded.push(Err(SourceFailure::Environment(failure))),
-                Ok(documents) => loaded.extend(documents.into_iter().map(|decoded| {
-                    let contents = decoded.map_err(Unreadable::Malformed)?;
-                    let reading = parse_configuration(&contents, &source)?;
-                    Ok(ParsedConfiguration {
-                        name: source.clone(),
-                        reading,
-                        written: Written::OnGitHub,
-                    })
-                })),
-            }
+        let mut fetched: Vec<FetchedFile> = Vec::new();
+        for path in configurations_among(entries) {
+            let documents = github::get_file_contents(repository, &path, at, client).await;
+            fetched.push(FetchedFile { path, documents });
         }
-        loaded
+        parsed_from_github(repository, fetched)
+    }
+}
+
+fn configurations_among(entries: Vec<Content>) -> Vec<String> {
+    let mut paths: Vec<String> = entries
+        .into_iter()
+        .filter(|entry| entry.r#type == "file" && is_configuration_file(&entry.path))
+        .map(|entry| entry.path)
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[derive(Debug)]
+struct FetchedFile {
+    path: String,
+    documents: Result<Vec<Result<String>>, EnvironmentFailure>,
+}
+
+fn parsed_from_github(
+    repository: &GitHubRepository,
+    fetched: Vec<FetchedFile>,
+) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
+    let mut parsed: Vec<Result<ParsedConfiguration, SourceFailure>> = Vec::new();
+    for FetchedFile { path, documents } in fetched {
+        let source = ConfigurationName::from(repository.path_named(&path));
+        match documents {
+            Err(failure) => parsed.push(Err(SourceFailure::Environment(failure))),
+            Ok(documents) => parsed.extend(documents.into_iter().map(|decoded| {
+                let contents = decoded.map_err(Unreadable::Malformed)?;
+                let reading = parse_configuration(&contents, &source)?;
+                Ok(ParsedConfiguration {
+                    name: source.clone(),
+                    reading,
+                    written: Written::OnGitHub,
+                })
+            })),
+        }
+    }
+    parsed
+}
+
+impl Pending {
+    // ADR 0026
+    fn of(
+        name: &ConfigurationName,
+        reading: &Reading,
+        written: Written,
+    ) -> Result<Self, SourceFailure> {
+        let Some(from) = reading.migrated_from else {
+            return Ok(Pending::Nothing);
+        };
+        Ok(match written {
+            Written::Locally { path, read } => Pending::Rewriting(
+                Migration::of(&path, read, &reading.configuration, from)
+                    .map_err(Unreadable::Malformed)?,
+            ),
+            Written::OnGitHub => Pending::Announcing(Notice::SourceCannotBeRewritten {
+                source: name.clone(),
+                from,
+            }),
+        })
     }
 }
 
@@ -751,19 +798,7 @@ impl ParsedConfiguration {
             Some(declaration) => Some(read_estate(declaration, read_from, readers).await?),
         };
 
-        let pending = match reading.migrated_from {
-            None => Pending::Nothing,
-            Some(from) => match written {
-                Written::Locally { path, read } => Pending::Rewriting(
-                    Migration::of(&path, read, &reading.configuration, from)
-                        .map_err(Unreadable::Malformed)?,
-                ),
-                Written::OnGitHub => Pending::Announcing(Notice::SourceCannotBeRewritten {
-                    source: name.clone(),
-                    from,
-                }),
-            },
-        };
+        let pending = Pending::of(&name, &reading, written)?;
 
         Ok(LoadedConfiguration {
             name,
@@ -813,6 +848,14 @@ async fn estate_on_github(
     let file = EstateFileName::from(repository.path_named(&file_path));
     let documents = github::get_file_contents(repository, &file_path, at, client).await?;
 
+    estate_answered_with(declaration, file, documents)
+}
+
+fn estate_answered_with(
+    declaration: &EstateDeclaration,
+    file: EstateFileName,
+    documents: Vec<Result<String>>,
+) -> Result<ReadEstate, SourceFailure> {
     let [document] = <[_; 1]>::try_from(documents).map_err(|documents| {
         Unreadable::Malformed(anyhow!(
             "{file} names {} entries on GitHub rather than one file",
