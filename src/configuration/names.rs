@@ -334,6 +334,14 @@ impl TryFrom<&str> for FlutterVersion {
     }
 }
 
+impl std::str::FromStr for FlutterVersion {
+    type Err = String;
+
+    fn from_str(stated: &str) -> Result<Self, Self::Err> {
+        Self::try_from(stated)
+    }
+}
+
 impl Display for FlutterVersion {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.0, formatter)
