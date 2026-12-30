@@ -65,6 +65,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
       TARGET: x86_64-pc-windows-msvc
+      RELEASE_ASSET: dotfiles_configurator-windows-x86_64.zip
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,7 +92,7 @@ jobs:
       - name: Verify the binary reports the release version
         shell: bash
         run: |
-          reported=$(./target/$TARGET/release/dotfiles_configurator.exe --version | tr -d '\r' | awk '{print $NF}')
+          reported=$(./target/$TARGET/release/dotfiles_configurator.exe --version | tr -d '\r' | awk '{print $2}')
           if [ "$reported" != "$RELEASE_VERSION" ]; then
             echo "Binary reports '$reported', expected '$RELEASE_VERSION'." >&2
             exit 1
@@ -100,12 +101,12 @@ jobs:
       - name: Package as archive
         shell: pwsh
         run: |
-          Compress-Archive -Path "target/$env:TARGET/release/dotfiles_configurator.exe" -DestinationPath "dotfiles_configurator-windows-x86_64.zip"
+          Compress-Archive -Path "target/$env:TARGET/release/dotfiles_configurator.exe" -DestinationPath "$env:RELEASE_ASSET"
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-binaries
-          path: dotfiles_configurator-windows-x86_64.zip
+          path: ${{ env.RELEASE_ASSET }}
           if-no-files-found: error
 
   release:
