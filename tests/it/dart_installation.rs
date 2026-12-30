@@ -145,7 +145,7 @@ impl Machine {
         let bundle = self
             .locations()
             .bundles_of(&DartPackageName::from(PACKAGE))
-            .join(commit.as_ref());
+            .join(commit.as_str());
         fs::create_dir_all(&bundle).expect("the bundle directory is creatable");
         fs::write(bundle.join("pubspec.lock"), lock).expect("the lock is writable");
         fs::write(bundle.join("pubspec.yaml"), pubspec).expect("the pubspec is writable");
@@ -280,7 +280,7 @@ fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted() {
 
     assert_eq!(
         machine
-            .read(&declared(origin.url(), desired.as_ref()))
+            .read(&declared(origin.url(), desired.as_str()))
             .unwrap(),
         DartReading::Drifted(DartDrift::AtAnotherCommit { installed, desired })
     );

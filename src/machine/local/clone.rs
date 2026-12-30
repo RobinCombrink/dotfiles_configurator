@@ -170,7 +170,7 @@ pub fn follow(
 
     let own_branch = own_branch(&repository, own, tip).with_context(unread)?;
     let target = match own_branch.destination(branch, named(tip)) {
-        Ok(destination) => Oid::from_str(destination.as_ref())?,
+        Ok(destination) => Oid::from_str(destination.as_str())?,
         Err(hold) => return Ok(held(hold)),
     };
 

@@ -712,6 +712,14 @@ pub enum DartSource {
 ///     )
 /// );
 /// assert_eq!(tracking, DartReference::Tracking(GitReferenceName::from("main")));
+/// assert_eq!(
+///     DartReference::from("3BD27908C1A2B3C4D5E6F708192A3B4C5D6E7F80"),
+///     pinned
+/// );
+/// assert_eq!(
+///     DartReference::from("Release-1"),
+///     DartReference::Tracking(GitReferenceName::from("Release-1"))
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DartReference {
@@ -730,7 +738,7 @@ impl Display for DartReference {
 
 impl From<&str> for DartReference {
     fn from(spelled: &str) -> Self {
-        match GitCommit::try_from(spelled) {
+        match GitCommit::try_from(spelled.to_ascii_lowercase()) {
             Ok(commit) => DartReference::Exactly(commit),
             Err(_) => DartReference::Tracking(GitReferenceName::from(spelled)),
         }

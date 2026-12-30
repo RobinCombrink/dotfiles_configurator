@@ -84,7 +84,9 @@ impl TryFrom<String> for NamedCommit {
     type Error = String;
 
     fn try_from(sha: String) -> Result<Self, Self::Error> {
-        GitCommit::try_from(sha.as_str()).map(Self)
+        GitCommit::try_from(sha).map(Self).map_err(|refusal| {
+            format!("{refusal}; a commit is named by its full 40-character hash")
+        })
     }
 }
 
@@ -147,7 +149,7 @@ pub async fn get_file_contents(
         .repos(repository.owner.as_ref(), repository.repository.as_ref())
         .get_content()
         .path(file_path.to_owned())
-        .r#ref(at.as_ref())
+        .r#ref(at.as_str())
         .send()
         .await
         .map_err(|failure| EnvironmentFailure::GitHubFetch {
@@ -182,7 +184,7 @@ pub async fn list_directory_files(
         .repos(repository.owner.as_ref(), repository.repository.as_ref())
         .get_content()
         .path(directory.to_owned())
-        .r#ref(at.as_ref())
+        .r#ref(at.as_str())
         .send()
         .await
         .map_err(|failure| EnvironmentFailure::GitHubFetch {
