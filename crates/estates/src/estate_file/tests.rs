@@ -36,7 +36,9 @@ fn an_estate_file_passes_over_every_member_it_does_not_read() {
     })
     .to_string();
 
-    assert!(EstateFile::decoded(&text).is_ok());
+    let file = EstateFile::decoded(&text).expect("an estate.json");
+
+    assert_eq!(file.into_parts(), (vec![listed], reaching));
 }
 
 #[test]
