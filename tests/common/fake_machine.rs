@@ -20,8 +20,8 @@ use {
             DownloadedFile, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Exited,
             FileReadFailure, HeadUnread, HeldReason, MemberInstall, OsError, Placement,
             PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
-            Replacement, ReplacingInvocation, ResolvedCargoSource, VersionReportFailure,
-            WorkspaceBuild, WriteInvocation, WriteMachine,
+            Replacement, ReplacingInvocation, ResolvedCargoSource, UnmovedProgram, UnmovedPrograms,
+            VersionReportFailure, WorkspaceBuild, WriteInvocation, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -778,7 +778,7 @@ impl FakeMachine {
         })
     }
 
-    fn installing_member(&self, install: &MemberInstall) -> Placement {
+    fn installing_member(&self, install: &MemberInstall) -> Placement<UnmovedPrograms> {
         let mut state = self.state.borrow_mut();
         state.cargo_installs += 1;
         state
@@ -804,7 +804,7 @@ impl FakeMachine {
         Self::putting_where_cargo_installs(&mut state, built)
     }
 
-    fn placing_member(&self, built: &BuiltMember) -> Placement {
+    fn placing_member(&self, built: &BuiltMember) -> Placement<UnmovedPrograms> {
         let mut state = self.state.borrow_mut();
         state
             .cargo_commands
@@ -855,12 +855,12 @@ impl FakeMachine {
     fn putting_where_cargo_installs(
         state: &mut MachineState,
         binaries: Vec<(PathBuf, String)>,
-    ) -> Placement {
-        let mut placement = Placement::Placed;
+    ) -> Placement<UnmovedPrograms> {
+        let mut unmoved = Vec::new();
         for (path, version_output) in binaries {
             match state.executing_binaries.get(&path) {
                 Some(Displacement::Refused) => {
-                    placement = Placement::Held(HeldReason::BeingExecuted(path));
+                    unmoved.push(unmoved_program(&path));
                     continue;
                 }
                 Some(Displacement::Succeeds) => {
@@ -874,7 +874,7 @@ impl FakeMachine {
                 .version_output_by_binary_path
                 .insert(path, version_output);
         }
-        placement
+        UnmovedPrograms::among(unmoved).map_or(Placement::Placed, Placement::Stopped)
     }
 
     fn run_cargo(&self, invocation: &DisplacingInvocation) -> CommandOutput {
@@ -2483,7 +2483,11 @@ impl WriteMachine for FakeMachine {
         }
     }
 
-    fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement> {
+    fn create_link(
+        &self,
+        link_path: &Path,
+        target_path: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         self.worked(format!("link {}", link_path.display()));
         let mut state = self.state.borrow_mut();
         if state.paths.contains(link_path) && !state.links.contains_key(link_path) {
@@ -2494,7 +2498,7 @@ impl WriteMachine for FakeMachine {
             );
         }
         if state.links_refused_for_want_of_a_privilege {
-            return Ok(Placement::Refused(PrivilegeRefusal {
+            return Ok(Placement::Stopped(PrivilegeRefusal {
                 work: ElevatedWork::Link {
                     link_path: link_path.to_path_buf(),
                     target_path: target_path.to_path_buf(),
@@ -2610,7 +2614,10 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    async fn install_application(&self, downloaded: Downloaded<Installer>) -> Result<Placement> {
+    async fn install_application(
+        &self,
+        downloaded: Downloaded<Installer>,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         let installer = downloaded.declared();
         self.working(format!("install {}", installer.name), || {
             let demands_elevation = self
@@ -2624,7 +2631,7 @@ impl WriteMachine for FakeMachine {
                     .map(|()| Placement::Placed);
             }
 
-            Ok(Placement::Refused(PrivilegeRefusal {
+            Ok(Placement::Stopped(PrivilegeRefusal {
                 work: ElevatedWork::Installer {
                     installer_path: downloaded.path().to_path_buf(),
                     digest: ContentDigest::of(installer.name.to_string().as_bytes())?,
@@ -2693,7 +2700,10 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {
+    fn install_released_binary(
+        &self,
+        downloaded: Downloaded<ReleasedBinary>,
+    ) -> Result<Placement<UnmovedProgram>> {
         let binary = downloaded.declared();
         self.worked(format!("install {}", binary.installed_name()));
         self.installing_released_binary(binary)
@@ -2710,11 +2720,14 @@ impl WriteMachine for FakeMachine {
     }
 
     #[cfg(target_family = "windows")]
-    fn put_first_on_machine_search_path(&self, directory: &Path) -> Result<Placement> {
+    fn put_first_on_machine_search_path(
+        &self,
+        directory: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         self.worked(format!("Machine PATH {}", directory.display()));
         let mut state = self.state.borrow_mut();
         if !state.elevated {
-            return Ok(Placement::Refused(PrivilegeRefusal {
+            return Ok(Placement::Stopped(PrivilegeRefusal {
                 work: ElevatedWork::MachineSearchPathFront {
                     directory: directory.to_path_buf(),
                 },
@@ -2758,7 +2771,10 @@ impl WriteMachine for FakeMachine {
             .await
     }
 
-    async fn write_over_running_images(&self, invocation: &WriteInvocation) -> Result<Placement> {
+    async fn write_over_running_images(
+        &self,
+        invocation: &WriteInvocation,
+    ) -> Result<Placement<HeldReason>> {
         let output = self
             .working(work_of(invocation), || self.run_write(invocation))
             .await?;
@@ -2793,7 +2809,10 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    async fn write_displacing(&self, invocation: &DisplacingInvocation) -> Result<Placement> {
+    async fn write_displacing(
+        &self,
+        invocation: &DisplacingInvocation,
+    ) -> Result<Placement<UnmovedProgram>> {
         let DisplacingInvocation::InstallCargoCrate { crate_name, .. } = invocation;
         self.working_through(format!("cargo install {crate_name}"), async || {
             invocation
@@ -2803,7 +2822,10 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    async fn install_workspace_member(&self, install: &MemberInstall) -> Result<Placement> {
+    async fn install_workspace_member(
+        &self,
+        install: &MemberInstall,
+    ) -> Result<Placement<UnmovedPrograms>> {
         Ok(self
             .working(format!("cargo install {}", install.crate_name), || {
                 self.installing_member(install)
@@ -2868,7 +2890,7 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement> {
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>> {
         self.worked(format!("place {}", built.crate_name));
         Ok(self.placing_member(built))
     }
@@ -2968,12 +2990,15 @@ impl FakeMachine {
         Ok(())
     }
 
-    fn installing_released_binary(&self, binary: &ReleasedBinary) -> Result<Placement> {
+    fn installing_released_binary(
+        &self,
+        binary: &ReleasedBinary,
+    ) -> Result<Placement<UnmovedProgram>> {
         let installed_path = binary.path_within(&self.binaries_directory());
         let mut state = self.state.borrow_mut();
 
         if state.executing_binaries.get(&installed_path) == Some(&Displacement::Refused) {
-            return Ok(Placement::Held(HeldReason::BeingExecuted(installed_path)));
+            return Ok(Placement::Stopped(unmoved_program(&installed_path)));
         }
         let was_executing = state.executing_binaries.remove(&installed_path).is_some();
 
@@ -2995,11 +3020,18 @@ impl FakeMachine {
     }
 }
 
+fn unmoved_program(path: &Path) -> UnmovedProgram {
+    UnmovedProgram {
+        path: path.to_path_buf(),
+        reason: "another program holds it open".to_owned(),
+    }
+}
+
 impl RunningImages for FakeMachine {
-    fn displace(&self, destination: &Path) -> Result<PathBuf> {
+    fn displace(&self, destination: &Path) -> Result<PathBuf, UnmovedProgram> {
         let mut state = self.state.borrow_mut();
         if state.executing_binaries.get(destination) == Some(&Displacement::Refused) {
-            bail!("{} cannot be moved aside", destination.display());
+            return Err(unmoved_program(destination));
         }
 
         let superseded = superseded_name(destination);

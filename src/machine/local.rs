@@ -11,8 +11,8 @@ use {
             ElevatedBatch, ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason,
             MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
             ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
-            SUPERSEDED_SUFFIX, Tool, VERSION_REPORT_DEADLINE, VersionReportFailure, WorkspaceBuild,
-            WriteInvocation, WriteMachine,
+            SUPERSEDED_SUFFIX, Tool, UnmovedProgram, UnmovedPrograms, VERSION_REPORT_DEADLINE,
+            VersionReportFailure, WorkspaceBuild, WriteInvocation, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -23,7 +23,7 @@ use {
             invocation::without_terminal_prompts,
             placing::{RunningImages, failure_after, refused},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
-            superseded_name,
+            superseded_names,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::{SignInStanding, gh_within},
@@ -156,7 +156,7 @@ impl<'report> LocalMachine<'report> {
         Ok(downloaded)
     }
 
-    async fn run_installer(&self, installer_path: &Path) -> Result<Placement> {
+    async fn run_installer(&self, installer_path: &Path) -> Result<Placement<PrivilegeRefusal>> {
         match run_installer_at(installer_path, self.report).await {
             Ok(()) => Ok(Placement::Placed),
             Err(error) => {
@@ -166,7 +166,7 @@ impl<'report> LocalMachine<'report> {
                 let digest = fs::File::open(installer_path)
                     .and_then(ContentDigest::of)
                     .with_context(|| format!("Could not read {}", installer_path.display()))?;
-                Ok(Placement::Refused(PrivilegeRefusal {
+                Ok(Placement::Stopped(PrivilegeRefusal {
                     work: ElevatedWork::Installer {
                         installer_path: installer_path.to_path_buf(),
                         digest,
@@ -485,18 +485,29 @@ fn decode_output(bytes: &[u8]) -> String {
     }
 }
 
-fn displace(destination: &Path) -> Result<PathBuf> {
-    let superseded = superseded_name(destination);
-    let _ = fs::remove_file(&superseded);
-    fs::rename(destination, &superseded)?;
+// 2026-12-31: with a program still running from `tool.exe.superseded`, that file could be neither
+// deleted nor renamed over, while the `tool.exe` running beside it could be renamed to
+// `tool.exe.2.superseded`. Windows 11.
+fn displace(destination: &Path) -> Result<PathBuf, UnmovedProgram> {
+    let superseded = superseded_names(destination)
+        .find(|name| {
+            let _ = fs::remove_file(name);
+            name.symlink_metadata().is_err()
+        })
+        .expect("a directory holds finitely many files");
 
-    Ok(superseded)
+    fs::rename(destination, &superseded)
+        .map(|()| superseded)
+        .map_err(|refused| UnmovedProgram {
+            path: destination.to_path_buf(),
+            reason: refused.to_string(),
+        })
 }
 
 fn swapped_in(
     destination: &Path,
     write_the_replacement: impl FnOnce(&Path) -> Result<()>,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedProgram>> {
     let incoming = incoming_name(destination);
     if let Err(unwritten) = write_the_replacement(&incoming) {
         let _ = fs::remove_file(&incoming);
@@ -518,11 +529,12 @@ fn swapped_in(
             });
     }
 
-    let Ok(superseded) = displace(destination) else {
-        let _ = fs::remove_file(&incoming);
-        return Ok(Placement::Held(HeldReason::BeingExecuted(
-            destination.to_path_buf(),
-        )));
+    let superseded = match displace(destination) {
+        Ok(superseded) => superseded,
+        Err(unmoved) => {
+            let _ = fs::remove_file(&incoming);
+            return Ok(Placement::Stopped(unmoved));
+        }
     };
     fs::rename(&incoming, destination)
         .map(|()| Placement::Placed)
@@ -602,7 +614,7 @@ fn kept_aside(files: &[PathBuf]) -> Result<KeptAside> {
     Ok(kept)
 }
 
-fn placed_from(staged: &Path, destination_directory: &Path) -> Result<Placement> {
+fn placed_from(staged: &Path, destination_directory: &Path) -> Result<Placement<UnmovedPrograms>> {
     let mut built: Vec<PathBuf> = fs::read_dir(staged)
         .and_then(|entries| {
             entries
@@ -618,11 +630,14 @@ fn placed_from(staged: &Path, destination_directory: &Path) -> Result<Placement>
 }
 
 // ADR 0022
-fn placed_onto(destination_directory: &Path, binaries: &[PathBuf]) -> Result<Placement> {
+fn placed_onto(
+    destination_directory: &Path,
+    binaries: &[PathBuf],
+) -> Result<Placement<UnmovedPrograms>> {
     fs::create_dir_all(destination_directory)
         .with_context(|| format!("Could not create {}", destination_directory.display()))?;
 
-    let mut placement = Placement::Placed;
+    let mut unmoved = Vec::new();
     for binary in binaries {
         let destination = destination_directory.join(binary.file_name().unwrap_or_default());
         let swapped = swapped_in(&destination, |incoming| {
@@ -631,13 +646,15 @@ fn placed_onto(destination_directory: &Path, binaries: &[PathBuf]) -> Result<Pla
                 .with_context(|| format!("Could not copy {}", binary.display()))
         })?;
         match swapped {
-            Placement::Placed => {
-                let _ = fs::remove_file(superseded_name(&destination));
-            }
-            held => placement = held,
+            Placement::Placed => superseded_names(&destination)
+                .take_while(|superseded| superseded.symlink_metadata().is_ok())
+                .for_each(|superseded| {
+                    let _ = fs::remove_file(superseded);
+                }),
+            Placement::Stopped(program) => unmoved.push(program),
         }
     }
-    Ok(placement)
+    Ok(UnmovedPrograms::among(unmoved).map_or(Placement::Placed, Placement::Stopped))
 }
 
 fn holds_the_same_bytes(source: &Path, destination: &Path) -> Result<bool> {
@@ -664,7 +681,7 @@ struct ImagesOnDisk<'report> {
 }
 
 impl RunningImages for ImagesOnDisk<'_> {
-    fn displace(&self, destination: &Path) -> Result<PathBuf> {
+    fn displace(&self, destination: &Path) -> Result<PathBuf, UnmovedProgram> {
         let superseded = displace(destination)?;
         self.report
             .note(&format!("displaced {}", destination.display()));
@@ -1134,11 +1151,15 @@ impl ReadMachine for LocalMachine<'_> {
 }
 
 impl WriteMachine for LocalMachine<'_> {
-    fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement> {
+    fn create_link(
+        &self,
+        link_path: &Path,
+        target_path: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         match place_link(link_path, target_path) {
             Ok(()) => Ok(Placement::Placed),
             Err(error) => match refused_for_want_of(&error, Want::Privilege) {
-                Some(os_error) => Ok(Placement::Refused(PrivilegeRefusal {
+                Some(os_error) => Ok(Placement::Stopped(PrivilegeRefusal {
                     work: ElevatedWork::Link {
                         link_path: link_path.to_path_buf(),
                         target_path: target_path.to_path_buf(),
@@ -1260,7 +1281,10 @@ impl WriteMachine for LocalMachine<'_> {
         Ok(Downloaded::fetched(installer.clone(), file))
     }
 
-    async fn install_application(&self, downloaded: Downloaded<Installer>) -> Result<Placement> {
+    async fn install_application(
+        &self,
+        downloaded: Downloaded<Installer>,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         let placement = self.run_installer(downloaded.path()).await;
         self.installers
             .lock()
@@ -1318,7 +1342,10 @@ impl WriteMachine for LocalMachine<'_> {
         })
     }
 
-    fn install_released_binary(&self, downloaded: Downloaded<ReleasedBinary>) -> Result<Placement> {
+    fn install_released_binary(
+        &self,
+        downloaded: Downloaded<ReleasedBinary>,
+    ) -> Result<Placement<UnmovedProgram>> {
         let binary = downloaded.declared();
         let contents = read_archive_entry(downloaded.path(), &binary.entry)?;
         let installed_path = binary.path_within(&self.binaries_directory());
@@ -1348,7 +1375,10 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     #[cfg(target_family = "windows")]
-    fn put_first_on_machine_search_path(&self, directory: &Path) -> Result<Placement> {
+    fn put_first_on_machine_search_path(
+        &self,
+        directory: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>> {
         environment::put_first_on_machine_search_path(directory)
     }
 
@@ -1376,7 +1406,10 @@ impl WriteMachine for LocalMachine<'_> {
         .await
     }
 
-    async fn write_over_running_images(&self, invocation: &WriteInvocation) -> Result<Placement> {
+    async fn write_over_running_images(
+        &self,
+        invocation: &WriteInvocation,
+    ) -> Result<Placement<HeldReason>> {
         let output = self
             .run(invocation.tool(), &invocation.arguments(), &[])
             .await?;
@@ -1392,7 +1425,10 @@ impl WriteMachine for LocalMachine<'_> {
         })
     }
 
-    async fn write_displacing(&self, invocation: &DisplacingInvocation) -> Result<Placement> {
+    async fn write_displacing(
+        &self,
+        invocation: &DisplacingInvocation,
+    ) -> Result<Placement<UnmovedProgram>> {
         let tool = invocation.tool();
         let arguments = invocation.arguments();
         let environment = invocation.environment();
@@ -1407,7 +1443,10 @@ impl WriteMachine for LocalMachine<'_> {
             .await
     }
 
-    async fn install_workspace_member(&self, install: &MemberInstall) -> Result<Placement> {
+    async fn install_workspace_member(
+        &self,
+        install: &MemberInstall,
+    ) -> Result<Placement<UnmovedPrograms>> {
         member_build::install(
             install,
             &self.build_cache_directory(),
@@ -1467,7 +1506,7 @@ impl WriteMachine for LocalMachine<'_> {
         member_build::build(build, &self.build_cache_directory(), self.report).await
     }
 
-    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement> {
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>> {
         member_build::place(built, &self.cargo_binaries_directory)
     }
 
@@ -1676,14 +1715,7 @@ fn placed_whole(
 ) -> Result<()> {
     match swapped_in(destination, write_the_replacement)? {
         Placement::Placed => Ok(()),
-        Placement::Held(reason) => Err(anyhow!(
-            "{} could not be replaced: {reason}",
-            destination.display()
-        )),
-        Placement::Refused(refusal) => Err(anyhow!(
-            "{} could not be replaced: {refusal}",
-            destination.display()
-        )),
+        Placement::Stopped(unmoved) => Err(unmoved.into()),
     }
 }
 

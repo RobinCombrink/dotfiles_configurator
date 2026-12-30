@@ -9,9 +9,9 @@ use {
         convergence::{Change, SourceReadings, search_path_directory, symlink_location},
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
-            DisplacingInvocation, Downloaded, MemberInstall, Placement, Replacement,
-            ReplacingInvocation, ResolvedCargoSource, WorkspaceSource, WriteInvocation,
-            WriteMachine,
+            DisplacingInvocation, Downloaded, HeldReason, MemberInstall, Placement,
+            PrivilegeRefusal, Replacement, ReplacingInvocation, ResolvedCargoSource,
+            UnmovedProgram, UnmovedPrograms, WorkspaceSource, WriteInvocation, WriteMachine,
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::MemberReading,
         },
@@ -21,24 +21,60 @@ use {
     std::path::Path,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Obstacle {
+    Held(HeldReason),
+    Refused(PrivilegeRefusal),
+}
+
+impl From<HeldReason> for Obstacle {
+    fn from(reason: HeldReason) -> Self {
+        Obstacle::Held(reason)
+    }
+}
+
+impl From<PrivilegeRefusal> for Obstacle {
+    fn from(refusal: PrivilegeRefusal) -> Self {
+        Obstacle::Refused(refusal)
+    }
+}
+
+impl From<UnmovedPrograms> for Obstacle {
+    fn from(programs: UnmovedPrograms) -> Self {
+        Obstacle::Held(HeldReason::NotMovedAside(programs))
+    }
+}
+
+impl From<UnmovedProgram> for Obstacle {
+    fn from(program: UnmovedProgram) -> Self {
+        Obstacle::from(UnmovedPrograms::from(program))
+    }
+}
+
 pub async fn converge(
     drifted: &Change,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement> {
+) -> Result<Placement<Obstacle>> {
     let resource = match &drifted.resource {
         ChangeSetResource::Declared(resource) => resource,
         ChangeSetResource::Member(member) => {
-            return converge_workspace_member(member, machine, readings).await;
+            return converge_workspace_member(member, machine, readings)
+                .await
+                .map(Placement::widened);
         }
         #[cfg(target_family = "windows")]
         ChangeSetResource::CargoBinariesFirst => {
-            return machine.put_first_on_machine_search_path(&machine.cargo_binaries_directory());
+            return machine
+                .put_first_on_machine_search_path(&machine.cargo_binaries_directory())
+                .map(Placement::widened);
         }
     };
     let closed = match resource.declared() {
         Resource::Package(Package::Cargo(package)) => {
-            return converge_cargo_package(package, machine).await;
+            return converge_cargo_package(package, machine)
+                .await
+                .map(Placement::widened);
         }
         Resource::Repository(clone) => {
             let (Some(clone_directory), Some(answer)) = (
@@ -67,10 +103,14 @@ pub async fn converge(
                 .await;
         }
         Resource::Package(Package::Winget(package)) => {
-            return converge_winget_package(package, machine, readings).await;
+            return converge_winget_package(package, machine, readings)
+                .await
+                .map(Placement::widened);
         }
         Resource::Package(Package::UvTool(package)) => {
-            return converge_uv_tool(package, machine, readings).await;
+            return converge_uv_tool(package, machine, readings)
+                .await
+                .map(Placement::widened);
         }
         Resource::Package(Package::Dart(package)) => {
             return placed_unless_held(
@@ -79,7 +119,8 @@ pub async fn converge(
                 },
                 machine,
             )
-            .await;
+            .await
+            .map(Placement::widened);
         }
         Resource::Package(Package::DotnetTool(package)) => {
             return placed_unless_held(
@@ -89,10 +130,13 @@ pub async fn converge(
                 },
                 machine,
             )
-            .await;
+            .await
+            .map(Placement::widened);
         }
         Resource::Package(Package::Fvm(package)) => {
-            return converge_flutter_sdk(package, machine, readings).await;
+            return converge_flutter_sdk(package, machine, readings)
+                .await
+                .map(Placement::widened);
         }
         Resource::EnvironmentVariable(EnvironmentVariable::Variable(variable)) => machine
             .set_environment_variable(&variable.name, &variable.value)
@@ -105,7 +149,9 @@ pub async fn converge(
                 format!("Could not put {} on the search path", directory.display())
             })
         }
-        Resource::Symlink(symlink) => return converge_symlink(symlink, resource, machine),
+        Resource::Symlink(symlink) => {
+            return converge_symlink(symlink, resource, machine).map(Placement::widened);
+        }
         Resource::Registration(Registration::MachineManifest(manifest)) => {
             let path = MachineManifest::path_within(machine.home_directory());
             machine
@@ -168,10 +214,14 @@ impl<'resource> Download<'resource> {
 }
 
 impl Fetched {
-    pub async fn installed(self, machine: &impl WriteMachine) -> Result<Placement> {
+    pub async fn installed(self, machine: &impl WriteMachine) -> Result<Placement<Obstacle>> {
         match self {
-            Fetched::Installer(downloaded) => install_application(downloaded, machine).await,
-            Fetched::ReleasedBinary(downloaded) => install_released_binary(downloaded, machine),
+            Fetched::Installer(downloaded) => install_application(downloaded, machine)
+                .await
+                .map(Placement::widened),
+            Fetched::ReleasedBinary(downloaded) => {
+                install_released_binary(downloaded, machine).map(Placement::widened)
+            }
         }
     }
 }
@@ -219,7 +269,7 @@ async fn download_installer(
 async fn install_application(
     downloaded: Downloaded<Installer>,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<PrivilegeRefusal>> {
     let name = downloaded.declared().name.clone();
     machine
         .install_application(downloaded)
@@ -261,7 +311,7 @@ async fn download_release(
 fn install_released_binary(
     downloaded: Downloaded<ReleasedBinary>,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedProgram>> {
     let installed_name = downloaded.declared().installed_name();
     machine
         .install_released_binary(downloaded)
@@ -272,7 +322,7 @@ pub async fn install_release(
     binary: &ReleasedBinary,
     release: &ReleaseReading,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedProgram>> {
     let downloaded = download_release(binary, release, machine).await?;
     install_released_binary(downloaded, machine)
 }
@@ -317,7 +367,7 @@ async fn converge_winget_package(
     package: &WingetPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement> {
+) -> Result<Placement<HeldReason>> {
     let invocation = match &package.version {
         PackageCurrency::Exactly(version) => WriteInvocation::InstallWingetPackage {
             id: package.id.clone(),
@@ -343,13 +393,13 @@ async fn converge_winget_package(
 async fn placed_unless_held(
     invocation: &WriteInvocation,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<HeldReason>> {
     let output = machine.attempt_write(invocation).await?;
     if output.exited.succeeded() {
         return Ok(Placement::Placed);
     }
     if let Some(reason) = invocation.held_by(&output) {
-        return Ok(Placement::Held(reason));
+        return Ok(Placement::Stopped(reason));
     }
 
     bail!(
@@ -367,7 +417,7 @@ async fn converge_flutter_sdk(
     package: &FlutterSdkPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement> {
+) -> Result<Placement<HeldReason>> {
     let wanted = readings
         .wanted_flutter(package)
         .map_err(|impediment| anyhow!("{impediment}"))?;
@@ -382,7 +432,7 @@ async fn converge_flutter_sdk(
             };
             placed_unless_held(&make_global, machine).await
         }
-        unplaced @ (Placement::Held(_) | Placement::Refused(_)) => Ok(unplaced),
+        stopped @ Placement::Stopped(_) => Ok(stopped),
     }
 }
 
@@ -390,7 +440,7 @@ async fn converge_uv_tool(
     package: &UvToolPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement> {
+) -> Result<Placement<HeldReason>> {
     let installed = readings
         .installed_uv_tool(&package.name)
         .map_err(|impediment| anyhow!("{impediment}"))?;
@@ -426,7 +476,7 @@ async fn converge_uv_tool(
 async fn converge_cargo_package(
     package: &CargoPackage,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedProgram>> {
     let source = match &package.source {
         CargoSource::Registry { version } => ResolvedCargoSource::Registry {
             version: version.exact().cloned(),
@@ -446,7 +496,7 @@ async fn converge_workspace_member(
     member: &WorkspaceMember,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedPrograms>> {
     let repository = member.repository();
     let clone_directory = member.clone_directory();
     let reading = match readings.workspace(&clone_directory) {
@@ -484,7 +534,7 @@ fn converge_symlink(
     symlink: &Symlink,
     resource: &ResolvedResource,
     machine: &impl WriteMachine,
-) -> Result<Placement> {
+) -> Result<Placement<PrivilegeRefusal>> {
     let Some((link_path, source_path)) = symlink_location(symlink, resource, machine) else {
         bail!("{resource} was added by the run, which holds no files to link to");
     };

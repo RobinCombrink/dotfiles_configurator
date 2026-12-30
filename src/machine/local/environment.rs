@@ -54,10 +54,10 @@ pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailu
 }
 
 #[cfg(target_family = "windows")]
-pub fn put_first_on_machine_search_path(directory: &Path) -> Result<Placement> {
+pub fn put_first_on_machine_search_path(directory: &Path) -> Result<Placement<PrivilegeRefusal>> {
     match fronted_machine_search_path(directory) {
         Ok(()) => Ok(Placement::Placed),
-        Err(error) if error.code().0 == ACCESS_DENIED => Ok(Placement::Refused(PrivilegeRefusal {
+        Err(error) if error.code().0 == ACCESS_DENIED => Ok(Placement::Stopped(PrivilegeRefusal {
             work: ElevatedWork::MachineSearchPathFront {
                 directory: directory.to_path_buf(),
             },

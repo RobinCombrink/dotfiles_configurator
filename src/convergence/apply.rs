@@ -7,7 +7,7 @@ use {
         convergence::{
             Blocked, Change, ChangeSet, Lane, SourceReadings,
             build_stage::{self, BuiltMembers},
-            converge::{Download, Fetched, converge},
+            converge::{Download, Fetched, Obstacle, converge},
             plan,
             withdrawal::{Withdrawal, Withdrawn, withdraw},
         },
@@ -714,9 +714,11 @@ async fn settled_with_elevation<'change>(
 fn elevated_outcome(
     elevation: &anyhow::Result<Elevation>,
     work: &ElevatedWork,
-) -> anyhow::Result<Placement> {
+) -> anyhow::Result<Placement<Obstacle>> {
     match elevation {
-        Ok(Elevation::Declined) => Ok(Placement::Held(HeldReason::ElevationDeclined)),
+        Ok(Elevation::Declined) => Ok(Placement::Stopped(Obstacle::Held(
+            HeldReason::ElevationDeclined,
+        ))),
         Ok(Elevation::Performed(settled)) => match settled.outcome_of(work) {
             Some(ElevatedOutcome::Converged) => Ok(Placement::Placed),
             Some(ElevatedOutcome::Failed { reason }) => Err(anyhow!("{reason}")),
@@ -928,7 +930,9 @@ async fn place_built(
 ) -> Reached {
     let entry = entry_of(change);
     let outcome = report
-        .converging(&entry, async { machine.place_built_member(built) })
+        .converging(&entry, async {
+            machine.place_built_member(built).map(Placement::widened)
+        })
         .await;
 
     reached(change, &entry, outcome, machine, report)
@@ -938,12 +942,12 @@ async fn place_built(
 fn reached(
     change: &Change,
     entry: &Entry,
-    outcome: anyhow::Result<Placement>,
+    outcome: anyhow::Result<Placement<Obstacle>>,
     machine: &impl ReadMachine,
     report: &RunReport,
 ) -> Reached {
     match outcome {
-        Ok(Placement::Refused(refusal)) if !machine.is_elevated() => {
+        Ok(Placement::Stopped(Obstacle::Refused(refusal))) if !machine.is_elevated() => {
             report.awaiting_elevation(entry, &refusal.to_string());
             Reached::AwaitingElevation(refusal.work)
         }
@@ -954,7 +958,7 @@ fn reached(
 fn conclude(
     change: &Change,
     entry: &Entry,
-    outcome: anyhow::Result<Placement>,
+    outcome: anyhow::Result<Placement<Obstacle>>,
     report: &RunReport,
 ) -> Attempted {
     match outcome {
@@ -963,7 +967,7 @@ fn conclude(
             report.entry_finished(entry, EntryOutcome::Converged);
             Attempted::Converged
         }
-        Ok(Placement::Held(reason)) => {
+        Ok(Placement::Stopped(Obstacle::Held(reason))) => {
             report.note(&format!("HELD {}: {reason}", change.resource));
             report.entry_finished(
                 entry,
@@ -973,7 +977,7 @@ fn conclude(
             );
             Attempted::Held(reason)
         }
-        Ok(Placement::Refused(refusal)) => {
+        Ok(Placement::Stopped(Obstacle::Refused(refusal))) => {
             report.note(&format!("FAILED {}: {refusal}", change.resource));
             report.entry_finished(
                 entry,

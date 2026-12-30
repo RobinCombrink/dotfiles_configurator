@@ -30,9 +30,13 @@ that removes a working binary and then stops has left the machine worse than it 
 
 What is left behind keeps the same stem in the same directory with a suffix appended after the
 extension. The directory cargo installs into is on the search path by construction, so a name
-ending in `.exe` would become an invocable stale command. Displacement first deletes any earlier
-image of that exact name, which succeeds precisely when the old holder has exited, and `apply`
-sweeps the same suffix as a prepass over the directories this program displaces into. `plan`
+ending in `.exe` would become an invocable stale command. Each image moved aside takes the first
+free name, `tool.exe.superseded` and then `tool.exe.2.superseded` onwards, after deleting whichever
+earlier images can be deleted, so an image still running never blocks the next update. Measured
+2026-12-31 on Windows 11: with one copy running from `tool.exe.superseded` and a second from
+`tool.exe`, the first could be neither deleted nor renamed over, and the second could be renamed to
+`tool.exe.2.superseded`. `apply` sweeps the suffix as a prepass over the directories this program
+displaces into. `plan`
 reports what survives as a notice and deletes nothing, per ADR 0006. The notice names each
 surviving image by its path, filters none of them, and says that it is the old build of a binary
 replaced or removed while it was running, and that a program already running it goes on running
@@ -41,7 +45,10 @@ restarts their programs or which of them are services.
 
 A resource whose displacement is itself refused reports `held`, which is neither `blocked` —
 something missing rather than in use — nor `failed`, which is a fault rather than an obstruction.
-It leaves the machine unconverged.
+It leaves the machine unconverged. The report gives the operating system's own reason, and names
+every binary of a workspace member that could not be moved, so a person learns from one run
+everything to close. Cargo names one refused binary per attempt, so a crate cargo installs reports
+the one it stopped at.
 
 The capability belongs to the machine rather than to the path that first needed it. Three
 consumers need it: a package manager writing its own directory, the released binary shape of ADR
@@ -82,8 +89,8 @@ not a call a caller makes, it is what the operation does on its own failure path
 ## Consequences
 
 - **A replaced image survives for as long as something executes it.** The machine carries one stale
-  copy per held binary until an apply sweeps it, and the sweep deletes only the suffix this program
-  invented, ignoring every denial.
+  copy per build of a binary still running until an apply sweeps it, and the sweep deletes only the
+  suffix this program invented, ignoring every denial.
 - **`held` is not retried across passes.** Nothing another resource converges can make a third
   party release a file, and the only unblocker is a person, so re-attempting would teach the run to
   report having tried.

@@ -87,13 +87,17 @@ impl Images {
 }
 
 impl RunningImages for Images {
-    fn displace(&self, destination: &Path) -> Result<PathBuf> {
+    fn displace(&self, destination: &Path) -> Result<PathBuf, UnmovedProgram> {
         if self.immovable.iter().any(|image| image == destination) {
-            bail!("{} cannot be moved", destination.display());
+            return Err(held_open(destination));
         }
         let superseded = superseded_name(destination);
-        self.moved(destination, &superseded)?;
-        Ok(superseded)
+        self.moved(destination, &superseded)
+            .map(|()| superseded)
+            .map_err(|failure| UnmovedProgram {
+                path: destination.to_path_buf(),
+                reason: failure.to_string(),
+            })
     }
 
     fn restore(&self, superseded: &Path, destination: &Path) -> Result<()> {
@@ -101,6 +105,13 @@ impl RunningImages for Images {
             bail!("{} cannot be put back", destination.display());
         }
         self.moved(superseded, destination)
+    }
+}
+
+fn held_open(program: &Path) -> UnmovedProgram {
+    UnmovedProgram {
+        path: program.to_path_buf(),
+        reason: "another program holds it open".to_owned(),
     }
 }
 
@@ -197,10 +208,7 @@ async fn a_program_moved_aside_is_put_back_when_another_cannot_be_moved() {
         .await
         .unwrap();
 
-    assert_eq!(
-        placement,
-        Placement::Held(HeldReason::BeingExecuted(third().to_path_buf()))
-    );
+    assert_eq!(placement, Placement::Stopped(held_open(third())));
     assert_eq!(contents_of_all(&images), all_holding(OLD_BUILD));
 }
 
@@ -269,7 +277,7 @@ fn a_running_launcher_differing_from_what_would_be_copied_over_it_is_held() {
 
     assert_eq!(
         placement,
-        Placement::Held(HeldReason::BeingExecuted(PathBuf::from("launcher.exe")))
+        Placement::Stopped(HeldReason::BeingExecuted(PathBuf::from("launcher.exe")))
     );
 }
 
@@ -298,7 +306,7 @@ fn a_write_its_tool_reports_as_blocked_by_a_running_program_is_held() {
         .unwrap();
 
     assert!(
-        matches!(placement, Placement::Held(HeldReason::ReportedInUse(_))),
+        matches!(placement, Placement::Stopped(HeldReason::ReportedInUse(_))),
         "{placement:?}"
     );
 }

@@ -3,6 +3,7 @@ use {
     crate::{
         configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource},
         convergence::Lane,
+        machine::superseded_name,
         reporting::{Entry, RunKind, Screen},
     },
     tokio::io::AsyncReadExt,
@@ -293,6 +294,79 @@ fn displacing_a_binary_reaps_the_image_an_earlier_run_left_under_that_exact_name
         fs::read_to_string(&superseded).unwrap(),
         "the current image"
     );
+}
+
+fn an_image_that_cannot_be_deleted_at(path: &Path) {
+    fs::create_dir(path).unwrap();
+}
+
+#[test]
+fn displacing_a_binary_whose_earlier_image_cannot_be_deleted_keeps_both_under_names_of_their_own() {
+    let directory = tempfile::tempdir().unwrap();
+    let destination = a_binary_at(directory.path(), "claude-session.exe", "the current image");
+    let earlier = superseded_name(&destination);
+    an_image_that_cannot_be_deleted_at(&earlier);
+
+    let superseded = displace(&destination).unwrap();
+
+    assert_eq!(
+        superseded,
+        directory.path().join("claude-session.exe.2.superseded")
+    );
+    assert_eq!(
+        fs::read_to_string(&superseded).unwrap(),
+        "the current image"
+    );
+    assert!(earlier.exists());
+}
+
+#[test]
+fn a_binary_that_cannot_be_moved_aside_is_named_with_the_reason_the_system_gave() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("claude-session.exe");
+    let system_said = fs::rename(&missing, directory.path().join("elsewhere"))
+        .unwrap_err()
+        .to_string();
+
+    assert_eq!(
+        displace(&missing).unwrap_err(),
+        UnmovedProgram {
+            path: missing,
+            reason: system_said,
+        }
+    );
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn every_program_of_a_member_that_cannot_be_moved_aside_is_named_and_the_others_are_placed() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let built = tempfile::tempdir().unwrap();
+    let installed = tempfile::tempdir().unwrap();
+    let names = ["first.exe", "second.exe", "third.exe"];
+    let binaries = names.map(|name| a_binary_at(built.path(), name, "the new build"));
+    let destinations = names.map(|name| a_binary_at(installed.path(), name, "the old build"));
+    let [first, second, third] = &destinations;
+    let held_open = [first, third].map(|program| {
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(program)
+            .unwrap()
+    });
+
+    let placement = placed_onto(installed.path(), &binaries).unwrap();
+
+    drop(held_open);
+    let Placement::Stopped(unmoved) = placement else {
+        panic!("two programs were held open and none was reported");
+    };
+    assert_eq!(
+        unmoved.paths().collect::<Vec<_>>(),
+        [first.as_path(), third.as_path()]
+    );
+    assert_eq!(fs::read_to_string(second).unwrap(), "the new build");
 }
 
 #[test]

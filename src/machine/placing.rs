@@ -3,7 +3,7 @@ use {
         configuration::Tool,
         machine::{
             CommandOutput, DisplacingInvocation, HeldReason, Placement, RefusedCopy,
-            WriteInvocation,
+            UnmovedProgram, WriteInvocation,
         },
     },
     anyhow::{Result, anyhow},
@@ -12,7 +12,7 @@ use {
 
 // ADR 0022
 pub trait RunningImages {
-    fn displace(&self, destination: &Path) -> Result<PathBuf>;
+    fn displace(&self, destination: &Path) -> Result<PathBuf, UnmovedProgram>;
 
     fn restore(&self, superseded: &Path, destination: &Path) -> Result<()>;
 }
@@ -22,12 +22,12 @@ impl WriteInvocation {
         &self,
         output: &CommandOutput,
         already_holds_the_copy: impl FnOnce(&RefusedCopy) -> Result<bool>,
-    ) -> Result<Placement> {
+    ) -> Result<Placement<HeldReason>> {
         if output.exited.succeeded() {
             return Ok(Placement::Placed);
         }
         if let Some(reason) = self.held_by(output) {
-            return Ok(Placement::Held(reason));
+            return Ok(Placement::Stopped(reason));
         }
 
         let Some(copy) = self.refused_copy(output) else {
@@ -35,7 +35,9 @@ impl WriteInvocation {
         };
         match already_holds_the_copy(&copy)? {
             true => Ok(Placement::Placed),
-            false => Ok(Placement::Held(HeldReason::BeingExecuted(copy.destination))),
+            false => Ok(Placement::Stopped(HeldReason::BeingExecuted(
+                copy.destination,
+            ))),
         }
     }
 }
@@ -49,7 +51,7 @@ impl DisplacingInvocation {
         &self,
         images: &impl RunningImages,
         mut attempt: impl AsyncFnMut() -> Result<CommandOutput>,
-    ) -> Result<Placement> {
+    ) -> Result<Placement<UnmovedProgram>> {
         let mut displaced = Displaced::default();
         loop {
             let output = match attempt().await {
@@ -64,9 +66,12 @@ impl DisplacingInvocation {
                 let failure = refused(self.tool(), &self.arguments(), &output);
                 return Err(displaced.restoring(images, failure));
             };
-            let Ok(superseded) = images.displace(&destination) else {
-                displaced.restored(images)?;
-                return Ok(Placement::Held(HeldReason::BeingExecuted(destination)));
+            let superseded = match images.displace(&destination) {
+                Ok(superseded) => superseded,
+                Err(unmoved) => {
+                    displaced.restored(images)?;
+                    return Ok(Placement::Stopped(unmoved));
+                }
             };
             displaced.0.push(DisplacedImage {
                 destination,

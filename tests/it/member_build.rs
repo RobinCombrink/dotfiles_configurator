@@ -3,7 +3,7 @@ use {
     dotfiles_configurator::{
         configuration::CrateName,
         machine::{
-            MemberInstall, Placement, WorkspaceBuild, WorkspaceSource,
+            MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
             build_reading::WorkspaceBuilt,
             local::{member_build, workspace},
             workspace_reading::{Revision, WorkspaceReading},
@@ -188,7 +188,7 @@ impl Fixture {
         crate_name: &str,
         from: &Path,
         reading: &WorkspaceReading,
-    ) -> anyhow::Result<Placement> {
+    ) -> anyhow::Result<Placement<UnmovedPrograms>> {
         let crate_name = CrateName::from(crate_name);
         let install = MemberInstall {
             source: WorkspaceSource::of(from.to_path_buf(), reading.revision.clone())
@@ -233,7 +233,7 @@ fn manifest_of(name: &str, rest: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}")
 }
 
-fn place_all(built: &WorkspaceBuilt, bin: &Path) -> Vec<Placement> {
+fn place_all(built: &WorkspaceBuilt, bin: &Path) -> Vec<Placement<UnmovedPrograms>> {
     built
         .members
         .iter()

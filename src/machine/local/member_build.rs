@@ -1,7 +1,8 @@
 use {
     crate::{
         machine::{
-            CommandOutput, MemberInstall, Placement, Tool, WorkspaceBuild, WorkspaceSource,
+            CommandOutput, MemberInstall, Placement, Tool, UnmovedPrograms, WorkspaceBuild,
+            WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
             local::{StandardOutput, capture, placed_from, placed_onto, refused, stream},
             workspace_reading::Revision,
@@ -32,7 +33,10 @@ pub async fn build(
     }
 }
 
-pub fn place(built: &BuiltMember, cargo_binaries_directory: &Path) -> Result<Placement> {
+pub fn place(
+    built: &BuiltMember,
+    cargo_binaries_directory: &Path,
+) -> Result<Placement<UnmovedPrograms>> {
     placed_onto(cargo_binaries_directory, &built.binaries)
 }
 
@@ -42,7 +46,7 @@ pub async fn install(
     build_cache: &Path,
     cargo_binaries_directory: &Path,
     report: &RunReport,
-) -> Result<Placement> {
+) -> Result<Placement<UnmovedPrograms>> {
     let source = &install.source;
     let worktree = check_out(source, build_cache, report).with_context(|| {
         format!(

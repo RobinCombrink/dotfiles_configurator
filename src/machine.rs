@@ -223,6 +223,25 @@ pub fn superseded_name(destination: &Path) -> PathBuf {
     destination.with_file_name(name)
 }
 
+/// ```
+/// # use {dotfiles_configurator::machine::superseded_names, std::path::{Path, PathBuf}};
+/// let names: Vec<PathBuf> = superseded_names(Path::new("rg.exe")).take(3).collect();
+///
+/// assert_eq!(
+///     names,
+///     ["rg.exe.superseded", "rg.exe.2.superseded", "rg.exe.3.superseded"].map(PathBuf::from)
+/// );
+/// ```
+pub fn superseded_names(destination: &Path) -> impl Iterator<Item = PathBuf> {
+    let numbered = (2_u64..).map(|number| {
+        let mut name = destination.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".{number}{SUPERSEDED_SUFFIX}"));
+
+        destination.with_file_name(name)
+    });
+    std::iter::once(superseded_name(destination)).chain(numbered)
+}
+
 pub const INCOMING_SUFFIX: &str = ".incoming";
 
 pub fn incoming_name(destination: &Path) -> PathBuf {
@@ -285,15 +304,71 @@ impl<Declared> Downloaded<Declared> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Placement {
+pub enum Placement<Obstacle> {
     Placed,
-    Held(HeldReason),
-    Refused(PrivilegeRefusal),
+    Stopped(Obstacle),
+}
+
+impl<Obstacle> Placement<Obstacle> {
+    pub fn widened<Wider: From<Obstacle>>(self) -> Placement<Wider> {
+        match self {
+            Placement::Placed => Placement::Placed,
+            Placement::Stopped(obstacle) => Placement::Stopped(Wider::from(obstacle)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{} could not be moved aside: {reason}", path.display())]
+pub struct UnmovedProgram {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmovedPrograms {
+    first: UnmovedProgram,
+    others: Vec<UnmovedProgram>,
+}
+
+impl UnmovedPrograms {
+    pub fn among(unmoved: impl IntoIterator<Item = UnmovedProgram>) -> Option<Self> {
+        let mut unmoved = unmoved.into_iter();
+        Some(Self {
+            first: unmoved.next()?,
+            others: unmoved.collect(),
+        })
+    }
+
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(&self.first)
+            .chain(&self.others)
+            .map(|program| program.path.as_path())
+    }
+}
+
+impl From<UnmovedProgram> for UnmovedPrograms {
+    fn from(program: UnmovedProgram) -> Self {
+        Self {
+            first: program,
+            others: Vec::new(),
+        }
+    }
+}
+
+impl Display for UnmovedPrograms {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.first)?;
+        self.others
+            .iter()
+            .try_for_each(|program| write!(formatter, "; {program}"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HeldReason {
     BeingExecuted(PathBuf),
+    NotMovedAside(UnmovedPrograms),
     ElevationDeclined,
     ReportedInUse(String),
     UpgradedByItsPublisher,
@@ -305,6 +380,7 @@ impl Display for HeldReason {
             HeldReason::BeingExecuted(path) => {
                 write!(formatter, "{} is being executed", path.display())
             }
+            HeldReason::NotMovedAside(programs) => Display::fmt(programs, formatter),
             HeldReason::ElevationDeclined => formatter
                 .write_str("elevation declined; apply again and allow the elevation prompt"),
             HeldReason::ReportedInUse(reported) => write!(formatter, "in use: {reported}"),
@@ -509,7 +585,11 @@ pub trait WriteMachine: ReadMachine {
         within: std::time::Duration,
     ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused>;
 
-    fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement>;
+    fn create_link(
+        &self,
+        link_path: &Path,
+        target_path: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>>;
 
     fn remove_link(&self, link_path: &Path) -> Result<()>;
 
@@ -542,7 +622,7 @@ pub trait WriteMachine: ReadMachine {
     fn install_application(
         &self,
         downloaded: Downloaded<crate::configuration::Installer>,
-    ) -> impl std::future::Future<Output = Result<Placement>>;
+    ) -> impl std::future::Future<Output = Result<Placement<PrivilegeRefusal>>>;
 
     // ADR 0042
     fn run_elevated(
@@ -567,7 +647,7 @@ pub trait WriteMachine: ReadMachine {
     fn install_released_binary(
         &self,
         downloaded: Downloaded<crate::configuration::ReleasedBinary>,
-    ) -> Result<Placement>;
+    ) -> Result<Placement<UnmovedProgram>>;
 
     /// Makes the search path carry a directory. The postcondition is membership, so calling it for
     /// a directory the path already carries changes nothing — which is what keeps two resources
@@ -583,7 +663,10 @@ pub trait WriteMachine: ReadMachine {
     fn put_on_search_path(&self, directory: &Path) -> Result<()>;
 
     #[cfg(target_family = "windows")]
-    fn put_first_on_machine_search_path(&self, directory: &Path) -> Result<Placement>;
+    fn put_first_on_machine_search_path(
+        &self,
+        directory: &Path,
+    ) -> Result<Placement<PrivilegeRefusal>>;
 
     // ADR 0017
     fn set_environment_variable(&self, name: &VariableName, value: &VariableValue) -> Result<()>;
@@ -601,12 +684,12 @@ pub trait WriteMachine: ReadMachine {
     fn write_displacing(
         &self,
         invocation: &DisplacingInvocation,
-    ) -> impl std::future::Future<Output = Result<Placement>>;
+    ) -> impl std::future::Future<Output = Result<Placement<UnmovedProgram>>>;
 
     fn install_workspace_member(
         &self,
         install: &MemberInstall,
-    ) -> impl std::future::Future<Output = Result<Placement>>;
+    ) -> impl std::future::Future<Output = Result<Placement<UnmovedPrograms>>>;
 
     fn untrack_cargo_record(
         &self,
@@ -622,13 +705,13 @@ pub trait WriteMachine: ReadMachine {
     ) -> impl std::future::Future<Output = WorkspaceBuilt>;
 
     // ADR 0060
-    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement>;
+    fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>>;
 
     // ADR 0033
     fn write_over_running_images(
         &self,
         invocation: &WriteInvocation,
-    ) -> impl std::future::Future<Output = Result<Placement>>;
+    ) -> impl std::future::Future<Output = Result<Placement<HeldReason>>>;
 
     /// Runs both commands of one replacement, in the order the invocation gives them. A refusal
     /// of the second after the first has taken the name away is a `Replacement` rather than an

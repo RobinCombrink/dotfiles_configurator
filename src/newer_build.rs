@@ -7,7 +7,7 @@ use {
             SelfReplacement, own_currency, own_release, own_release_repository, this_build,
         },
         desired_state::DesiredState,
-        machine::{HeldReason, Placement, WriteMachine},
+        machine::{Placement, WriteMachine},
         planned_run::PlannedRun,
         reporting::RunReport,
         source_reader::SourceReaders,
@@ -88,18 +88,9 @@ async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
 
     match install_release(&binary, &released, machine).await? {
         Placement::Placed => Ok(()),
-        Placement::Held(HeldReason::BeingExecuted(path)) => bail!(
-            "{} is running and could not be moved aside to install the newer build",
-            path.display()
-        ),
-        Placement::Held(
-            reason @ (HeldReason::ElevationDeclined
-            | HeldReason::ReportedInUse(_)
-            | HeldReason::UpgradedByItsPublisher),
-        ) => {
-            bail!("The newer build could not be installed: {reason}")
+        Placement::Stopped(unmoved) => {
+            bail!("The newer build could not be installed: {unmoved}")
         }
-        Placement::Refused(refusal) => bail!("{refusal}"),
     }
 }
 
