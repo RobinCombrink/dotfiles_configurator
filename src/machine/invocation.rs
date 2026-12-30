@@ -1,12 +1,11 @@
 use {
     crate::{
         configuration::{
-            BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, DartSource,
-            DotnetToolId, DotnetToolVersion, FlutterVersion, McpServerName, PythonInterpreter,
-            Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
+            BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DotnetToolId, McpServerName,
+            Tool, WingetPackageId,
         },
         machine::{
-            CommandOutput, Exited, HeldReason, Replacement,
+            CommandLine, CommandOutput, Replacement,
             build_cache::CloneName,
             workspace_reading::{Revision, WorkspaceReading},
         },
@@ -156,43 +155,6 @@ impl ReadInvocation {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WriteInvocation {
-    UpdateWingetSources,
-    InstallWingetPackage {
-        id: WingetPackageId,
-        version: Option<WingetVersion>,
-    },
-    UpgradeWingetPackage {
-        id: WingetPackageId,
-    },
-    InstallUvTool {
-        name: UvToolName,
-        python: Option<PythonInterpreter>,
-        version: Option<UvToolVersion>,
-    },
-    UpgradeUvTool {
-        name: UvToolName,
-    },
-    ReinstallUvToolAtLatest {
-        name: UvToolName,
-        python: Option<PythonInterpreter>,
-    },
-    InstallDartPackage {
-        package: Box<DartPackage>,
-    },
-    UpdateDotnetTool {
-        id: DotnetToolId,
-        version: Option<DotnetToolVersion>,
-    },
-    InstallFlutterSdk {
-        version: FlutterVersion,
-    },
-    MakeFlutterSdkGlobal {
-        version: FlutterVersion,
-    },
-}
-
 pub fn without_terminal_prompts() -> Vec<(String, String)> {
     vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())]
 }
@@ -213,46 +175,25 @@ pub enum DisplacingInvocation {
 }
 
 impl DisplacingInvocation {
-    pub fn tool(&self) -> Tool {
-        match self {
-            DisplacingInvocation::InstallCargoCrate { .. } => Tool::Cargo,
-        }
-    }
-
-    pub fn arguments(&self) -> Vec<String> {
-        match self {
-            DisplacingInvocation::InstallCargoCrate {
-                crate_name,
-                source: ResolvedCargoSource::Registry { version },
-            } => {
-                let mut arguments = vec![
-                    "install".to_owned(),
-                    "--locked".to_owned(),
-                    "--force".to_owned(),
-                ];
+    pub fn command_line(&self) -> CommandLine {
+        let DisplacingInvocation::InstallCargoCrate { crate_name, source } = self;
+        let mut arguments = vec![
+            "install".to_owned(),
+            "--locked".to_owned(),
+            "--force".to_owned(),
+        ];
+        match source {
+            ResolvedCargoSource::Registry { version } => {
                 if let Some(version) = version {
                     arguments.extend(["--version".to_owned(), version.to_string()]);
                 }
                 arguments.push(crate_name.to_string());
-                arguments
             }
-            DisplacingInvocation::InstallCargoCrate {
-                source: ResolvedCargoSource::Path { path },
-                ..
-            } => vec![
-                "install".to_owned(),
-                "--locked".to_owned(),
-                "--force".to_owned(),
-                "--path".to_owned(),
-                path.display().to_string(),
-            ],
+            ResolvedCargoSource::Path { path } => {
+                arguments.extend(["--path".to_owned(), path.display().to_string()]);
+            }
         }
-    }
-
-    pub fn environment(&self) -> Vec<(String, String)> {
-        match self {
-            DisplacingInvocation::InstallCargoCrate { .. } => cargo_environment(None),
-        }
+        CommandLine::of(Tool::Cargo.program(), arguments).within(cargo_environment(None))
     }
 
     pub fn refused_destination(&self, output: &CommandOutput) -> Option<PathBuf> {
@@ -287,8 +228,8 @@ impl MemberInstall {
         self.staging_directory(build_cache).join("bin")
     }
 
-    pub fn arguments(&self, build_cache: &Path) -> Vec<String> {
-        vec![
+    pub fn command_line(&self, build_cache: &Path) -> CommandLine {
+        let arguments = vec![
             "install".to_owned(),
             "--locked".to_owned(),
             "--no-track".to_owned(),
@@ -300,7 +241,9 @@ impl MemberInstall {
                 .join(&self.directory)
                 .display()
                 .to_string(),
-        ]
+        ];
+        CommandLine::of(Tool::Cargo.program(), arguments)
+            .within(self.source.environment(build_cache))
     }
 }
 
@@ -311,12 +254,12 @@ pub struct RecordUntracking {
 }
 
 impl RecordUntracking {
-    pub fn arguments(&self) -> Vec<String> {
-        vec!["uninstall".to_owned(), self.specification.clone()]
-    }
-
-    pub fn environment(&self) -> Vec<(String, String)> {
-        cargo_environment(None)
+    pub fn command_line(&self) -> CommandLine {
+        CommandLine::of(
+            Tool::Cargo.program(),
+            vec!["uninstall".to_owned(), self.specification.clone()],
+        )
+        .within(cargo_environment(None))
     }
 }
 
@@ -398,7 +341,7 @@ impl<'reading> WorkspaceBuild<'reading> {
             .map(|(crate_name, member)| (crate_name, &member.binaries))
     }
 
-    pub fn arguments(&self) -> Vec<String> {
+    pub fn command_line(&self, build_cache: &Path) -> CommandLine {
         let mut arguments = vec![
             "build".to_owned(),
             "--release".to_owned(),
@@ -409,7 +352,8 @@ impl<'reading> WorkspaceBuild<'reading> {
         for member in &self.members {
             arguments.extend(["-p".to_owned(), member.to_string()]);
         }
-        arguments
+        CommandLine::of(Tool::Cargo.program(), arguments)
+            .within(self.source.environment(build_cache))
     }
 }
 
@@ -443,281 +387,6 @@ fn cargo_environment(build_directory: Option<&Path>) -> Vec<(String, String)> {
     environment
 }
 
-impl WriteInvocation {
-    pub fn tool(&self) -> Tool {
-        match self {
-            WriteInvocation::UpdateWingetSources
-            | WriteInvocation::InstallWingetPackage { .. }
-            | WriteInvocation::UpgradeWingetPackage { .. } => Tool::Winget,
-            WriteInvocation::InstallUvTool { .. }
-            | WriteInvocation::UpgradeUvTool { .. }
-            | WriteInvocation::ReinstallUvToolAtLatest { .. } => Tool::Uv,
-            WriteInvocation::InstallDartPackage { .. } => Tool::Dart,
-            WriteInvocation::UpdateDotnetTool { .. } => Tool::Dotnet,
-            WriteInvocation::InstallFlutterSdk { .. }
-            | WriteInvocation::MakeFlutterSdkGlobal { .. } => Tool::Fvm,
-        }
-    }
-
-    pub fn environment(&self) -> Vec<(String, String)> {
-        match self {
-            WriteInvocation::InstallDartPackage { .. } => without_terminal_prompts(),
-            WriteInvocation::UpdateWingetSources
-            | WriteInvocation::InstallWingetPackage { .. }
-            | WriteInvocation::UpgradeWingetPackage { .. }
-            | WriteInvocation::InstallUvTool { .. }
-            | WriteInvocation::UpgradeUvTool { .. }
-            | WriteInvocation::ReinstallUvToolAtLatest { .. }
-            | WriteInvocation::UpdateDotnetTool { .. }
-            | WriteInvocation::InstallFlutterSdk { .. }
-            | WriteInvocation::MakeFlutterSdkGlobal { .. } => Vec::new(),
-        }
-    }
-
-    pub fn arguments(&self) -> Vec<String> {
-        match self {
-            WriteInvocation::UpdateWingetSources => vec!["source".to_owned(), "update".to_owned()],
-            WriteInvocation::InstallWingetPackage { id, version } => {
-                let mut arguments = vec![
-                    "install".to_owned(),
-                    "--exact".to_owned(),
-                    "--id".to_owned(),
-                    id.to_string(),
-                ];
-                if let Some(version) = version {
-                    arguments.extend([
-                        "--version".to_owned(),
-                        version.to_string(),
-                        "--force".to_owned(),
-                    ]);
-                }
-                arguments.extend([
-                    "--accept-package-agreements".to_owned(),
-                    "--accept-source-agreements".to_owned(),
-                    "--disable-interactivity".to_owned(),
-                ]);
-                arguments
-            }
-            WriteInvocation::UpgradeWingetPackage { id } => vec![
-                "upgrade".to_owned(),
-                "--id".to_owned(),
-                id.to_string(),
-                "--exact".to_owned(),
-                "--silent".to_owned(),
-                "--disable-interactivity".to_owned(),
-                "--accept-package-agreements".to_owned(),
-            ],
-            // 2026-10-06: `uv tool install cowsay==6.0` over cowsay 6.1, and `cowsay==6.1` over
-            // 6.0, each replaced the installed version and exited 0. uv 0.10.12 on Windows 11.
-            WriteInvocation::InstallUvTool {
-                name,
-                python,
-                version,
-            } => {
-                let mut arguments = vec!["tool".to_owned(), "install".to_owned()];
-                if let Some(python) = python {
-                    arguments.push("--python".to_owned());
-                    arguments.push(python.to_string());
-                }
-                arguments.push(match version {
-                    None => name.to_string(),
-                    Some(version) => format!("{name}=={version}"),
-                });
-                arguments
-            }
-            WriteInvocation::UpgradeUvTool { name } => {
-                vec!["tool".to_owned(), "upgrade".to_owned(), name.to_string()]
-            }
-            // 2026-10-07: `uv tool install black@latest` over `black==24.1.0` installed the
-            // newest black and dropped the pin, keeping the interpreter the environment was built
-            // with, where `uv tool upgrade` answered "Nothing to upgrade". uv 0.10.12 on Windows 11.
-            WriteInvocation::ReinstallUvToolAtLatest { name, python } => {
-                let mut arguments = vec!["tool".to_owned(), "install".to_owned()];
-                if let Some(python) = python {
-                    arguments.extend(["--python".to_owned(), python.to_string()]);
-                }
-                arguments.push(format!("{name}@latest"));
-                arguments
-            }
-            WriteInvocation::InstallDartPackage { package } => {
-                let DartSource::Git {
-                    url,
-                    path,
-                    reference,
-                } = &package.source;
-                vec![
-                    "install".to_owned(),
-                    format!(
-                        "{}@{{git: {{url: {url}, path: {path}, ref: {reference}}}}}",
-                        package.name
-                    ),
-                    "--overwrite".to_owned(),
-                ]
-            }
-            // 2026-11-23: `dotnet tool update` installed a tool it did not hold, and moved one it
-            // held up to the newest version or to the one `--version` named; a lower version than
-            // the one installed it refused with exit 1 unless `--allow-downgrade` was passed. .NET
-            // SDK 10.0.102 on Windows 11.
-            WriteInvocation::UpdateDotnetTool { id, version } => {
-                let mut arguments = vec![
-                    "tool".to_owned(),
-                    "update".to_owned(),
-                    "--global".to_owned(),
-                    id.to_string(),
-                ];
-                if let Some(version) = version {
-                    arguments.extend([
-                        "--version".to_owned(),
-                        version.to_string(),
-                        "--allow-downgrade".to_owned(),
-                    ]);
-                }
-                arguments
-            }
-            // 2026-12-30: `fvm install 3.50.4 --setup` with no standard input downloaded and set
-            // up the release in 2 min 24 s and asked nothing; over the same release already set
-            // up it exited 0. fvm 4.4.1 on Windows 11.
-            WriteInvocation::InstallFlutterSdk { version } => vec![
-                "install".to_owned(),
-                version.to_string(),
-                "--setup".to_owned(),
-            ],
-            // 2026-12-30: exited 0 having moved the link, though it warned that the search path
-            // names another Flutter. fvm 4.4.1 on Windows 11.
-            WriteInvocation::MakeFlutterSdkGlobal { version } => {
-                vec!["global".to_owned(), version.to_string()]
-            }
-        }
-    }
-
-    // 2026-09-25: uv upgrades a tool's environment and then copies each executable from the
-    // environment into its bin directory. A copy over an executable that is running fails with
-    // os error 32, naming both paths, after the environment has already been upgraded; the
-    // running launcher cannot be renamed aside either. uv 0.10.12 on Windows 11.
-    pub fn refused_copy(&self, output: &CommandOutput) -> Option<RefusedCopy> {
-        match self {
-            WriteInvocation::UpdateWingetSources
-            | WriteInvocation::InstallWingetPackage { .. }
-            | WriteInvocation::UpgradeWingetPackage { .. }
-            | WriteInvocation::InstallDartPackage { .. }
-            | WriteInvocation::UpdateDotnetTool { .. }
-            | WriteInvocation::InstallFlutterSdk { .. }
-            | WriteInvocation::MakeFlutterSdkGlobal { .. } => None,
-            WriteInvocation::InstallUvTool { .. }
-            | WriteInvocation::UpgradeUvTool { .. }
-            | WriteInvocation::ReinstallUvToolAtLatest { .. } => output
-                .standard_error
-                .lines()
-                .find_map(copy_refused_by_a_running_image),
-        }
-    }
-
-    pub fn held_by(&self, output: &CommandOutput) -> Option<HeldReason> {
-        match self {
-            WriteInvocation::InstallWingetPackage { .. }
-            | WriteInvocation::UpgradeWingetPackage { .. } => winget_held_by(output),
-            WriteInvocation::InstallDartPackage { .. } => {
-                [&output.standard_error, &output.standard_output]
-                    .into_iter()
-                    .flat_map(|said| said.lines())
-                    .find(|line| line.contains(DART_BUNDLE_IN_USE))
-                    .map(|line| HeldReason::ReportedInUse(line.trim().to_owned()))
-            }
-            WriteInvocation::ReinstallUvToolAtLatest { .. } => output
-                .standard_error
-                .lines()
-                .find(|line| line.contains(UV_ENVIRONMENT_IN_USE) && line.contains(ACCESS_DENIED))
-                .map(|line| HeldReason::ReportedInUse(line.trim().to_owned())),
-            WriteInvocation::UpdateWingetSources
-            | WriteInvocation::InstallUvTool { .. }
-            | WriteInvocation::UpgradeUvTool { .. }
-            | WriteInvocation::UpdateDotnetTool { .. }
-            | WriteInvocation::InstallFlutterSdk { .. }
-            | WriteInvocation::MakeFlutterSdkGlobal { .. } => None,
-        }
-    }
-}
-
-// 2026-10-06: `winget upgrade --id mvdan.shfmt --exact --silent` with shfmt.exe running exited
-// 0x8A150052, printing `remove: Access is denied.: "<path of shfmt.exe>"`, and left the running
-// process and the installed version as they were; the same upgrade with nothing running exited 0.
-// winget v1.29.380 on Windows 11.
-const WINGET_PORTABLE_INSTALL_FAILED: i32 = 0x8A15_0052_u32.cast_signed();
-const ACCESS_DENIED: &str = "Access is denied";
-
-// 2026-10-06: `winget error` names 0x8A150101 APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_IN_USE and
-// 0x8A150111 APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_IN_USE_BY_APPLICATION. winget v1.29.380.
-const WINGET_PACKAGE_IN_USE: [i32; 2] =
-    [0x8A15_0101_u32.cast_signed(), 0x8A15_0111_u32.cast_signed()];
-
-const WINGET_REFUSES_TO_UPGRADE: &str = "cannot be upgraded using winget";
-
-// 2026-10-07: `dart install dhttpd --overwrite` with dhttpd.exe running exited 255, printing
-// "Deletion failed. The application might be in use." on its standard error after it had already
-// deleted the package's bin shim. Dart 3.11.1 on Windows 11.
-const DART_BUNDLE_IN_USE: &str = "The application might be in use.";
-
-// 2026-10-07: `uv tool install black@latest` with black.exe running exited 2, printing "error:
-// failed to remove directory `<tool directory>\black\Scripts`: Access is denied. (os error 5)",
-// after which `uv tool list` could not find black in its environment until a later install with
-// nothing running restored it. uv 0.10.12 on Windows 11.
-const UV_ENVIRONMENT_IN_USE: &str = "failed to remove directory";
-
-fn winget_held_by(output: &CommandOutput) -> Option<HeldReason> {
-    let said = format!("{}\n{}", output.standard_output, output.standard_error);
-    if said.to_lowercase().contains(WINGET_REFUSES_TO_UPGRADE) {
-        return Some(HeldReason::UpgradedByItsPublisher);
-    }
-
-    let Exited::Code(code) = output.exited else {
-        return None;
-    };
-    if WINGET_PACKAGE_IN_USE.contains(&code) {
-        return Some(HeldReason::ReportedInUse(format!(
-            "winget {}: {}",
-            output.exited,
-            last_line_of(&said)
-        )));
-    }
-    if code == WINGET_PORTABLE_INSTALL_FAILED {
-        return said
-            .lines()
-            .find(|line| line.contains(ACCESS_DENIED))
-            .map(|line| HeldReason::ReportedInUse(line.trim().to_owned()));
-    }
-    None
-}
-
-fn last_line_of(said: &str) -> &str {
-    said.lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .unwrap_or_default()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RefusedCopy {
-    pub source: PathBuf,
-    pub destination: PathBuf,
-}
-
-const COPY_REFUSAL: &str = "failed to copy file from ";
-const SHARING_VIOLATION: &str = "(os error 32)";
-
-fn copy_refused_by_a_running_image(line: &str) -> Option<RefusedCopy> {
-    if !line.trim_end().ends_with(SHARING_VIOLATION) {
-        return None;
-    }
-    let (_, refusal) = line.split_once(COPY_REFUSAL)?;
-    let (source, remainder) = refusal.split_once(" to ")?;
-    let (destination, _) = remainder.split_once(": ")?;
-
-    Some(RefusedCopy {
-        source: PathBuf::from(source),
-        destination: PathBuf::from(destination),
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplacingInvocation {
     ClaudeMcpServer { server: Box<ClaudeMcpServer> },
@@ -725,17 +394,11 @@ pub enum ReplacingInvocation {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacementCommands {
-    pub free_the_name: Vec<String>,
-    pub claim_the_name: Vec<String>,
+    pub free_the_name: CommandLine,
+    pub claim_the_name: CommandLine,
 }
 
 impl ReplacingInvocation {
-    pub fn tool(&self) -> Tool {
-        match self {
-            ReplacingInvocation::ClaudeMcpServer { .. } => Tool::Claude,
-        }
-    }
-
     pub fn name(&self) -> &McpServerName {
         match self {
             ReplacingInvocation::ClaudeMcpServer { server } => &server.name,
@@ -779,14 +442,17 @@ impl ReplacingInvocation {
                 claim_the_name.extend(server.args.iter().cloned());
 
                 ReplacementCommands {
-                    free_the_name: vec![
-                        "mcp".to_owned(),
-                        "remove".to_owned(),
-                        "--scope".to_owned(),
-                        server.scope.as_argument().to_owned(),
-                        server.name.to_string(),
-                    ],
-                    claim_the_name,
+                    free_the_name: CommandLine::of(
+                        Tool::Claude.program(),
+                        vec![
+                            "mcp".to_owned(),
+                            "remove".to_owned(),
+                            "--scope".to_owned(),
+                            server.scope.as_argument().to_owned(),
+                            server.name.to_string(),
+                        ],
+                    ),
+                    claim_the_name: CommandLine::of(Tool::Claude.program(), claim_the_name),
                 }
             }
         }

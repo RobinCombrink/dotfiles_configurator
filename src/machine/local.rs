@@ -7,12 +7,13 @@ use {
         },
         configuration_source::WriteSource,
         machine::{
-            CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, DownloadedFile,
-            ElevatedBatch, ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason,
-            MemberInstall, OsError, Placement, PrivilegeRefusal, ProgramStartFailure,
-            ReadInvocation, ReadMachine, RecordUntracking, Replacement, ReplacingInvocation,
-            SUPERSEDED_SUFFIX, Tool, UnmovedProgram, UnmovedPrograms, VERSION_REPORT_DEADLINE,
-            VersionReportFailure, WorkspaceBuild, WriteInvocation, WriteMachine,
+            CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
+            DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
+            ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, MemberInstall, OsError,
+            PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
+            ReadMachine, RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX,
+            Tool, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE,
+            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -21,7 +22,8 @@ use {
             environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
             incoming_name,
             invocation::without_terminal_prompts,
-            placing::{RunningImages, failure_after, refused},
+            package_commands::updating_winget_sources,
+            placing::{RunningImages, failure_after},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_names,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
@@ -37,6 +39,7 @@ use {
     secrecy::ExposeSecret,
     std::{
         collections::{BTreeMap, BTreeSet},
+        convert::Infallible,
         env,
         ffi::{OsStr, OsString},
         fs,
@@ -101,21 +104,25 @@ impl<'report> LocalMachine<'report> {
         }
     }
 
-    async fn run(
+    async fn run(&self, command_line: &CommandLine) -> Result<CommandOutput> {
+        stream_command_line(command_line, None, StandardOutput::Shown, self.report).await
+    }
+
+    async fn run_package_command<C: PackageCommand>(
         &self,
-        tool: Tool,
-        arguments: &[String],
-        environment: &[(String, String)],
-    ) -> Result<CommandOutput> {
-        stream(
-            Path::new(tool.program()),
-            arguments,
-            environment,
-            None,
-            StandardOutput::Shown,
-            self.report,
-        )
-        .await
+        command: &C,
+    ) -> Result<Placement<C::Obstacle>> {
+        let output = self.run(&command.command_line()).await?;
+        command.placement(&output, |copy| {
+            let identical = holds_the_same_bytes(&copy.source, &copy.destination)?;
+            if identical {
+                self.report.note(&format!(
+                    "{} is running and already holds what would have been copied over it",
+                    copy.destination.display()
+                ));
+            }
+            Ok(identical)
+        })
     }
 
     async fn download(&self, url: &Url, name: &str) -> Result<DownloadedFile> {
@@ -385,6 +392,23 @@ fn drained_aside(source: Option<impl Read + Send + 'static>) -> std::thread::Joi
 enum StandardOutput {
     Shown,
     ReadByTheCaller,
+}
+
+async fn stream_command_line(
+    command_line: &CommandLine,
+    working_directory: Option<&Path>,
+    standard_output: StandardOutput,
+    report: &RunReport,
+) -> Result<CommandOutput> {
+    stream(
+        Path::new(command_line.program),
+        &command_line.arguments,
+        &command_line.environment,
+        working_directory,
+        standard_output,
+        report,
+    )
+    .await
 }
 
 // ADR 0013
@@ -1386,60 +1410,48 @@ impl WriteMachine for LocalMachine<'_> {
         environment::set_variable(name, value)
     }
 
-    async fn write(&self, invocation: &WriteInvocation) -> Result<CommandOutput> {
-        let arguments = invocation.arguments();
-        let output = self
-            .run(invocation.tool(), &arguments, &invocation.environment())
-            .await?;
+    async fn update_winget_sources(&self) -> Result<()> {
+        let command_line = updating_winget_sources();
+        let output = self.run(&command_line).await?;
         match output.exited.succeeded() {
-            true => Ok(output),
-            false => Err(refused(invocation.tool(), &arguments, &output)),
+            true => Ok(()),
+            false => Err(command_line.failure(&output)),
         }
     }
 
-    async fn attempt_write(&self, invocation: &WriteInvocation) -> Result<CommandOutput> {
-        self.run(
-            invocation.tool(),
-            &invocation.arguments(),
-            &invocation.environment(),
-        )
-        .await
+    async fn run_winget(&self, command: &WingetCommand) -> Result<Placement<WingetObstacle>> {
+        self.run_package_command(command).await
     }
 
-    async fn write_over_running_images(
+    async fn run_uv(&self, command: &UvCommand) -> Result<Placement<UvObstacle>> {
+        self.run_package_command(command).await
+    }
+
+    async fn install_dart_package(
         &self,
-        invocation: &WriteInvocation,
-    ) -> Result<Placement<HeldReason>> {
-        let output = self
-            .run(invocation.tool(), &invocation.arguments(), &[])
-            .await?;
-        invocation.placement(&output, |copy| {
-            let identical = holds_the_same_bytes(&copy.source, &copy.destination)?;
-            if identical {
-                self.report.note(&format!(
-                    "{} is running and already holds what would have been copied over it",
-                    copy.destination.display()
-                ));
-            }
-            Ok(identical)
-        })
+        install: &DartInstall,
+    ) -> Result<Placement<DartBundleInUse>> {
+        self.run_package_command(install).await
+    }
+
+    async fn update_dotnet_tool(&self, update: &DotnetToolUpdate) -> Result<Placement<Infallible>> {
+        self.run_package_command(update).await
+    }
+
+    async fn run_fvm(&self, command: &FvmCommand) -> Result<Placement<Infallible>> {
+        self.run_package_command(command).await
     }
 
     async fn write_displacing(
         &self,
         invocation: &DisplacingInvocation,
     ) -> Result<Placement<UnmovedProgram>> {
-        let tool = invocation.tool();
-        let arguments = invocation.arguments();
-        let environment = invocation.environment();
-
+        let command_line = invocation.command_line();
         let images = ImagesOnDisk {
             report: self.report,
         };
         invocation
-            .placement_over(&images, async || {
-                self.run(tool, &arguments, &environment).await
-            })
+            .placement_over(&images, async || self.run(&command_line).await)
             .await
     }
 
@@ -1464,15 +1476,12 @@ impl WriteMachine for LocalMachine<'_> {
             .collect();
         let kept = kept_aside(&files)?;
 
-        let arguments = untracking.arguments();
-        match self
-            .run(Tool::Cargo, &arguments, &untracking.environment())
-            .await
-        {
+        let command_line = untracking.command_line();
+        match self.run(&command_line).await {
             Ok(output) if output.exited.succeeded() => kept.put_back(),
             Ok(output) => {
                 kept.discard();
-                Err(refused(Tool::Cargo, &arguments, &output))
+                Err(command_line.failure(&output))
             }
             Err(failure) => {
                 kept.discard();
@@ -1511,22 +1520,17 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
-        let tool = invocation.tool();
         let commands = invocation.commands();
 
-        let the_name_was_freed = self
-            .run(tool, &commands.free_the_name, &[])
-            .await?
-            .exited
-            .succeeded();
-        let claimed = self.run(tool, &commands.claim_the_name, &[]).await?;
+        let the_name_was_freed = self.run(&commands.free_the_name).await?.exited.succeeded();
+        let claimed = self.run(&commands.claim_the_name).await?;
         if claimed.exited.succeeded() {
             return Ok(Replacement::Replaced);
         }
 
         invocation.refused_claim(
             the_name_was_freed,
-            refused(tool, &commands.claim_the_name, &claimed),
+            commands.claim_the_name.failure(&claimed),
         )
     }
 

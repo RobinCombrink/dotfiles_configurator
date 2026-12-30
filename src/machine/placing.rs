@@ -1,12 +1,6 @@
 use {
-    crate::{
-        configuration::Tool,
-        machine::{
-            CommandOutput, DisplacingInvocation, HeldReason, Placement, RefusedCopy,
-            UnmovedProgram, WriteInvocation,
-        },
-    },
-    anyhow::{Result, anyhow},
+    crate::machine::{CommandOutput, DisplacingInvocation, Placement, UnmovedProgram},
+    anyhow::Result,
     std::path::{Path, PathBuf},
 };
 
@@ -15,31 +9,6 @@ pub trait RunningImages {
     fn displace(&self, destination: &Path) -> Result<PathBuf, UnmovedProgram>;
 
     fn restore(&self, superseded: &Path, destination: &Path) -> Result<()>;
-}
-
-impl WriteInvocation {
-    pub fn placement(
-        &self,
-        output: &CommandOutput,
-        already_holds_the_copy: impl FnOnce(&RefusedCopy) -> Result<bool>,
-    ) -> Result<Placement<HeldReason>> {
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-        if let Some(reason) = self.held_by(output) {
-            return Ok(Placement::Stopped(reason));
-        }
-
-        let Some(copy) = self.refused_copy(output) else {
-            return Err(refused(self.tool(), &self.arguments(), output));
-        };
-        match already_holds_the_copy(&copy)? {
-            true => Ok(Placement::Placed),
-            false => Ok(Placement::Stopped(HeldReason::BeingExecuted(
-                copy.destination,
-            ))),
-        }
-    }
 }
 
 impl DisplacingInvocation {
@@ -63,7 +32,7 @@ impl DisplacingInvocation {
             }
 
             let Some(destination) = self.refused_destination(&output) else {
-                let failure = refused(self.tool(), &self.arguments(), &output);
+                let failure = self.command_line().failure(&output);
                 return Err(displaced.restoring(images, failure));
             };
             let superseded = match images.displace(&destination) {
@@ -115,16 +84,6 @@ pub(super) fn failure_after(restored: Result<()>, failure: anyhow::Error) -> any
         Ok(()) => failure,
         Err(unrestored) => failure.context(format!("{unrestored:#}")),
     }
-}
-
-pub(super) fn refused(tool: Tool, arguments: &[String], output: &CommandOutput) -> anyhow::Error {
-    anyhow!(
-        "{tool} {} failed, {}:\n{}\n{}",
-        arguments.join(" "),
-        output.exited,
-        output.standard_output.trim(),
-        output.standard_error.trim()
-    )
 }
 
 #[cfg(test)]

@@ -6,50 +6,21 @@ use {
             MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
             RepositoryClone, Resource, Symlink, UvToolPackage, WingetPackage,
         },
-        convergence::{Change, SourceReadings, search_path_directory, symlink_location},
+        convergence::{Change, Obstacle, SourceReadings, search_path_directory, symlink_location},
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
-            DisplacingInvocation, Downloaded, HeldReason, MemberInstall, Placement,
-            PrivilegeRefusal, Replacement, ReplacingInvocation, ResolvedCargoSource,
-            UnmovedProgram, UnmovedPrograms, WorkspaceSource, WriteInvocation, WriteMachine,
+            DartInstall, DisplacingInvocation, DotnetToolUpdate, Downloaded, FvmCommand,
+            MemberInstall, Placement, PrivilegeRefusal, Replacement, ReplacingInvocation,
+            ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
+            WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::MemberReading,
         },
     },
     anyhow::{Context, Result, anyhow, bail},
     estates::ReadAnswer,
-    std::path::Path,
+    std::{convert::Infallible, path::Path},
 };
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Obstacle {
-    Held(HeldReason),
-    Refused(PrivilegeRefusal),
-}
-
-impl From<HeldReason> for Obstacle {
-    fn from(reason: HeldReason) -> Self {
-        Obstacle::Held(reason)
-    }
-}
-
-impl From<PrivilegeRefusal> for Obstacle {
-    fn from(refusal: PrivilegeRefusal) -> Self {
-        Obstacle::Refused(refusal)
-    }
-}
-
-impl From<UnmovedPrograms> for Obstacle {
-    fn from(programs: UnmovedPrograms) -> Self {
-        Obstacle::Held(HeldReason::NotMovedAside(programs))
-    }
-}
-
-impl From<UnmovedProgram> for Obstacle {
-    fn from(program: UnmovedProgram) -> Self {
-        Obstacle::from(UnmovedPrograms::from(program))
-    }
-}
 
 pub async fn converge(
     drifted: &Change,
@@ -113,25 +84,21 @@ pub async fn converge(
                 .map(Placement::widened);
         }
         Resource::Package(Package::Dart(package)) => {
-            return placed_unless_held(
-                &WriteInvocation::InstallDartPackage {
-                    package: Box::new(package.clone()),
-                },
-                machine,
-            )
-            .await
-            .map(Placement::widened);
+            return machine
+                .install_dart_package(&DartInstall {
+                    package: package.clone(),
+                })
+                .await
+                .map(Placement::widened);
         }
         Resource::Package(Package::DotnetTool(package)) => {
-            return placed_unless_held(
-                &WriteInvocation::UpdateDotnetTool {
+            return machine
+                .update_dotnet_tool(&DotnetToolUpdate {
                     id: package.id.clone(),
                     version: package.version.exact().cloned(),
-                },
-                machine,
-            )
-            .await
-            .map(Placement::widened);
+                })
+                .await
+                .map(Placement::widened);
         }
         Resource::Package(Package::Fvm(package)) => {
             return converge_flutter_sdk(package, machine, readings)
@@ -367,9 +334,9 @@ async fn converge_winget_package(
     package: &WingetPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement<HeldReason>> {
-    let invocation = match &package.version {
-        PackageCurrency::Exactly(version) => WriteInvocation::InstallWingetPackage {
+) -> Result<Placement<WingetObstacle>> {
+    let command = match &package.version {
+        PackageCurrency::Exactly(version) => WingetCommand::Install {
             id: package.id.clone(),
             version: Some(version.clone()),
         },
@@ -377,39 +344,17 @@ async fn converge_winget_package(
             .winget_upgrade_of(&package.id)
             .map_err(|impediment| anyhow!("{impediment}"))?
         {
-            Some(_) => WriteInvocation::UpgradeWingetPackage {
+            Some(_) => WingetCommand::Upgrade {
                 id: package.id.clone(),
             },
-            None => WriteInvocation::InstallWingetPackage {
+            None => WingetCommand::Install {
                 id: package.id.clone(),
                 version: None,
             },
         },
     };
 
-    placed_unless_held(&invocation, machine).await
-}
-
-async fn placed_unless_held(
-    invocation: &WriteInvocation,
-    machine: &impl WriteMachine,
-) -> Result<Placement<HeldReason>> {
-    let output = machine.attempt_write(invocation).await?;
-    if output.exited.succeeded() {
-        return Ok(Placement::Placed);
-    }
-    if let Some(reason) = invocation.held_by(&output) {
-        return Ok(Placement::Stopped(reason));
-    }
-
-    bail!(
-        "{} {} failed, {}:\n{}\n{}",
-        invocation.tool(),
-        invocation.arguments().join(" "),
-        output.exited,
-        output.standard_output.trim(),
-        output.standard_error.trim()
-    )
+    machine.run_winget(&command).await
 }
 
 // ADR 0061
@@ -417,60 +362,57 @@ async fn converge_flutter_sdk(
     package: &FlutterSdkPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement<HeldReason>> {
+) -> Result<Placement<Infallible>> {
     let wanted = readings
         .wanted_flutter(package)
         .map_err(|impediment| anyhow!("{impediment}"))?;
-    let install = WriteInvocation::InstallFlutterSdk {
-        version: wanted.version().clone(),
-    };
-
-    match placed_unless_held(&install, machine).await? {
-        Placement::Placed => {
-            let make_global = WriteInvocation::MakeFlutterSdkGlobal {
-                version: wanted.version().clone(),
-            };
-            placed_unless_held(&make_global, machine).await
-        }
-        stopped @ Placement::Stopped(_) => Ok(stopped),
-    }
+    let Placement::Placed = machine
+        .run_fvm(&FvmCommand::Install {
+            version: wanted.version().clone(),
+        })
+        .await?;
+    machine
+        .run_fvm(&FvmCommand::MakeGlobal {
+            version: wanted.version().clone(),
+        })
+        .await
 }
 
 async fn converge_uv_tool(
     package: &UvToolPackage,
     machine: &impl WriteMachine,
     readings: &SourceReadings,
-) -> Result<Placement<HeldReason>> {
+) -> Result<Placement<UvObstacle>> {
     let installed = readings
         .installed_uv_tool(&package.name)
         .map_err(|impediment| anyhow!("{impediment}"))?;
-    let invocation = match (&package.version, installed) {
+    let command = match (&package.version, installed) {
         (PackageCurrency::Latest, Some(_))
             if readings
                 .uv_tool_is_pinned(&package.name)
                 .map_err(|impediment| anyhow!("{impediment}"))? =>
         {
-            WriteInvocation::ReinstallUvToolAtLatest {
+            UvCommand::ReinstallAtLatest {
                 name: package.name.clone(),
                 python: package.python.clone(),
             }
         }
-        (PackageCurrency::Latest, Some(_)) => WriteInvocation::UpgradeUvTool {
+        (PackageCurrency::Latest, Some(_)) => UvCommand::Upgrade {
             name: package.name.clone(),
         },
-        (PackageCurrency::Latest, None) => WriteInvocation::InstallUvTool {
+        (PackageCurrency::Latest, None) => UvCommand::Install {
             name: package.name.clone(),
             python: package.python.clone(),
             version: None,
         },
-        (PackageCurrency::Exactly(version), _) => WriteInvocation::InstallUvTool {
+        (PackageCurrency::Exactly(version), _) => UvCommand::Install {
             name: package.name.clone(),
             python: package.python.clone(),
             version: Some(version.clone()),
         },
     };
 
-    machine.write_over_running_images(&invocation).await
+    machine.run_uv(&command).await
 }
 
 async fn converge_cargo_package(

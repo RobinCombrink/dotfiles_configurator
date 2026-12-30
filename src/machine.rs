@@ -18,6 +18,7 @@ use {
     anyhow::Result,
     std::{
         collections::BTreeMap,
+        convert::Infallible,
         error::Error,
         fmt::Display,
         io,
@@ -32,6 +33,7 @@ use {
 pub mod build_cache;
 pub mod build_reading;
 pub mod clone_reading;
+mod command_line;
 pub mod crate_index_reading;
 pub mod dart_reading;
 pub mod elevation;
@@ -39,19 +41,24 @@ pub mod environment_reading;
 pub mod fvm_reading;
 pub mod invocation;
 pub mod local;
+pub mod package_commands;
 pub mod placing;
 pub mod release_reading;
 pub mod workspace_reading;
 
 pub use {
+    command_line::CommandLine,
     elevation::{
         Batched, ContentDigest, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, OsError,
         PrivilegeRefusal,
     },
     invocation::{
-        DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, RefusedCopy,
-        ReplacementCommands, ReplacingInvocation, ResolvedCargoSource, WorkspaceBuild,
-        WorkspaceSource, WriteInvocation,
+        DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, ReplacementCommands,
+        ReplacingInvocation, ResolvedCargoSource, WorkspaceBuild, WorkspaceSource,
+    },
+    package_commands::{
+        DartBundleInUse, DartInstall, DotnetToolUpdate, FvmCommand, PackageCommand, UvCommand,
+        UvObstacle, WingetCommand, WingetObstacle,
     },
 };
 
@@ -365,32 +372,6 @@ impl Display for UnmovedPrograms {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeldReason {
-    BeingExecuted(PathBuf),
-    NotMovedAside(UnmovedPrograms),
-    ElevationDeclined,
-    ReportedInUse(String),
-    UpgradedByItsPublisher,
-}
-
-impl Display for HeldReason {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            HeldReason::BeingExecuted(path) => {
-                write!(formatter, "{} is being executed", path.display())
-            }
-            HeldReason::NotMovedAside(programs) => Display::fmt(programs, formatter),
-            HeldReason::ElevationDeclined => formatter
-                .write_str("elevation declined; apply again and allow the elevation prompt"),
-            HeldReason::ReportedInUse(reported) => write!(formatter, "in use: {reported}"),
-            HeldReason::UpgradedByItsPublisher => {
-                formatter.write_str("its publisher upgrades it rather than winget")
-            }
-        }
-    }
-}
-
 #[derive(Debug)]
 pub enum Replacement {
     Replaced,
@@ -671,15 +652,33 @@ pub trait WriteMachine: ReadMachine {
     // ADR 0017
     fn set_environment_variable(&self, name: &VariableName, value: &VariableValue) -> Result<()>;
 
-    fn write(
-        &self,
-        invocation: &WriteInvocation,
-    ) -> impl std::future::Future<Output = Result<CommandOutput>>;
+    fn update_winget_sources(&self) -> impl std::future::Future<Output = Result<()>>;
 
-    fn attempt_write(
+    fn run_winget(
         &self,
-        invocation: &WriteInvocation,
-    ) -> impl std::future::Future<Output = Result<CommandOutput>>;
+        command: &WingetCommand,
+    ) -> impl std::future::Future<Output = Result<Placement<WingetObstacle>>>;
+
+    // ADR 0033
+    fn run_uv(
+        &self,
+        command: &UvCommand,
+    ) -> impl std::future::Future<Output = Result<Placement<UvObstacle>>>;
+
+    fn install_dart_package(
+        &self,
+        install: &DartInstall,
+    ) -> impl std::future::Future<Output = Result<Placement<DartBundleInUse>>>;
+
+    fn update_dotnet_tool(
+        &self,
+        update: &DotnetToolUpdate,
+    ) -> impl std::future::Future<Output = Result<Placement<Infallible>>>;
+
+    fn run_fvm(
+        &self,
+        command: &FvmCommand,
+    ) -> impl std::future::Future<Output = Result<Placement<Infallible>>>;
 
     fn write_displacing(
         &self,
@@ -706,12 +705,6 @@ pub trait WriteMachine: ReadMachine {
 
     // ADR 0060
     fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>>;
-
-    // ADR 0033
-    fn write_over_running_images(
-        &self,
-        invocation: &WriteInvocation,
-    ) -> impl std::future::Future<Output = Result<Placement<HeldReason>>>;
 
     /// Runs both commands of one replacement, in the order the invocation gives them. A refusal
     /// of the second after the first has taken the name away is a `Replacement` rather than an

@@ -1,8 +1,8 @@
 use {
     crate::{
         configuration::{Resource, ResourceKind},
-        convergence::Lane,
-        machine::{HeldReason, PrivilegeRefusal},
+        convergence::{HeldReason, Lane},
+        machine::PrivilegeRefusal,
     },
     clock::Clock,
     indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle},

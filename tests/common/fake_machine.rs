@@ -16,12 +16,14 @@ use {
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
-            Batched, CommandOutput, ContentDigest, DisplacingInvocation, Downloaded,
-            DownloadedFile, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Exited,
-            FileReadFailure, HeadUnread, HeldReason, MemberInstall, OsError, Placement,
-            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
-            Replacement, ReplacingInvocation, ResolvedCargoSource, UnmovedProgram, UnmovedPrograms,
-            VersionReportFailure, WorkspaceBuild, WriteInvocation, WriteMachine,
+            Batched, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
+            DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
+            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
+            HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
+            ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Replacement,
+            ReplacingInvocation, ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand,
+            UvObstacle, VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild,
+            WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -44,6 +46,7 @@ use {
     std::{
         cell::RefCell,
         collections::{BTreeMap, BTreeSet},
+        convert::Infallible,
         path::{Path, PathBuf},
         sync::Arc,
     },
@@ -621,16 +624,11 @@ impl FakeMachine {
         state.journal.push(Step::Ended(work));
     }
 
-    fn run_write(&self, invocation: &WriteInvocation) -> Result<CommandOutput> {
+    fn winget_answer(&self, command: &WingetCommand) -> Result<CommandOutput> {
         let mut state = self.state.borrow_mut();
         let mut standard_error = String::new();
-        match invocation {
-            WriteInvocation::UpdateWingetSources => {
-                if state.winget_sources_fail_to_update {
-                    standard_error = "Failed to update source: winget".to_owned();
-                }
-            }
-            WriteInvocation::InstallWingetPackage { id, version } => {
+        match command {
+            WingetCommand::Install { id, version } => {
                 state.winget_packages.insert(id.clone());
                 let installed = version
                     .clone()
@@ -639,7 +637,7 @@ impl FakeMachine {
                     state.winget_versions.insert(id.clone(), installed);
                 }
             }
-            WriteInvocation::UpgradeWingetPackage { id } => {
+            WingetCommand::Upgrade { id } => {
                 if let Some(refusal) = state.winget_upgrade_refusals.get(id) {
                     return Ok(refusal.clone());
                 }
@@ -652,7 +650,15 @@ impl FakeMachine {
                     }
                 }
             }
-            WriteInvocation::InstallUvTool {
+        }
+        Ok(having_said(standard_error))
+    }
+
+    fn uv_answer(&self, command: &UvCommand) -> Result<CommandOutput> {
+        let mut state = self.state.borrow_mut();
+        let mut standard_error = String::new();
+        match command {
+            UvCommand::Install {
                 name,
                 python,
                 version: Some(version),
@@ -664,7 +670,7 @@ impl FakeMachine {
                     .entry(name.clone())
                     .or_insert_with(|| python.clone());
             }
-            WriteInvocation::InstallUvTool {
+            UvCommand::Install {
                 name,
                 python,
                 version: None,
@@ -679,22 +685,14 @@ impl FakeMachine {
                         .insert(name.clone(), python.clone());
                 }
             }
-            WriteInvocation::InstallDartPackage { package } => {
-                if let Some(refusal) = state.dart_install_refusals.get(&package.name) {
-                    return Ok(refusal.clone());
-                }
-                state
-                    .dart_readings
-                    .insert(package.name.clone(), Ok(DartReading::Current));
-            }
-            WriteInvocation::ReinstallUvToolAtLatest { name, .. } => {
+            UvCommand::ReinstallAtLatest { name, .. } => {
                 let Some(newest) = state.uv_newest_versions.get(name).cloned() else {
                     bail!("no version of {name} resolves");
                 };
                 state.uv_tools.insert(name.clone(), newest);
                 state.uv_pinned_tools.remove(name);
             }
-            WriteInvocation::UpgradeUvTool { name } => {
+            UvCommand::Upgrade { name } => {
                 if !state.uv_tools.contains_key(name) {
                     bail!("Failed to upgrade {name}: `{name}` is not installed");
                 }
@@ -727,13 +725,33 @@ impl FakeMachine {
                     }
                 }
             }
-            WriteInvocation::UpdateDotnetTool {
+        }
+        Ok(having_said(standard_error))
+    }
+
+    fn dart_answer(&self, command: &DartInstall) -> Result<CommandOutput> {
+        let mut state = self.state.borrow_mut();
+        let DartInstall { package } = command;
+        if let Some(refusal) = state.dart_install_refusals.get(&package.name) {
+            return Ok(refusal.clone());
+        }
+        state
+            .dart_readings
+            .insert(package.name.clone(), Ok(DartReading::Current));
+        Ok(having_said(String::new()))
+    }
+
+    fn dotnet_answer(&self, command: &DotnetToolUpdate) -> Result<CommandOutput> {
+        let mut state = self.state.borrow_mut();
+        let mut standard_error = String::new();
+        match command {
+            DotnetToolUpdate {
                 id,
                 version: Some(version),
             } => {
                 state.dotnet_tools.insert(id.clone(), version.clone());
             }
-            WriteInvocation::UpdateDotnetTool { id, version: None } => {
+            DotnetToolUpdate { id, version: None } => {
                 match state.dotnet_newest_versions.get(id).cloned() {
                     Some(newest) => {
                         state.dotnet_tools.insert(id.clone(), newest);
@@ -745,7 +763,14 @@ impl FakeMachine {
                     }
                 }
             }
-            WriteInvocation::InstallFlutterSdk { version } => {
+        }
+        Ok(having_said(standard_error))
+    }
+
+    fn fvm_answer(&self, command: &FvmCommand) -> Result<CommandOutput> {
+        let mut state = self.state.borrow_mut();
+        match command {
+            FvmCommand::Install { version } => {
                 state.flutter_installs.push(version.clone());
                 if let Some(refusal) = &state.flutter_install_refusal {
                     return Ok(refusal.clone());
@@ -754,7 +779,7 @@ impl FakeMachine {
                     .flutter_installations
                     .insert(version.to_string(), SetUp::Finished);
             }
-            WriteInvocation::MakeFlutterSdkGlobal { version } => {
+            FvmCommand::MakeGlobal { version } => {
                 if let Some(refusal) = &state.flutter_global_refusal {
                     return Ok(refusal.clone());
                 }
@@ -767,14 +792,18 @@ impl FakeMachine {
                     .insert(fvm_default_link(), fvm_version_directory(&name));
             }
         }
+        Ok(having_said(String::new()))
+    }
 
-        Ok(CommandOutput {
-            exited: match standard_error.is_empty() {
-                true => Exited::Code(0),
-                false => Exited::Code(1),
-            },
-            standard_output: String::new(),
-            standard_error,
+    fn placed_by<C: PackageCommand>(
+        &self,
+        command: &C,
+        output: &CommandOutput,
+    ) -> Result<Placement<C::Obstacle>> {
+        command.placement(output, |copy| {
+            let state = self.state.borrow();
+            let running = state.uv_running_launchers.get(&copy.destination);
+            Ok(running == Some(&LauncherCopy::Identical))
         })
     }
 
@@ -784,9 +813,11 @@ impl FakeMachine {
         state
             .cargo_commands
             .push(CargoCommand::Installed(install.crate_name.clone()));
-        state
-            .member_install_arguments
-            .push(install.arguments(&self.build_cache_directory()));
+        state.member_install_arguments.push(
+            install
+                .command_line(&self.build_cache_directory())
+                .arguments,
+        );
 
         let built: Vec<(PathBuf, String)> = state
             .cargo_workspaces
@@ -2756,33 +2787,63 @@ impl WriteMachine for FakeMachine {
         Ok(())
     }
 
-    async fn write(&self, invocation: &WriteInvocation) -> Result<CommandOutput> {
-        let output = self
-            .working(work_of(invocation), || self.run_write(invocation))
-            .await?;
-        match output.exited.succeeded() {
-            true => Ok(output),
-            false => bail!("{} failed: {}", invocation.tool(), output.standard_error),
-        }
-    }
-
-    async fn attempt_write(&self, invocation: &WriteInvocation) -> Result<CommandOutput> {
-        self.working(work_of(invocation), || self.run_write(invocation))
-            .await
-    }
-
-    async fn write_over_running_images(
-        &self,
-        invocation: &WriteInvocation,
-    ) -> Result<Placement<HeldReason>> {
-        let output = self
-            .working(work_of(invocation), || self.run_write(invocation))
-            .await?;
-        invocation.placement(&output, |copy| {
-            let state = self.state.borrow();
-            let running = state.uv_running_launchers.get(&copy.destination);
-            Ok(running == Some(&LauncherCopy::Identical))
+    async fn update_winget_sources(&self) -> Result<()> {
+        self.working("winget source update".to_owned(), || {
+            match self.state.borrow().winget_sources_fail_to_update {
+                true => bail!("Failed to update source: winget"),
+                false => Ok(()),
+            }
         })
+        .await
+    }
+
+    async fn run_winget(&self, command: &WingetCommand) -> Result<Placement<WingetObstacle>> {
+        let work = match command {
+            WingetCommand::Install { id, .. } => format!("winget install {id}"),
+            WingetCommand::Upgrade { id } => format!("winget upgrade {id}"),
+        };
+        let output = self.working(work, || self.winget_answer(command)).await?;
+        self.placed_by(command, &output)
+    }
+
+    async fn run_uv(&self, command: &UvCommand) -> Result<Placement<UvObstacle>> {
+        let (UvCommand::Install { name, .. }
+        | UvCommand::Upgrade { name }
+        | UvCommand::ReinstallAtLatest { name, .. }) = command;
+        let output = self
+            .working(format!("uv {name}"), || self.uv_answer(command))
+            .await?;
+        self.placed_by(command, &output)
+    }
+
+    async fn install_dart_package(
+        &self,
+        install: &DartInstall,
+    ) -> Result<Placement<DartBundleInUse>> {
+        let output = self
+            .working(format!("dart install {}", install.package.name), || {
+                self.dart_answer(install)
+            })
+            .await?;
+        self.placed_by(install, &output)
+    }
+
+    async fn update_dotnet_tool(&self, update: &DotnetToolUpdate) -> Result<Placement<Infallible>> {
+        let output = self
+            .working(format!("dotnet tool update {}", update.id), || {
+                self.dotnet_answer(update)
+            })
+            .await?;
+        self.placed_by(update, &output)
+    }
+
+    async fn run_fvm(&self, command: &FvmCommand) -> Result<Placement<Infallible>> {
+        let work = match command {
+            FvmCommand::Install { version } => format!("fvm install {version}"),
+            FvmCommand::MakeGlobal { version } => format!("fvm global {version}"),
+        };
+        let output = self.working(work, || self.fvm_answer(command)).await?;
+        self.placed_by(command, &output)
     }
 
     async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
@@ -2920,18 +2981,14 @@ impl WriteMachine for FakeMachine {
     }
 }
 
-fn work_of(invocation: &WriteInvocation) -> String {
-    match invocation {
-        WriteInvocation::UpdateWingetSources => "winget source update".to_owned(),
-        WriteInvocation::InstallWingetPackage { id, .. } => format!("winget install {id}"),
-        WriteInvocation::UpgradeWingetPackage { id } => format!("winget upgrade {id}"),
-        WriteInvocation::InstallUvTool { name, .. }
-        | WriteInvocation::UpgradeUvTool { name }
-        | WriteInvocation::ReinstallUvToolAtLatest { name, .. } => format!("uv {name}"),
-        WriteInvocation::InstallDartPackage { package } => format!("dart install {}", package.name),
-        WriteInvocation::UpdateDotnetTool { id, .. } => format!("dotnet tool update {id}"),
-        WriteInvocation::InstallFlutterSdk { version } => format!("fvm install {version}"),
-        WriteInvocation::MakeFlutterSdkGlobal { version } => format!("fvm global {version}"),
+fn having_said(standard_error: String) -> CommandOutput {
+    CommandOutput {
+        exited: match standard_error.is_empty() {
+            true => Exited::Code(0),
+            false => Exited::Code(1),
+        },
+        standard_output: String::new(),
+        standard_error,
     }
 }
 

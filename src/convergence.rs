@@ -28,6 +28,7 @@ pub mod cargo_listing;
 pub mod converge;
 pub mod lane;
 pub mod member_currency;
+mod obstacle;
 pub mod resolve;
 pub mod source_reading;
 pub mod withdrawal;
@@ -37,6 +38,7 @@ pub use {
     assess::{SourceReadings, assess},
     converge::install_release,
     lane::Lane,
+    obstacle::{HeldReason, Obstacle},
     resolve::{Resolution, resolve},
     source_reading::{ReadSource, SourceReading, UnreadableReason},
     withdrawal::{Withdrawal, dangling_links},

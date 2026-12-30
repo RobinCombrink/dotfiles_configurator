@@ -1,10 +1,10 @@
 use {
     crate::{
         machine::{
-            CommandOutput, MemberInstall, Placement, Tool, UnmovedPrograms, WorkspaceBuild,
-            WorkspaceSource,
+            CommandLine, CommandOutput, MemberInstall, Placement, Tool, UnmovedPrograms,
+            WorkspaceBuild, WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
-            local::{StandardOutput, capture, placed_from, placed_onto, refused, stream},
+            local::{StandardOutput, capture, placed_from, placed_onto, stream_command_line},
             workspace_reading::Revision,
         },
         reporting::RunReport,
@@ -65,11 +65,9 @@ pub async fn install(
             .with_context(|| format!("Could not clear {}", staging.display()))?;
     }
 
-    let arguments = install.arguments(build_cache);
-    let built = stream(
-        Path::new(Tool::Cargo.program()),
-        &arguments,
-        &source.environment(build_cache),
+    let command_line = install.command_line(build_cache);
+    let built = stream_command_line(
+        &command_line,
         Some(&worktree),
         StandardOutput::Shown,
         report,
@@ -80,7 +78,7 @@ pub async fn install(
             &install.staged_binaries_directory(build_cache),
             cargo_binaries_directory,
         ),
-        false => Err(refused(Tool::Cargo, &arguments, &output)),
+        false => Err(command_line.failure(&output)),
     });
     let _ = fs::remove_dir_all(&staging);
     built
@@ -187,11 +185,9 @@ async fn run_cargo(
     build_cache: &Path,
     report: &RunReport,
 ) -> Result<WorkspaceBuilt> {
-    let arguments = build.arguments();
-    let mut output = stream(
-        Path::new(Tool::Cargo.program()),
-        &arguments,
-        &build.source().environment(build_cache),
+    let command_line = build.command_line(build_cache);
+    let mut output = stream_command_line(
+        &command_line,
         Some(worktree),
         StandardOutput::ReadByTheCaller,
         report,
@@ -204,7 +200,7 @@ async fn run_cargo(
         members,
         unfinished: match output.exited.succeeded() {
             true => None,
-            false => Some(refused(Tool::Cargo, &arguments, &output)),
+            false => Some(command_line.failure(&output)),
         },
     })
 }
@@ -214,10 +210,15 @@ fn git(directory: &Path, arguments: &[&str], report: &RunReport) -> Result<Comma
         .into_iter()
         .chain(arguments.iter().map(|argument| (*argument).to_owned()))
         .collect();
-    let output = capture(Path::new(Tool::Git.program()), &arguments, report)?;
+    let command_line = CommandLine::of(Tool::Git.program(), arguments);
+    let output = capture(
+        Path::new(command_line.program),
+        &command_line.arguments,
+        report,
+    )?;
 
     match output.exited.succeeded() {
         true => Ok(output),
-        false => Err(refused(Tool::Git, &arguments, &output)),
+        false => Err(command_line.failure(&output)),
     }
 }

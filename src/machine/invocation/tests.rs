@@ -107,7 +107,7 @@ fn value_of<'environment>(
 fn installing_a_crate_has_cargo_fetch_git_repositories_through_the_git_command_line() {
     assert_eq!(
         value_of(
-            &installing_a_crate().environment(),
+            &installing_a_crate().command_line().environment,
             "CARGO_NET_GIT_FETCH_WITH_CLI"
         ),
         Some("true")
@@ -130,7 +130,7 @@ fn a_crate_from_the_registry_is_left_to_build_where_cargo_would_put_it() {
     let invocation = installing("ripgrep", ResolvedCargoSource::Registry { version: None });
 
     assert_eq!(
-        value_of(&invocation.environment(), "CARGO_TARGET_DIR"),
+        value_of(&invocation.command_line().environment, "CARGO_TARGET_DIR"),
         None
     );
 }
@@ -145,7 +145,7 @@ fn a_crate_from_a_path_is_left_to_build_where_cargo_would_put_it() {
     );
 
     assert_eq!(
-        value_of(&invocation.environment(), "CARGO_TARGET_DIR"),
+        value_of(&invocation.command_line().environment, "CARGO_TARGET_DIR"),
         None
     );
 }
@@ -153,7 +153,9 @@ fn a_crate_from_a_path_is_left_to_build_where_cargo_would_put_it() {
 #[test]
 fn a_crate_from_the_registry_is_installed_by_name_with_the_lockfile_it_publishes() {
     assert_eq!(
-        installing("ripgrep", ResolvedCargoSource::Registry { version: None }).arguments(),
+        installing("ripgrep", ResolvedCargoSource::Registry { version: None })
+            .command_line()
+            .arguments,
         vec!["install", "--locked", "--force", "ripgrep"]
     );
 }
@@ -166,7 +168,8 @@ fn a_crate_pinned_to_a_version_is_installed_at_exactly_that_version() {
             version: Some(CrateVersion::try_from("27.1.0").unwrap()),
         },
     )
-    .arguments();
+    .command_line()
+    .arguments;
 
     assert_eq!(
         arguments,
@@ -189,7 +192,8 @@ fn a_crate_from_a_directory_is_installed_by_that_directory_rather_than_by_name()
             path: PathBuf::from("C:\\Repositories\\dotfiles\\tools\\stop-gate"),
         },
     )
-    .arguments();
+    .command_line()
+    .arguments;
 
     assert_eq!(
         arguments,
@@ -208,7 +212,7 @@ fn a_workspace_member_is_built_untracked_from_its_own_directory_of_the_workspace
     let install = installing_the_member("stop-gate");
 
     assert_eq!(
-        install.arguments(&build_cache()),
+        install.command_line(&build_cache()).arguments,
         vec![
             "install".to_owned(),
             "--locked".to_owned(),
@@ -287,7 +291,7 @@ fn a_workspace_build_names_each_changed_member_and_keeps_going_past_one_that_fai
     .expect("two members to build");
 
     assert_eq!(
-        build.arguments(),
+        build.command_line(&build_cache()).arguments,
         vec![
             "build",
             "--release",
@@ -362,7 +366,7 @@ fn serena() -> ClaudeMcpServer {
 #[test]
 fn registering_a_server_passes_its_environment_before_the_command() {
     assert_eq!(
-        registering(serena()).commands().claim_the_name,
+        registering(serena()).commands().claim_the_name.arguments,
         vec![
             "mcp",
             "add",
@@ -381,7 +385,7 @@ fn registering_a_server_passes_its_environment_before_the_command() {
 #[test]
 fn registering_a_server_frees_its_name_in_the_scope_the_new_registration_claims() {
     assert_eq!(
-        registering(serena()).commands().free_the_name,
+        registering(serena()).commands().free_the_name.arguments,
         vec!["mcp", "remove", "--scope", "user", "serena"]
     );
 }
@@ -410,109 +414,6 @@ fn a_refused_claim_on_a_name_nothing_was_removed_from_took_nothing_away_to_repor
 }
 
 #[test]
-fn a_uv_tool_declaring_no_interpreter_leaves_the_choice_of_one_to_uv() {
-    let installing = WriteInvocation::InstallUvTool {
-        name: UvToolName::from("serena-agent"),
-        python: None,
-        version: None,
-    };
-
-    assert_eq!(
-        installing.arguments(),
-        vec!["tool", "install", "serena-agent"]
-    );
-}
-
-#[test]
-fn a_uv_tool_kept_at_one_version_is_installed_at_exactly_that_version() {
-    let installing = WriteInvocation::InstallUvTool {
-        name: UvToolName::from("serena-agent"),
-        python: None,
-        version: Some(UvToolVersion::from("1.5.3")),
-    };
-
-    assert_eq!(
-        installing.arguments(),
-        vec!["tool", "install", "serena-agent==1.5.3"]
-    );
-}
-
-fn reinstalling_serena_at_latest() -> WriteInvocation {
-    WriteInvocation::ReinstallUvToolAtLatest {
-        name: UvToolName::from("serena-agent"),
-        python: Some(PythonInterpreter::from("3.13")),
-    }
-}
-
-#[test]
-fn a_pinned_uv_tool_is_reinstalled_at_the_latest_with_its_declared_interpreter() {
-    assert_eq!(
-        reinstalling_serena_at_latest().arguments(),
-        vec!["tool", "install", "--python", "3.13", "serena-agent@latest"]
-    );
-}
-
-#[test]
-fn a_reinstall_refused_over_a_running_launcher_is_held() {
-    let output = cargo_said(
-        "error: failed to remove directory `C:\\t\\uvprobe\\tools\\serena-agent\\Scripts`: \
-         Access is denied. (os error 5)\n",
-    );
-
-    let Some(HeldReason::ReportedInUse(reported)) =
-        reinstalling_serena_at_latest().held_by(&output)
-    else {
-        panic!("expected the reinstall to be held as in use");
-    };
-    assert!(reported.contains("Scripts"), "{reported}");
-}
-
-#[test]
-fn a_reinstall_failing_for_any_other_reason_is_not_held() {
-    let output = cargo_said("error: Failed to fetch the index (os error 10061)\n");
-
-    assert_eq!(reinstalling_serena_at_latest().held_by(&output), None);
-}
-
-fn upgrading_serena() -> WriteInvocation {
-    WriteInvocation::UpgradeUvTool {
-        name: UvToolName::from("serena-agent"),
-    }
-}
-
-// 2026-09-25: taken verbatim from `uv tool upgrade serena-agent` with the tool's launcher
-// running, under uv 0.10.12 on Windows 11.
-const UV_REFUSED_A_RUNNING_LAUNCHER: &str = concat!(
-    "error: Failed to upgrade serena-agent\n",
-    "  Caused by: Failed to install entrypoint\n",
-    "  Caused by: failed to copy file from ",
-    "C:\\t\\uvprobe\\tools\\serena-agent\\Scripts\\serena.exe to ",
-    "C:/t/uvprobe/bin\\serena.exe: The process cannot access the file because it is being ",
-    "used by another process. (os error 32)\n",
-);
-
-#[test]
-fn a_copy_refused_over_a_running_launcher_names_both_the_copy_and_what_it_would_replace() {
-    assert_eq!(
-        upgrading_serena().refused_copy(&cargo_said(UV_REFUSED_A_RUNNING_LAUNCHER)),
-        Some(RefusedCopy {
-            source: PathBuf::from("C:\\t\\uvprobe\\tools\\serena-agent\\Scripts\\serena.exe"),
-            destination: PathBuf::from("C:/t/uvprobe/bin\\serena.exe"),
-        })
-    );
-}
-
-#[test]
-fn a_copy_refused_for_any_other_reason_is_not_read_as_a_running_launcher() {
-    let output = cargo_said(
-        "  Caused by: failed to copy file from C:\\env\\serena.exe to C:\\bin\\serena.exe: \
-         Access is denied. (os error 5)\n",
-    );
-
-    assert_eq!(upgrading_serena().refused_copy(&output), None);
-}
-
-#[test]
 fn the_tools_uv_reports_as_behind_are_asked_for_even_where_uv_is_set_to_work_offline() {
     assert!(
         ReadInvocation::UvOutdatedTools
@@ -529,144 +430,10 @@ fn a_record_is_untracked_whole_by_the_specification_that_tells_it_apart() {
     };
 
     assert_eq!(
-        untracking.arguments(),
+        untracking.command_line().arguments,
         vec![
             "uninstall",
             "git+https://Alice@github.com/Alice/dotfiles?rev=0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66#session-mining@0.1.0",
-        ]
-    );
-}
-
-fn shfmt() -> WingetPackageId {
-    WingetPackageId::from("mvdan.shfmt")
-}
-
-#[test]
-fn a_winget_package_kept_at_the_latest_is_installed_at_whatever_winget_offers() {
-    let arguments = WriteInvocation::InstallWingetPackage {
-        id: shfmt(),
-        version: None,
-    }
-    .arguments();
-
-    assert!(
-        !arguments.contains(&"--version".to_owned()),
-        "{arguments:?}"
-    );
-}
-
-#[test]
-fn a_winget_package_kept_at_one_version_is_installed_over_whatever_version_it_is_at() {
-    let arguments = WriteInvocation::InstallWingetPackage {
-        id: shfmt(),
-        version: Some(WingetVersion::from("3.13.1")),
-    }
-    .arguments();
-
-    assert_eq!(
-        arguments,
-        vec![
-            "install",
-            "--exact",
-            "--id",
-            "mvdan.shfmt",
-            "--version",
-            "3.13.1",
-            "--force",
-            "--accept-package-agreements",
-            "--accept-source-agreements",
-            "--disable-interactivity",
-        ]
-    );
-}
-
-fn winget_said(code: u32, standard_output: &str) -> CommandOutput {
-    CommandOutput {
-        exited: Exited::Code(code.cast_signed()),
-        standard_output: standard_output.to_owned(),
-        standard_error: String::new(),
-    }
-}
-
-fn upgrading_shfmt() -> WriteInvocation {
-    WriteInvocation::UpgradeWingetPackage { id: shfmt() }
-}
-
-// 2026-10-06: taken verbatim from `winget upgrade --id mvdan.shfmt --exact --silent
-// --disable-interactivity --accept-package-agreements` with shfmt.exe running, under winget
-// v1.29.380 on Windows 11, with the progress lines left out.
-const WINGET_REFUSED_A_RUNNING_PORTABLE: &str = concat!(
-    "Found shfmt [mvdan.shfmt] Version 3.14.1\n",
-    "This application is licensed to you by its owner.\n",
-    "Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.\n",
-    "Downloading https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_windows_amd64.exe\n",
-    "Successfully verified installer hash\n",
-    "Starting package install...\n",
-    "An unexpected error occurred while executing the command: \n",
-    "remove: Access is denied.: \"C:\\Users\\Alice\\AppData\\Local\\Microsoft\\WinGet\\Packages\\mvdan.shfmt_Microsoft.Winget.Source_8wekyb3d8bbwe\\shfmt.exe\"\n",
-    "Installer failed with exit code: 0x8a150003 : Executing command failed\n",
-);
-
-#[test]
-fn an_upgrade_refused_over_a_running_portable_package_is_held_naming_the_file() {
-    let held =
-        upgrading_shfmt().held_by(&winget_said(0x8A15_0052, WINGET_REFUSED_A_RUNNING_PORTABLE));
-
-    let Some(HeldReason::ReportedInUse(reported)) = held else {
-        panic!("expected the upgrade to be held as in use, got {held:?}");
-    };
-    assert!(reported.contains("shfmt.exe"), "{reported}");
-}
-
-#[test]
-fn an_upgrade_winget_reports_as_blocked_by_a_running_application_is_held() {
-    let held = upgrading_shfmt().held_by(&winget_said(
-        0x8A15_0101,
-        "Application is currently running. Exit the application then try again.\n",
-    ));
-
-    assert_eq!(
-        held,
-        Some(HeldReason::ReportedInUse(
-            "winget exited with 0x8A150101: Application is currently running. Exit the \
-             application then try again."
-                .to_owned()
-        ))
-    );
-}
-
-#[test]
-fn an_upgrade_winget_refuses_because_the_publisher_upgrades_the_package_is_held() {
-    let held = upgrading_shfmt().held_by(&winget_said(
-        1,
-        "The package cannot be upgraded using WinGet\n",
-    ));
-
-    assert_eq!(held, Some(HeldReason::UpgradedByItsPublisher));
-}
-
-#[test]
-fn a_portable_install_failing_for_any_reason_but_a_denied_file_is_not_held() {
-    let held = upgrading_shfmt().held_by(&winget_said(
-        0x8A15_0052,
-        "Installer hash does not match; this cannot be overridden when running as admin\n",
-    ));
-
-    assert_eq!(held, None);
-}
-
-#[test]
-fn a_winget_package_behind_the_latest_is_upgraded_silently_and_without_prompting() {
-    assert_eq!(
-        WriteInvocation::UpgradeWingetPackage { id: shfmt() }.arguments(),
-        vec![
-            "upgrade",
-            "--id",
-            "mvdan.shfmt",
-            "--exact",
-            "--silent",
-            "--disable-interactivity",
-            "--accept-package-agreements",
         ]
     );
 }
@@ -688,101 +455,5 @@ fn fvm_is_asked_for_its_answers_in_the_form_a_program_reads() {
     assert_eq!(
         asked(ReadInvocation::FvmContext),
         "fvm api context --compress"
-    );
-}
-
-#[test]
-fn a_flutter_release_is_installed_with_its_setup_and_made_global_by_its_number() {
-    let version = FlutterVersion::try_from("3.50.4").unwrap();
-    let asked = |invocation: WriteInvocation| {
-        format!("{} {}", invocation.tool(), invocation.arguments().join(" "))
-    };
-
-    assert_eq!(
-        asked(WriteInvocation::InstallFlutterSdk {
-            version: version.clone()
-        }),
-        "fvm install 3.50.4 --setup"
-    );
-    assert_eq!(
-        asked(WriteInvocation::MakeFlutterSdkGlobal { version }),
-        "fvm global 3.50.4"
-    );
-}
-
-fn installing_coderabbit_findings(reference: &str) -> WriteInvocation {
-    WriteInvocation::InstallDartPackage {
-        package: Box::new(DartPackage {
-            name: crate::configuration::DartPackageName::from("coderabbit_findings"),
-            source: DartSource::Git {
-                url: crate::configuration::GitRemoteUrl::from(
-                    "https://github.com/Alice/dotfiles.git",
-                ),
-                path: crate::configuration::RepositorySubdirectory::from(
-                    "tools/coderabbit-findings",
-                ),
-                reference: crate::configuration::DartReference::from(reference),
-            },
-        }),
-    }
-}
-
-#[test]
-fn a_dart_package_is_installed_from_its_repository_directory_and_reference_over_any_earlier() {
-    assert_eq!(
-        installing_coderabbit_findings("main").arguments(),
-        vec![
-            "install",
-            "coderabbit_findings@{git: {url: https://github.com/Alice/dotfiles.git, path: \
-             tools/coderabbit-findings, ref: main}}",
-            "--overwrite",
-        ]
-    );
-}
-
-#[test]
-fn a_dart_install_never_waits_on_a_credential_prompt() {
-    assert_eq!(
-        installing_coderabbit_findings("main").environment(),
-        vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())]
-    );
-}
-
-// 2026-10-07: taken verbatim from `dart install dhttpd --overwrite` with dhttpd.exe running,
-// under Dart 3.11.1 on Windows 11.
-const DART_REFUSED_A_RUNNING_BUNDLE: &str = concat!(
-    "Generated: c:\\users\\alice\\appdata\\local\\temp\\3fc21ebb\\build\\bundle\\bin\\dhttpd.exe\n",
-    "Uninstalling C:\\Users\\Alice\\AppData\\Local\\Dart\\install\\app-bundles\\dhttpd\\hosted\\4.3.0\\.\n",
-    "Deleting C:\\Users\\Alice\\AppData\\Local\\Dart\\install\\bin\\dhttpd.bat\n",
-    "Deleting C:\\Users\\Alice\\AppData\\Local\\Dart\\install\\app-bundles\\dhttpd\\hosted\\4.3.0\\\n",
-);
-
-#[test]
-fn a_dart_install_refused_by_a_running_executable_is_held_in_dart_words() {
-    let output = CommandOutput {
-        exited: Exited::Code(255),
-        standard_output: DART_REFUSED_A_RUNNING_BUNDLE.to_owned(),
-        standard_error: "Deletion failed. The application might be in use.\n".to_owned(),
-    };
-
-    assert_eq!(
-        installing_coderabbit_findings("main").held_by(&output),
-        Some(HeldReason::ReportedInUse(
-            "Deletion failed. The application might be in use.".to_owned()
-        ))
-    );
-}
-
-#[test]
-fn a_dart_install_failing_for_any_other_reason_is_not_held() {
-    let output = CommandOutput {
-        exited: Exited::Code(65),
-        standard_output: String::new(),
-        standard_error: "Could not find a file named \"pubspec.yaml\"\n".to_owned(),
-    };
-
-    assert_eq!(
-        installing_coderabbit_findings("main").held_by(&output),
-        None
     );
 }

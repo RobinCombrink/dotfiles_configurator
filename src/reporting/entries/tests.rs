@@ -1,7 +1,10 @@
 use {
     super::*,
-    crate::configuration::{
-        CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
+    crate::{
+        configuration::{
+            CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
+        },
+        machine::UvObstacle,
     },
     chrono::DateTime,
     clock::{FakeClock, SystemClock, TimeControl},
@@ -103,7 +106,7 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
     presentation.finished(
         &ripgrep,
         EntryOutcome::Held {
-            reason: HeldReason::BeingExecuted("rg.exe".into()),
+            reason: HeldReason::Uv(UvObstacle::LauncherRunning("rg.exe".into())),
         },
         at(100),
     );

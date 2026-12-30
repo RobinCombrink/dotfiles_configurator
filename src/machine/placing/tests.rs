@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::{
-        configuration::{CrateName, UvToolName, WingetPackageId},
+        configuration::CrateName,
         machine::{Exited, ResolvedCargoSource, superseded_name},
     },
     anyhow::bail,
@@ -233,93 +233,4 @@ async fn a_program_that_cannot_be_put_back_is_named_beside_the_failure_that_call
         .map(ToString::to_string)
         .collect();
     assert_eq!(told, ["first.exe cannot be put back", "cargo is gone"]);
-}
-
-fn upgrading_serena() -> WriteInvocation {
-    WriteInvocation::UpgradeUvTool {
-        name: UvToolName::from("serena-agent"),
-    }
-}
-
-fn uv_refusing_to_copy_over_a_running_launcher() -> CommandOutput {
-    said(
-        Exited::Code(2),
-        "error: failed to copy file from environment.exe to launcher.exe: The process cannot \
-         access the file because it is being used by another process. (os error 32)",
-    )
-}
-
-#[test]
-fn a_write_that_succeeded_is_placed_without_looking_at_any_copy() {
-    let placement = upgrading_serena()
-        .placement(&succeeded(), |copy| panic!("{copy:?} was refused"))
-        .unwrap();
-
-    assert_eq!(placement, Placement::Placed);
-}
-
-#[test]
-fn a_running_launcher_already_holding_what_would_be_copied_over_it_counts_as_placed() {
-    let placement = upgrading_serena()
-        .placement(&uv_refusing_to_copy_over_a_running_launcher(), |_| Ok(true))
-        .unwrap();
-
-    assert_eq!(placement, Placement::Placed);
-}
-
-#[test]
-fn a_running_launcher_differing_from_what_would_be_copied_over_it_is_held() {
-    let placement = upgrading_serena()
-        .placement(&uv_refusing_to_copy_over_a_running_launcher(), |_| {
-            Ok(false)
-        })
-        .unwrap();
-
-    assert_eq!(
-        placement,
-        Placement::Stopped(HeldReason::BeingExecuted(PathBuf::from("launcher.exe")))
-    );
-}
-
-#[test]
-fn a_running_launcher_that_cannot_be_compared_is_a_failure_rather_than_held() {
-    let placement = upgrading_serena()
-        .placement(&uv_refusing_to_copy_over_a_running_launcher(), |_| {
-            bail!("the launcher cannot be read")
-        });
-
-    assert_eq!(
-        placement.unwrap_err().to_string(),
-        "the launcher cannot be read"
-    );
-}
-
-#[test]
-fn a_write_its_tool_reports_as_blocked_by_a_running_program_is_held() {
-    let upgrading = WriteInvocation::UpgradeWingetPackage {
-        id: WingetPackageId::from("mvdan.shfmt"),
-    };
-    let in_use = said(Exited::Code(0x8A15_0101_u32.cast_signed()), "in use");
-
-    let placement = upgrading
-        .placement(&in_use, |copy| panic!("{copy:?} was refused"))
-        .unwrap();
-
-    assert!(
-        matches!(placement, Placement::Stopped(HeldReason::ReportedInUse(_))),
-        "{placement:?}"
-    );
-}
-
-#[test]
-fn a_write_failing_for_any_other_reason_is_a_failure_telling_what_the_tool_said() {
-    let failure = upgrading_serena()
-        .placement(
-            &said(Exited::Code(2), "error: no route to the index"),
-            |copy| panic!("{copy:?} was refused"),
-        )
-        .unwrap_err()
-        .to_string();
-
-    assert!(failure.contains("no route to the index"), "{failure}");
 }

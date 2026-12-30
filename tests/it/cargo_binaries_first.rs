@@ -11,12 +11,12 @@ use {
             VariableName, VariableValue,
         },
         convergence::{
-            ApplyOutcome, Assessment, ChangeSet, Impediment, SourceReadings, UnreadableReason,
-            assess, plan, source_reading::ReadFailure,
+            ApplyOutcome, Assessment, ChangeSet, HeldReason, Impediment, SourceReadings,
+            UnreadableReason, assess, plan, source_reading::ReadFailure,
         },
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
-            HeldReason, ReadMachine,
+            ReadMachine,
             environment_reading::{RegistryKey, RegistryReadFailure},
             workspace_reading::{
                 Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,

@@ -5,18 +5,17 @@ use {
         configuration_source::WriteSource,
         confirmation::{Confirm, Confirmation},
         convergence::{
-            Blocked, Change, ChangeSet, Lane, SourceReadings,
+            Blocked, Change, ChangeSet, HeldReason, Lane, Obstacle, SourceReadings,
             build_stage::{self, BuiltMembers},
-            converge::{Download, Fetched, Obstacle, converge},
+            converge::{Download, Fetched, converge},
             plan,
             withdrawal::{Withdrawal, Withdrawn, withdraw},
         },
         currency::{self, SelfReplacement},
         desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace},
         machine::{
-            ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, HeldReason, Placement,
-            PrivilegeRefusal, ReadMachine, WriteInvocation, WriteMachine,
-            build_reading::BuiltMember,
+            ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement, PrivilegeRefusal,
+            ReadMachine, WriteMachine, build_reading::BuiltMember,
         },
         prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport},
@@ -852,7 +851,7 @@ async fn install_lane<'change>(
 async fn update_winget_sources(machine: &impl WriteMachine, report: &RunReport) {
     let entry = Entry::winget_sources();
     let updated = report
-        .converging(&entry, machine.write(&WriteInvocation::UpdateWingetSources))
+        .converging(&entry, machine.update_winget_sources())
         .await;
     let Err(error) = updated else {
         report.entry_finished(&entry, EntryOutcome::Converged);

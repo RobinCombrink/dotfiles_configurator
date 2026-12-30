@@ -30,7 +30,8 @@ use {
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
         convergence::{
-            ApplyOutcome, ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
+            ApplyOutcome, ChangeSet, DriftReason, Finding, HeldReason, Impediment,
+            UnreadableReason,
             apply::{Enactment, FailureReason, apply},
             assess::{ServerDifference, WantedVersion},
             member_currency::{BinaryDrift, CopyDrift, SearchPathFinding},
@@ -40,7 +41,7 @@ use {
         currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
-            CommandOutput, ElevatedWork, Exited, FailedExit, HeldReason, OsError, PrivilegeRefusal,
+            CommandOutput, ElevatedWork, Exited, FailedExit, OsError, PrivilegeRefusal,
             ReadInvocation, ReadMachine, WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
             release_reading::{ReleaseAsset, ReleaseReading},
