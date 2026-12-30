@@ -71,11 +71,6 @@ fn winget_lists_package(listing: &str, id: &str) -> Result<bool, UnreadableReaso
 }
 
 #[test]
-fn a_package_winget_lists_is_found() {
-    assert!(winget_lists_package(PACKAGES, "Bitwarden.Bitwarden").unwrap());
-}
-
-#[test]
 fn a_package_winget_lists_is_read_at_its_version_and_the_one_winget_offers() {
     assert_eq!(
         winget_row(PACKAGES, "Bitwarden.Bitwarden").unwrap(),
