@@ -75,11 +75,11 @@ impl Keyring {
     }
 }
 
-fn said(code: i32, stdout: &str, stderr: &str) -> Said {
+fn said(code: i32, standard_output: &str, standard_error: &str) -> Said {
     Said {
         code: Some(code),
-        stdout: stdout.as_bytes().to_vec(),
-        stderr: stderr.to_owned(),
+        standard_output: standard_output.as_bytes().to_vec(),
+        standard_error: standard_error.to_owned(),
     }
 }
 

@@ -83,8 +83,8 @@ fn said_by(command: &mut Command) -> Result<Said, String> {
     let answered = ask(command).map_err(|could_not_ask| could_not_ask.to_string())?;
     Ok(Said {
         code: answered.status.code(),
-        stderr: answered.complaint(),
-        stdout: answered.stdout,
+        standard_error: answered.complaint(),
+        standard_output: answered.stdout,
     })
 }
 

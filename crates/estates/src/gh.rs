@@ -184,8 +184,8 @@ enum Unfinished {
 
 pub(crate) struct Said {
     pub(crate) code: Option<i32>,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: String,
+    pub(crate) standard_output: Vec<u8>,
+    pub(crate) standard_error: String,
 }
 
 impl Said {
@@ -272,10 +272,10 @@ impl Gh {
         if !said.succeeded() {
             return Err(TokenRefused::NoLogin {
                 account: account.clone(),
-                complaint: said.stderr.trim().to_owned(),
+                complaint: said.standard_error.trim().to_owned(),
             });
         }
-        token_in(&said.stdout, account)
+        token_in(&said.standard_output, account)
     }
 
     pub fn assess(&self, account: &Account) -> Result<Assessment, TokenRefused> {
@@ -283,7 +283,7 @@ impl Gh {
         if !said.succeeded() {
             return Ok(Assessment::Absent);
         }
-        let token = token_in::<Read>(&said.stdout, account)?;
+        let token = token_in::<Read>(&said.standard_output, account)?;
         let login = self
             .runs
             .gh(&self.started, &login_arguments(), Some(token.secret()))
@@ -292,15 +292,15 @@ impl Gh {
                 cause,
             })?;
         if !login.succeeded() {
-            if login.stderr.contains(UNAUTHORISED) {
+            if login.standard_error.contains(UNAUTHORISED) {
                 return Ok(Assessment::Expired);
             }
             return Err(TokenRefused::AnsweredOtherwise {
                 account: account.clone(),
-                detail: login.stderr.trim().to_owned(),
+                detail: login.standard_error.trim().to_owned(),
             });
         }
-        match login_in(&login.stdout) {
+        match login_in(&login.standard_output) {
             Some(held) if held == *account => Ok(Assessment::Held(Reached::new(
                 account.clone(),
                 Reach::SignedIn,
@@ -309,7 +309,7 @@ impl Gh {
                 account: account.clone(),
                 detail: format!(
                     "the token it holds for {account} answers as {}",
-                    String::from_utf8_lossy(&login.stdout).trim()
+                    String::from_utf8_lossy(&login.standard_output).trim()
                 ),
             }),
         }
@@ -374,10 +374,10 @@ impl Gh {
             .map_err(|cause| HeldUnread { cause })?;
         if !said.succeeded() {
             return Err(HeldUnread {
-                cause: said.stderr.trim().to_owned(),
+                cause: said.standard_error.trim().to_owned(),
             });
         }
-        String::from_utf8_lossy(&said.stdout)
+        String::from_utf8_lossy(&said.standard_output)
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -407,12 +407,14 @@ impl Gh {
             .gh(&self.started, &login_arguments(), None)
             .map_err(Unfinished::LoginUnread)?;
         if !said.succeeded() {
-            return Err(Unfinished::LoginUnread(said.stderr.trim().to_owned()));
+            return Err(Unfinished::LoginUnread(
+                said.standard_error.trim().to_owned(),
+            ));
         }
-        login_in(&said.stdout).ok_or_else(|| {
+        login_in(&said.standard_output).ok_or_else(|| {
             Unfinished::LoginUnread(format!(
                 "{:?} is not a GitHub login",
-                String::from_utf8_lossy(&said.stdout).trim()
+                String::from_utf8_lossy(&said.standard_output).trim()
             ))
         })
     }
@@ -452,10 +454,10 @@ impl Gh {
                 if !said.succeeded() {
                     return Err(SignInRefused::HelperUnkept {
                         url,
-                        cause: said.stderr.trim().to_owned(),
+                        cause: said.standard_error.trim().to_owned(),
                     });
                 }
-                let helpers = String::from_utf8_lossy(&said.stdout)
+                let helpers = String::from_utf8_lossy(&said.standard_output)
                     .lines()
                     .map(str::to_owned)
                     .collect();
@@ -491,7 +493,7 @@ impl Gh {
         }
         Err(SignInRefused::HelperUnkept {
             url,
-            cause: said.stderr.trim().to_owned(),
+            cause: said.standard_error.trim().to_owned(),
         })
     }
 }
