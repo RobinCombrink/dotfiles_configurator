@@ -1,6 +1,7 @@
 use super::*;
 use crate::configuration::{
     BUILD_GENERATION, Host, MachineClass, OLDEST_READABLE_GENERATION, WithinTheRepository,
+    selector::selector_written,
 };
 use std::{env, fs::File, io::Write, process};
 
@@ -919,13 +920,6 @@ async fn a_github_source_whose_estate_folder_holds_no_estate_file_names_the_file
         panic!("expected the estate file to be unreadable, got: {failure:?}");
     };
     assert_eq!(path, "Alice/dotfiles/estates/personal/estate.json");
-}
-
-fn selector_written(applies_to: &str) -> String {
-    match applies_to {
-        "everywhere" => "{}".to_owned(),
-        class => format!(r#"{{ "class": "{class}" }}"#),
-    }
 }
 
 #[tokio::test]

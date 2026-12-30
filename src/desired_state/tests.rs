@@ -2,7 +2,7 @@ use {
     super::*,
     crate::configuration::{
         BUILD_GENERATION, EstateDeclaration, MachineClass, RepositoryName, RepositoryOwner,
-        Unreadable,
+        Unreadable, selector::selector_written,
     },
 };
 
@@ -758,11 +758,4 @@ fn the_programs_own_resources_take_the_runs_origin_holding_no_account() {
             && resource.clone_directory(&dotfiles()).is_none()),
         "{own:?}"
     );
-}
-
-fn selector_written(applies_to: &str) -> String {
-    match applies_to {
-        "everywhere" => "{}".to_owned(),
-        class => format!(r#"{{ "class": "{class}" }}"#),
-    }
 }
