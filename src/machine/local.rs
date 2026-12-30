@@ -2,11 +2,10 @@ use {
     crate::{
         configuration::{
             Answer, ApplicationSource, ArchiveEntry, CloneDepth, CrateName, CrateVersion,
-            DartPackage, GitHubAccount, GitHubRepository, Installer, Migration, PresenceCheck,
-            ReleasedBinary, RepositoryClone, Shell, VariableName, VariableValue,
+            DartPackage, GitHubRepository, Installer, Migration, PresenceCheck, ReleasedBinary,
+            RepositoryClone, Shell, VariableName, VariableValue,
         },
         configuration_source::WriteSource,
-        github::GitHubAccess,
         machine::{
             CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, ElevatedBatch,
             ElevatedWork, Elevation, Exited, FileReadFailure, HeldReason, MemberInstall, OsError,
@@ -27,11 +26,12 @@ use {
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
         },
-        prerequisite::SignInStanding,
+        prerequisite::{SignInStanding, gh_within},
         reporting::{Advancing, RunReport, entry_of_this_task},
         version::Version,
     },
     anyhow::{Context, Result, anyhow, bail},
+    estates::ReadAnswer,
     futures::StreamExt,
     git2::{Cred, FetchOptions, RemoteCallbacks},
     reqwest::{Client, header},
@@ -62,23 +62,18 @@ pub mod workspace;
 
 const NOTHING_PUBLISHED: u16 = 404;
 
-pub struct LocalMachine<'report, 'access> {
+pub struct LocalMachine<'report> {
     home_directory: PathBuf,
     tool_directory: PathBuf,
     download_directory: PathBuf,
     cargo_binaries_directory: PathBuf,
-    github: &'access GitHubAccess,
     http_client: Client,
     report: &'report RunReport,
     elevated: bool,
 }
 
-impl<'report, 'access> LocalMachine<'report, 'access> {
-    pub fn new(
-        report: &'report RunReport,
-        github: &'access GitHubAccess,
-        tool_directory: PathBuf,
-    ) -> Result<Self> {
+impl<'report> LocalMachine<'report> {
+    pub fn new(report: &'report RunReport, tool_directory: PathBuf) -> Result<Self> {
         let home_directory =
             env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?;
 
@@ -88,7 +83,6 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
             cargo_binaries_directory: cargo_binaries_directory(&home_directory),
             home_directory,
             tool_directory,
-            github,
             http_client: Client::default(),
             report,
             elevated: this_process_is_elevated()?,
@@ -193,28 +187,45 @@ impl<'report, 'access> LocalMachine<'report, 'access> {
         }
     }
 
-    fn fetch_options<'token>(
-        &'token self,
-        token: &'token secrecy::SecretString,
-        account: &'token str,
-        progress: &'token Advancing<'_>,
-        depth: FetchDepth,
-    ) -> FetchOptions<'token> {
-        let mut callbacks = RemoteCallbacks::new();
-        callbacks.credentials(move |_url, username_from_url, _allowed| {
-            Cred::userpass_plaintext(username_from_url.unwrap_or(account), token.expose_secret())
-        });
-        callbacks.transfer_progress(move |transfer| {
-            progress.set_length(transfer.total_objects() as u64);
-            progress.set_position(transfer.received_objects() as u64);
-            true
-        });
-
-        let mut fetch_options = FetchOptions::new();
-        fetch_options.remote_callbacks(callbacks);
-        fetch_options.depth(depth.as_git_depth());
-        fetch_options
+    fn git_credential(&self, answer: &ReadAnswer) -> Result<Option<GitCredential>> {
+        let reached = match answer {
+            ReadAnswer::As(reached) => reached,
+            ReadAnswer::Anonymous => return Ok(None),
+        };
+        let token = gh_at(&gh_within(&self.home_directory)).token(reached)?;
+        Ok(Some(GitCredential {
+            account: reached.account().clone(),
+            token,
+        }))
     }
+}
+
+struct GitCredential {
+    account: estates::Account,
+    token: estates::Token<estates::Read>,
+}
+
+fn fetch_options<'run>(
+    credential: Option<&'run GitCredential>,
+    progress: &'run Advancing<'_>,
+    depth: FetchDepth,
+) -> FetchOptions<'run> {
+    let mut callbacks = RemoteCallbacks::new();
+    if let Some(GitCredential { account, token }) = credential {
+        callbacks.credentials(move |_url, _username_from_url, _allowed| {
+            Cred::userpass_plaintext(account.as_declared(), token.secret().expose_secret())
+        });
+    }
+    callbacks.transfer_progress(move |transfer| {
+        progress.set_length(transfer.total_objects() as u64);
+        progress.set_position(transfer.received_objects() as u64);
+        true
+    });
+
+    let mut fetch_options = FetchOptions::new();
+    fetch_options.remote_callbacks(callbacks);
+    fetch_options.depth(depth.as_git_depth());
+    fetch_options
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -908,7 +919,7 @@ fn launchable_extensions(pathext: Option<&OsStr>) -> Vec<String> {
     }
 }
 
-impl ReadMachine for LocalMachine<'_, '_> {
+impl ReadMachine for LocalMachine<'_> {
     fn home_directory(&self) -> &Path {
         &self.home_directory
     }
@@ -1033,16 +1044,17 @@ impl ReadMachine for LocalMachine<'_, '_> {
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: Option<&GitHubAccount>,
+        reached: &estates::Reached<estates::Read>,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-        let Some(account) = account else {
-            return self.latest_release_anonymously(repository).await;
-        };
-        let authenticated = self
-            .github
-            .account(account)
-            .map_err(|failure| ReleaseReadFailure::AccountUnavailable(Arc::new(failure)))?;
-        latest_release_through(authenticated.client(), repository).await
+        let client =
+            client_reading(&gh_within(&self.home_directory), reached).map_err(|cause| {
+                ReleaseReadFailure::ClientRefused {
+                    repository: repository.clone(),
+                    account: reached.account().clone(),
+                    cause,
+                }
+            })?;
+        latest_release_through(&client, repository).await
     }
 
     async fn latest_release_anonymously(
@@ -1193,7 +1205,7 @@ impl ReadMachine for LocalMachine<'_, '_> {
     }
 }
 
-impl WriteMachine for LocalMachine<'_, '_> {
+impl WriteMachine for LocalMachine<'_> {
     fn create_link(&self, link_path: &Path, target_path: &Path) -> Result<Placement> {
         match place_link(link_path, target_path) {
             Ok(()) => Ok(Placement::Placed),
@@ -1235,41 +1247,24 @@ impl WriteMachine for LocalMachine<'_, '_> {
         &self,
         clone: &RepositoryClone,
         clone_directory: &Path,
-        account: &GitHubAccount,
+        answer: &ReadAnswer,
     ) -> Result<()> {
         let repository = &clone.repository;
-        let authenticated = self.github.account(account)?;
-        let owner = repository.owner.as_declared();
-        let name = repository.repository.as_ref();
-        let details = authenticated
-            .client()
-            .repos(owner, name)
-            .get()
-            .await
-            .with_context(|| format!("Could not read the details of {repository}"))?;
+        let credential = self.git_credential(answer)?;
 
         if let Some(parent_directory) = clone_directory.parent() {
             fs::create_dir_all(parent_directory)
                 .with_context(|| format!("Could not create {}", parent_directory.display()))?;
         }
-        let directory_path = clone_directory.to_path_buf();
-
-        let url = details
-            .html_url
-            .ok_or_else(|| anyhow!("{repository} has no html url"))?;
+        let url = repository.url();
 
         let progress = self.report.advancing("cloning", repository, None);
         let cloned = clone::make(
-            url.as_str(),
-            &directory_path,
-            self.fetch_options(
-                authenticated.token().secret(),
-                account.as_ref(),
-                &progress,
-                FetchDepth::from(clone),
-            ),
+            &url,
+            clone_directory,
+            fetch_options(credential.as_ref(), &progress, FetchDepth::from(clone)),
         )
-        .with_context(|| format!("Could not clone {url} into {}", directory_path.display()));
+        .with_context(|| format!("Could not clone {url} into {}", clone_directory.display()));
 
         progress.finish(format!("cloned {repository}"));
         cloned
@@ -1279,9 +1274,9 @@ impl WriteMachine for LocalMachine<'_, '_> {
         &self,
         repository: &GitHubRepository,
         clone_directory: &Path,
-        account: &GitHubAccount,
+        answer: &ReadAnswer,
     ) -> Result<()> {
-        let authenticated = self.github.account(account)?;
+        let credential = self.git_credential(answer)?;
         let clone = git2::Repository::open(clone_directory).with_context(|| {
             format!("Could not open the clone at {}", clone_directory.display())
         })?;
@@ -1293,9 +1288,8 @@ impl WriteMachine for LocalMachine<'_, '_> {
         let deepened = origin
             .fetch(
                 &[] as &[&str],
-                Some(&mut self.fetch_options(
-                    authenticated.token().secret(),
-                    account.as_ref(),
+                Some(&mut fetch_options(
+                    credential.as_ref(),
                     &progress,
                     FetchDepth::DeepenedToWholeHistory,
                 )),
@@ -1593,7 +1587,7 @@ impl WriteMachine for LocalMachine<'_, '_> {
     }
 }
 
-impl WriteSource for LocalMachine<'_, '_> {
+impl WriteSource for LocalMachine<'_> {
     fn rewrite(&self, migration: &Migration) -> Result<()> {
         fs::write(migration.path(), migration.contents())
             .with_context(|| format!("Could not rewrite {}", migration.path().display()))

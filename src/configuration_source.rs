@@ -15,7 +15,6 @@ use {
         source_reader::SourceReaders,
     },
     anyhow::{Result, anyhow},
-    github_authentication::cli,
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
     octocrab::Octocrab,
@@ -310,8 +309,6 @@ pub async fn load_desired_state(
 
 #[derive(Debug)]
 pub enum EnvironmentFailure {
-    GitHubCli(cli::Refusal),
-    GitHubClient(octocrab::Error),
     GitHubFetch {
         path: String,
         failure: octocrab::Error,
@@ -329,28 +326,10 @@ pub enum EnvironmentFailure {
 impl Display for EnvironmentFailure {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            EnvironmentFailure::GitHubCli(refusal @ cli::Refusal::ToolAbsent) => write!(
-                formatter,
-                "{refusal}. Install it from https://cli.github.com, then authenticate with `gh \
-                 auth login`"
-            ),
-            EnvironmentFailure::GitHubCli(refusal @ cli::Refusal::AccountUnheld { account }) => {
-                write!(
-                    formatter,
-                    "{refusal}. Run `gh auth login` and sign in as {account}"
-                )
-            }
-            EnvironmentFailure::GitHubCli(refusal @ cli::Refusal::Failed { .. }) => {
-                write!(formatter, "{refusal}")
-            }
             EnvironmentFailure::NoReader { repository } => write!(
                 formatter,
                 "no account was settled to read {repository} before its configuration was read"
             ),
-            EnvironmentFailure::GitHubClient(failure) => {
-                write!(formatter, "Could not prepare a client for GitHub")?;
-                write_causes(formatter, failure)
-            }
             EnvironmentFailure::GitHubFetch { path, failure } => {
                 write!(formatter, "Could not read {path}")?;
                 write_causes(formatter, failure)

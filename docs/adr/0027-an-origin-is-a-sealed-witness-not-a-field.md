@@ -12,10 +12,10 @@ origin — and the encoding Rust has for one with a runtime index is an existent
 
 So the pair is a struct with private fields whose only constructor is a method on the resolved
 configuration, and the origin inside it is never exposed. There is no accessor. A caller gets the
-answers an origin produces — the files root, the account, the resource's identity, its requirements
-— and never the origin itself, so no loose origin exists anywhere to be paired with the wrong
-resource. Those methods are the eliminators of the package: it can be observed only through
-operations that apply the witness correctly.
+answers an origin produces — the files root, the credential its read of GitHub is answered with, the
+resource's identity, its requirements — and never the origin itself, so no loose origin exists
+anywhere to be paired with the wrong resource. Those methods are the eliminators of the package: it
+can be observed only through operations that apply the witness correctly.
 
 This is the same shape as any invariant Rust's types cannot state: a small module with private
 fields where the invariant is discharged once, and everything outside it safe by construction.

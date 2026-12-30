@@ -4,7 +4,7 @@ use {
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
         RepositoryName, SlotsPerBank, Unreadable, selector::selector_written,
     },
-    estates::Account,
+    estates::{Account, Reach},
     machine_manifest_document::RepositoriesRoot,
 };
 
@@ -97,10 +97,7 @@ fn read_from_a_checkout(applies_to: &str, body: &str) -> ResolvedConfiguration {
     ResolvedConfiguration::read(
         ConfigurationName::from(applies_to),
         document(applies_to, body),
-        SourceLocation::Checkout(
-            AbsoluteDirectory::of(std::env::temp_dir().join("checkout"))
-                .expect("a temporary directory is absolute"),
-        ),
+        checkout(),
         &roots(),
     )
     .unwrap_or_else(|refusal| panic!("{refusal}"))
@@ -602,22 +599,25 @@ const WORKSPACE: &str = r#""workspaces": [
         { "repository": { "owner": "Alice", "repository": "dotfiles" } }
     ]"#;
 
-fn declaring_the_personal_estate(body: &str) -> ResolvedConfiguration {
+fn declaring_an_estate(name: &str, body: &str, location: SourceLocation) -> ResolvedConfiguration {
     let mut declaring = document("personal", body);
     declaring.estate = Some(EstateDeclaration {
-        name: estate("personal"),
-        folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from(
-            "estates/personal",
-        ))
+        name: estate(name),
+        folder: crate::configuration::WithinTheRepository::try_from(
+            Path::new("estates").join(name),
+        )
         .expect("a folder within the repository"),
     });
-    ResolvedConfiguration::read(
-        ConfigurationName::from("personal"),
-        declaring,
-        SourceLocation::Repository(dotfiles()),
-        &roots(),
-    )
-    .unwrap()
+    ResolvedConfiguration::read(ConfigurationName::from(name), declaring, location, &roots())
+        .unwrap()
+}
+
+fn declaring_the_personal_estate(body: &str) -> ResolvedConfiguration {
+    declaring_an_estate("personal", body, SourceLocation::Repository(dotfiles()))
+}
+
+fn declaring_the_personal_estate_from_a_checkout(body: &str) -> ResolvedConfiguration {
+    declaring_an_estate("personal", body, checkout())
 }
 
 #[test]
@@ -713,21 +713,172 @@ fn a_released_binary_claims_the_name_its_entry_carries_rather_than_the_whole_pat
     );
 }
 
-#[test]
-fn a_resource_acts_as_the_account_of_the_configuration_that_declared_it() {
-    let desired_state = merged(vec![
-        read_from_the_repository_of("Alice", "everywhere", EMPTY),
-        read_from_the_repository_of("Employer", "work", SYMLINK),
-    ])
-    .unwrap();
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GitHubRead {
+    Clone,
+    ReleasedBinary,
+    InstallersRelease,
+}
 
-    let symlink = desired_state
+impl GitHubRead {
+    const EVERY: [Self; 3] = [Self::Clone, Self::ReleasedBinary, Self::InstallersRelease];
+
+    fn of_a_repository_owned_by(self, owner: &str) -> String {
+        let resource = match self {
+            Self::Clone => format!(
+                r#"{{ "kind": "repository", "owner": "{owner}", "repository": "tooling" }}"#
+            ),
+            Self::ReleasedBinary => format!(
+                r#"{{ "kind": "application", "shape": "released_binary",
+                      "repository": {{ "owner": "{owner}", "repository": "tooling" }},
+                      "asset": {{ "match": "ends_with", "value": ".zip" }},
+                      "entry": "tooling", "version_word": 2 }}"#
+            ),
+            Self::InstallersRelease => format!(
+                r#"{{ "kind": "application", "shape": "installer", "name": "tooling",
+                      "source": {{ "source": "git_hub_release", "owner": "{owner}",
+                                   "repository": "tooling",
+                                   "asset": {{ "match": "ends_with", "value": ".exe" }} }},
+                      "presence_check": {{ "check": "command_on_path", "command": "tooling" }} }}"#
+            ),
+        };
+        format!(r#""resources": [{resource}]"#)
+    }
+}
+
+fn read_of_tooling(configuration: ResolvedConfiguration) -> ResolvedResource {
+    let desired_state = merged(vec![configuration]).unwrap_or_else(|refusal| panic!("{refusal}"));
+    desired_state
         .other_than_what_every_change_set_carries()
         .into_iter()
-        .find(|resource| resource.kind() == ResourceKind::Symlink)
-        .expect("the work configuration declared a symlink");
+        .find(|resource| match resource.declared() {
+            Resource::Repository(clone) => {
+                clone.repository.repository == RepositoryName::from("tooling")
+            }
+            Resource::Application(_) => true,
+            _ => false,
+        })
+        .cloned()
+        .expect("the configuration declared the read")
+}
 
-    assert_eq!(symlink.account(), Some(&GitHubAccount::from("Employer")));
+fn directory_asked_from(read: &ResolvedResource, asked_of: &str) -> PathBuf {
+    let origin = read
+        .configuration_origin()
+        .expect("a configuration declared it");
+    origin
+        .directory_asked_from(&owner(asked_of))
+        .as_path()
+        .to_path_buf()
+}
+
+fn reached_as(read: &ResolvedResource) -> Option<(String, Reach)> {
+    match read.reads_github_as() {
+        Some(ReadAnswer::As(reached)) => {
+            Some((reached.account().to_string(), reached.reach().clone()))
+        }
+        Some(ReadAnswer::Anonymous) => None,
+        None => panic!("{read} reads GitHub"),
+    }
+}
+
+#[test]
+fn a_read_of_an_estates_owner_is_asked_from_that_estates_root_whichever_estate_declares_it() {
+    for kind in GitHubRead::EVERY {
+        let read = read_of_tooling(declaring_the_personal_estate(
+            &kind.of_a_repository_owned_by("Employer"),
+        ));
+
+        assert_eq!(
+            (directory_asked_from(&read, "Employer"), reached_as(&read),),
+            (
+                Path::new(REPOSITORIES_ROOT).join("work"),
+                Some(("Employer".to_owned(), Reach::OwnersEstate(estate("work")))),
+            ),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_read_of_an_owner_in_no_estate_is_asked_from_the_root_of_the_estate_declaring_it() {
+    for kind in GitHubRead::EVERY {
+        let read = read_of_tooling(declaring_the_personal_estate(
+            &kind.of_a_repository_owned_by("Vendor"),
+        ));
+
+        assert_eq!(
+            (directory_asked_from(&read, "Vendor"), reached_as(&read)),
+            (
+                Path::new(REPOSITORIES_ROOT).join("personal"),
+                Some((
+                    "Alice".to_owned(),
+                    Reach::DirectorysEstate(estate("personal"))
+                )),
+            ),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_release_whose_owner_and_configuration_are_in_no_estate_is_read_anonymously() {
+    for kind in [GitHubRead::ReleasedBinary, GitHubRead::InstallersRelease] {
+        let read = read_of_tooling(read_from_the_dotfiles_repository(
+            "everywhere",
+            &kind.of_a_repository_owned_by("Vendor"),
+        ));
+
+        assert_eq!(
+            (directory_asked_from(&read, "Vendor"), reached_as(&read)),
+            (PathBuf::from(REPOSITORIES_ROOT), None),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn the_configurators_own_release_is_read_anonymously_where_an_estates_configuration_declares_it() {
+    let own = currency::own_release_repository();
+    let read = read_of_tooling(declaring_the_personal_estate(&format!(
+        r#""resources": [{{ "kind": "application", "shape": "released_binary",
+             "repository": {{ "owner": "{}", "repository": "{}" }},
+             "asset": {{ "match": "ends_with", "value": ".zip" }},
+             "entry": "tooling", "version_word": 2 }}]"#,
+        own.owner, own.repository
+    )));
+
+    assert_eq!(reached_as(&read), None);
+}
+
+#[test]
+fn an_owner_in_another_capitalisation_is_reached_as_its_estates_account() {
+    let read = read_of_tooling(read_from_the_dotfiles_repository(
+        "everywhere",
+        &GitHubRead::Clone.of_a_repository_owned_by("eMPLOYER"),
+    ));
+
+    assert_eq!(
+        reached_as(&read),
+        Some(("Employer".to_owned(), Reach::OwnersEstate(estate("work"))))
+    );
+}
+
+#[test]
+fn a_release_declared_with_and_without_an_estate_is_one_resource() {
+    let declared = GitHubRead::ReleasedBinary.of_a_repository_owned_by("Vendor");
+    let desired_state = merged(vec![
+        read_from_a_checkout("everywhere", &declared),
+        declaring_the_personal_estate_from_a_checkout(&declared),
+    ])
+    .unwrap_or_else(|refusal| panic!("{refusal}"));
+
+    let declared_applications = desired_state
+        .other_than_what_every_change_set_carries()
+        .into_iter()
+        .filter(|resource| resource.kind() == ResourceKind::Application)
+        .count();
+    assert_eq!(declared_applications, 1);
 }
 
 #[test]
@@ -748,7 +899,7 @@ fn a_set_holding_only_a_configuration_for_this_class_loads() {
 }
 
 #[test]
-fn the_programs_own_resources_take_the_runs_origin_holding_no_account() {
+fn the_programs_own_resources_take_the_runs_origin_holding_no_files_and_placing_no_clone() {
     let desired_state = merged(vec![read_from_the_dotfiles_repository("personal", EMPTY)]).unwrap();
     let declared = desired_state.other_than_what_every_change_set_carries();
 
@@ -761,7 +912,6 @@ fn the_programs_own_resources_take_the_runs_origin_holding_no_account() {
     assert_eq!(own.len(), 4, "{own:?}");
     assert!(
         own.iter().all(|resource| resource.is_the_runs()
-            && resource.account().is_none()
             && resource.files_root().is_none()
             && resource.clone_directory(&dotfiles()).is_none()),
         "{own:?}"

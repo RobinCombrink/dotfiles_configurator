@@ -3,11 +3,11 @@ use crate::machine::environment_reading::SearchPathPlace;
 use {
     crate::{
         configuration::{
-            Application, ApplicationSource, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer,
-            Command, CrateName, CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage,
+            Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command,
+            CrateName, CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage,
             DotnetToolVersion, EnvironmentVariable, FlutterSdkPackage, FlutterVersion,
-            GitHubAccount, GitHubRepository, Installer, MachineManifest, Package, PackageCurrency,
-            Registration, ReleasedBinary, RenderedManifest, RepositoryClone, Requirement, Resource,
+            GitHubRepository, Installer, MachineManifest, Package, PackageCurrency, Registration,
+            ReleasedBinary, RenderedManifest, RepositoryClone, Requirement, Resource,
             SearchPathEntry, Symlink, Tool, UvToolName, UvToolPackage, UvToolVersion, Variable,
             WingetPackage, WingetPackageId, WingetVersion,
         },
@@ -18,7 +18,7 @@ use {
             member_currency::{OwnCopies, OwnCopy, judged, own_copies_of, resolution_of},
             search_path_directory, symlink_location,
         },
-        currency::own_release_repository,
+        currency::{own_release, own_release_repository},
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
@@ -32,6 +32,7 @@ use {
         prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
         version::Version,
     },
+    estates::{Account, ReadAnswer},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
@@ -77,9 +78,12 @@ impl SourceReadings {
         let mut newest_flutter_is_needed = false;
         let mut cargo_is_needed = !desired_state.workspaces.is_empty();
         let mut search_path_is_needed = false;
-        let mut released_from: BTreeMap<GitHubRepository, Option<GitHubAccount>> = BTreeMap::new();
+        let mut released_from: BTreeMap<GitHubRepository, ReadAnswer> = BTreeMap::new();
         let mut kept_at_newest: BTreeSet<CrateName> = BTreeSet::new();
         for resource in &desired_state.resources {
+            if let Some((repository, answer)) = resource.release_read() {
+                read_as(&mut released_from, repository, answer);
+            }
             match resource.declared() {
                 Resource::Package(Package::Winget(package)) => {
                     winget_is_needed = true;
@@ -109,29 +113,8 @@ impl SourceReadings {
                 Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(_)) => {
                     search_path_is_needed = true;
                 }
-                Resource::Application(Application::ReleasedBinary(binary)) => {
-                    read_as(
-                        &mut released_from,
-                        binary.repository.clone(),
-                        resource.account(),
-                    );
-                }
-                Resource::Application(Application::Installer(installer)) => {
-                    if let ApplicationSource::GitHubRelease {
-                        owner, repository, ..
-                    } = &installer.source
-                    {
-                        read_as(
-                            &mut released_from,
-                            GitHubRepository {
-                                owner: owner.clone(),
-                                repository: repository.clone(),
-                            },
-                            resource.account(),
-                        );
-                    }
-                }
-                Resource::Repository(_)
+                Resource::Application(_)
+                | Resource::Repository(_)
                 | Resource::EnvironmentVariable(EnvironmentVariable::Variable(_))
                 | Resource::Symlink(_)
                 | Resource::Registration(_)
@@ -140,8 +123,13 @@ impl SourceReadings {
         }
 
         let mut releases = BTreeMap::new();
-        for (repository, account) in released_from {
-            let reading = match machine.latest_release(&repository, account.as_ref()).await {
+        for (repository, answer) in released_from {
+            let latest = match &answer {
+                _ if repository == own_release_repository() => own_release(machine).await,
+                ReadAnswer::As(reached) => machine.latest_release(&repository, reached).await,
+                ReadAnswer::Anonymous => machine.latest_release_anonymously(&repository).await,
+            };
+            let reading = match latest {
                 Ok(release) => SourceReading::Read(release),
                 Err(failure) => SourceReading::Unreadable(UnreadableReason::read_failed(failure)),
             };
@@ -246,14 +234,12 @@ impl SourceReadings {
             .collect()
     }
 
-    pub fn sign_in_of(&self, account: &GitHubAccount) -> Result<Option<&SignIn>, Impediment> {
+    pub fn sign_in_of(&self, account: &Account) -> Result<Option<&SignIn>, Impediment> {
         let readings = self.sign_ins.read()?;
-        let naming =
-            |named: &estates::Account| named.as_declared().eq_ignore_ascii_case(account.as_ref());
         if let Some(unassessed) = readings
             .unassessed
             .iter()
-            .find(|unassessed| naming(&unassessed.account))
+            .find(|unassessed| unassessed.account == *account)
         {
             return Err(Impediment::ActualStateUnreadable(
                 UnreadableReason::SignInsUnassessed {
@@ -267,7 +253,7 @@ impl SourceReadings {
         Ok(readings
             .assessed
             .iter()
-            .find(|sign_in| naming(&sign_in.account)))
+            .find(|sign_in| sign_in.account == *account))
     }
 
     pub fn search_path(&self) -> Result<&SearchPathReading, Impediment> {
@@ -720,12 +706,12 @@ fn readiness(
     readings: &SourceReadings,
 ) -> Result<(), Impediment> {
     let mut requirements = resource.requirements();
-    if let Some(account) = resource.reaches_github_as()
-        && let Some(sign_in) = readings.sign_in_of(account)?
+    if let Some(ReadAnswer::As(reached)) = resource.reads_github_as()
+        && let Some(sign_in) = readings.sign_in_of(reached.account())?
     {
         requirements.push(Requirement::SignedIn {
             estate: sign_in.estate.clone(),
-            account: account.clone(),
+            account: sign_in.account.clone(),
         });
     }
     for requirement in requirements {
@@ -1303,14 +1289,15 @@ fn assess_search_path_entry(
 
 // ADR 0010
 fn read_as(
-    released_from: &mut BTreeMap<GitHubRepository, Option<GitHubAccount>>,
+    released_from: &mut BTreeMap<GitHubRepository, ReadAnswer>,
     repository: GitHubRepository,
-    account: Option<&GitHubAccount>,
+    answer: ReadAnswer,
 ) {
-    let is_the_configurators_own = repository == own_release_repository();
-    let reader = released_from.entry(repository).or_insert(None);
-    if reader.is_none() && !is_the_configurators_own {
-        *reader = account.cloned();
+    let settled = released_from
+        .entry(repository)
+        .or_insert(ReadAnswer::Anonymous);
+    if *settled == ReadAnswer::Anonymous {
+        *settled = answer;
     }
 }
 

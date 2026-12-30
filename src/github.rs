@@ -1,75 +1,14 @@
 use {
     crate::{
-        configuration::{GitCommit, GitHubAccount, GitHubRepository},
+        configuration::{GitCommit, GitHubRepository},
         configuration_source::EnvironmentFailure,
         machine::HeadUnread,
     },
     anyhow::{Result, anyhow},
-    github_authentication::{GitHubToken, cli},
     octocrab::{Octocrab, models::repos::Content},
     serde::Deserialize,
-    std::{
-        collections::BTreeMap,
-        sync::{Arc, Mutex, PoisonError},
-    },
+    std::sync::Arc,
 };
-
-pub struct AuthenticatedAccount {
-    token: GitHubToken,
-    client: Arc<Octocrab>,
-}
-
-impl AuthenticatedAccount {
-    fn authenticate_as(account: &GitHubAccount) -> Result<Self, EnvironmentFailure> {
-        let token = cli::token_for(account.as_ref()).map_err(EnvironmentFailure::GitHubCli)?;
-        let client = Octocrab::builder()
-            .personal_token(token.secret().clone())
-            .build()
-            .map_err(EnvironmentFailure::GitHubClient)?;
-
-        Ok(Self {
-            token,
-            client: Arc::new(client),
-        })
-    }
-
-    pub fn client(&self) -> &Arc<Octocrab> {
-        &self.client
-    }
-
-    pub fn token(&self) -> &GitHubToken {
-        &self.token
-    }
-}
-
-#[derive(Default)]
-pub struct GitHubAccess {
-    authenticated_accounts: Mutex<BTreeMap<GitHubAccount, Arc<AuthenticatedAccount>>>,
-}
-
-impl GitHubAccess {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn account(
-        &self,
-        account: &GitHubAccount,
-    ) -> Result<Arc<AuthenticatedAccount>, EnvironmentFailure> {
-        let mut held = self
-            .authenticated_accounts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-
-        if let Some(authenticated) = held.get(account) {
-            return Ok(Arc::clone(authenticated));
-        }
-
-        let authenticated = Arc::new(AuthenticatedAccount::authenticate_as(account)?);
-        held.insert(account.clone(), Arc::clone(&authenticated));
-        Ok(authenticated)
-    }
-}
 
 #[derive(Deserialize)]
 struct HeadCommit {

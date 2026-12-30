@@ -30,6 +30,8 @@ Alongside them, **notices** carry messages about things the tool cannot do. They
 
 An apply installs its own GitHub CLI (`gh`) before it reads any configuration source, and asks at a terminal for each estate sign-in the run needs. A run that cannot ask refuses the sign-in and names the account. A plan writes nothing: where `gh` is absent, whatever the source, or the source needs a sign-in, it reports that and stops there.
 
+An owner is reached on GitHub as the account of the estate holding it, and an owner in no estate as the account of the estate the declaring configuration declares, or anonymously where it declares none. Each account's token comes from `gh`, and is asked for at the moment a repository is cloned or a release is read.
+
 A configuration declaring a command or check in the `power_shell` shell requires PowerShell 7 (`pwsh`) on the path, not Windows PowerShell 5.1; one declaring the `bash` shell requires `bash`, and one declaring `wsl` requires `wsl`. Where the program is absent, that entry is planned as blocked rather than failed.
 
 A machine has two labels — its class, `personal` or `work`, and its host, `workstation` or `cloud`. A run names both with `--machine` and `--host` or neither; naming one alone is refused. A plan or an apply naming neither runs with the labels the machine manifest records, and refuses on a machine no apply has recorded. Each configuration declares which machines it is for as a selector on their labels — `{}` for every machine, `{"class": "work"}` for work machines — so where they are read from cannot change which of them apply.

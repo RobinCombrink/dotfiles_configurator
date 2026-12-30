@@ -1,9 +1,9 @@
 use {
     crate::{
         configuration::{AssetPattern, GitHubRepository},
-        configuration_source::EnvironmentFailure,
         version::Version,
     },
+    estates::Account,
     std::{fmt::Display, sync::Arc},
     url::Url,
 };
@@ -68,7 +68,11 @@ impl Display for NamedAssets<'_> {
 
 #[derive(Debug, Clone)]
 pub enum ReleaseReadFailure {
-    AccountUnavailable(Arc<EnvironmentFailure>),
+    ClientRefused {
+        repository: GitHubRepository,
+        account: Account,
+        cause: String,
+    },
     Unasked {
         repository: GitHubRepository,
         error: Arc<octocrab::Error>,
@@ -82,7 +86,15 @@ pub enum ReleaseReadFailure {
 impl Display for ReleaseReadFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ReleaseReadFailure::AccountUnavailable(failure) => Display::fmt(failure, formatter),
+            ReleaseReadFailure::ClientRefused {
+                repository,
+                account,
+                cause,
+            } => write!(
+                formatter,
+                "{account} could not be handed to a client reading the latest release of \
+                 {repository}: {cause}"
+            ),
             ReleaseReadFailure::Unasked { repository, error } => write!(
                 formatter,
                 "Could not read the latest release of {repository}: {error}"
@@ -99,9 +111,9 @@ impl Display for ReleaseReadFailure {
 impl std::error::Error for ReleaseReadFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            ReleaseReadFailure::AccountUnavailable(failure) => Some(failure.as_ref()),
             ReleaseReadFailure::Unasked { error, .. } => Some(error.as_ref()),
-            ReleaseReadFailure::TaggedAnUnreadableVersion { .. } => None,
+            ReleaseReadFailure::ClientRefused { .. }
+            | ReleaseReadFailure::TaggedAnUnreadableVersion { .. } => None,
         }
     }
 }

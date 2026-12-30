@@ -292,26 +292,6 @@ async fn a_source_github_refuses_to_authenticate_counts_as_no_unreadable_configu
 }
 
 #[test]
-fn an_account_the_github_cli_does_not_hold_is_a_failure_of_the_environment() {
-    let refusal = refusal_naming(EnvironmentFailure::GitHubCli(cli::Refusal::AccountUnheld {
-        account: "Alice".to_owned(),
-    }));
-
-    let LoadFailure::Environment { .. } = refusal else {
-        panic!("expected a failure of the environment, got {refusal:?}");
-    };
-}
-
-#[test]
-fn an_account_the_github_cli_does_not_hold_counts_as_no_unreadable_configuration() {
-    let refusal = refusal_naming(EnvironmentFailure::GitHubCli(cli::Refusal::AccountUnheld {
-        account: "Alice".to_owned(),
-    }));
-
-    assert!(refusal.unreadable().is_empty(), "{refusal}");
-}
-
-#[test]
 fn a_configuration_whose_content_cannot_be_read_is_unreadable_rather_than_the_environments() {
     let refusal = refusal_of(vec![SourceFailure::Unreadable(Unreadable::Malformed(
         anyhow!("personal.dotconfig.json is not valid JSON"),
@@ -364,45 +344,6 @@ async fn a_run_counts_only_the_configurations_whose_content_could_not_be_read() 
     assert!(
         refusal.contains("2 configurations could not be read"),
         "{refusal}"
-    );
-}
-
-#[test]
-fn an_absent_github_cli_is_answered_with_how_to_install_it() {
-    let reported = EnvironmentFailure::GitHubCli(cli::Refusal::ToolAbsent).to_string();
-
-    assert!(
-        reported.ends_with(
-            "Install it from https://cli.github.com, then authenticate with `gh auth login`"
-        ),
-        "{reported}"
-    );
-}
-
-#[test]
-fn an_account_the_github_cli_does_not_hold_is_answered_with_how_to_sign_in_as_it() {
-    let reported = EnvironmentFailure::GitHubCli(cli::Refusal::AccountUnheld {
-        account: "Alice".to_owned(),
-    })
-    .to_string();
-
-    assert!(
-        reported.ends_with("Run `gh auth login` and sign in as Alice"),
-        "{reported}"
-    );
-}
-
-#[test]
-fn a_github_cli_failure_with_no_act_behind_it_is_answered_with_its_reason_alone() {
-    let reported = EnvironmentFailure::GitHubCli(cli::Refusal::Failed {
-        account: "Alice".to_owned(),
-        reason: "the token it wrote is not valid UTF-8".to_owned(),
-    })
-    .to_string();
-
-    assert!(
-        reported.ends_with("the token it wrote is not valid UTF-8"),
-        "{reported}"
     );
 }
 

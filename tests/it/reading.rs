@@ -1,7 +1,9 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, declaring, named_repository, read_as_two_accounts,
+            Reporting, cargo_package, declaring, enacted, named_repository,
+            read_from_alice_and_her_employer,
+            read_from_alice_and_the_configuration_of_the_work_estate,
             reporting_its_version_in_the_second_word, winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root, repositories_root},
@@ -9,8 +11,9 @@ use {
     dotfiles_configurator::{
         configuration::BUILD_GENERATION,
         configuration::{
-            Application, BinaryName, CargoWorkspace, CrateName, GitHubAccount, GitHubRepository,
-            Package, PackageCurrency, RepositoryName, Resource, UvToolPackage,
+            Application, BinaryName, CargoWorkspace, CloneDepth, CrateName, EstateName,
+            GitHubRepository, Package, PackageCurrency, RepositoryClone, RepositoryName, Resource,
+            UvToolPackage,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         confirmation::Operator,
@@ -30,8 +33,12 @@ use {
         source_reader::SourceReaders,
         version::Version,
     },
+    estates::{Reach, ReadAnswer},
     machine_manifest_document::{Host, Labels, MachineClass},
-    std::collections::{BTreeMap, BTreeSet},
+    std::{
+        collections::{BTreeMap, BTreeSet},
+        num::NonZeroU32,
+    },
 };
 
 fn desired_state(resources: Vec<Resource>) -> DesiredState {
@@ -416,16 +423,43 @@ async fn several_binaries_out_of_one_repository_ask_it_for_its_release_once() {
 }
 
 #[tokio::test]
-async fn a_repository_two_configurations_declare_a_binary_from_is_read_once_as_the_first_of_them() {
+async fn a_repository_released_by_an_estates_owner_is_read_once_as_that_estates_account() {
     let machine = FakeMachine::default();
-    machine.publish_release(
-        named_repository(RIPGREP),
-        ReleaseReading {
-            version: Version::try_from("15.1.0").unwrap(),
-            assets: Vec::new(),
-        },
+    let from_the_vendor = |entry: &str| {
+        Resource::Application(Application::ReleasedBinary(
+            reporting_its_version_in_the_second_word(entry, "Vendor/tooling"),
+        ))
+    };
+    let desired_state = read_from_alice_and_her_employer(
+        vec![from_the_vendor("tooling.exe")],
+        vec![from_the_vendor("tooling-imports.exe")],
     );
-    let desired_state = read_as_two_accounts(
+
+    plan(
+        &desired_state,
+        &machine,
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        reads_of(&machine, "Vendor/tooling"),
+        (
+            1,
+            Some((
+                "Employer".to_owned(),
+                Reach::OwnersEstate(EstateName::try_from("work").expect("an estate name"))
+            ))
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_strangers_repository_is_read_once_as_the_estate_of_the_one_configuration_declaring_one()
+{
+    let machine = FakeMachine::default();
+    let desired_state = read_from_alice_and_the_configuration_of_the_work_estate(
         vec![released_binary("rg.exe")],
         vec![released_binary("rg-imports.exe")],
     );
@@ -438,10 +472,70 @@ async fn a_repository_two_configurations_declare_a_binary_from_is_read_once_as_t
     .await
     .unwrap();
 
-    assert_eq!(machine.release_reads(&named_repository(RIPGREP)), 1);
     assert_eq!(
-        machine.account_reading_releases_of(&named_repository(RIPGREP)),
-        Some(Some(GitHubAccount::from("Alice")))
+        reads_of(&machine, RIPGREP),
+        (
+            1,
+            Some((
+                "Employer".to_owned(),
+                Reach::DirectorysEstate(EstateName::try_from("work").expect("an estate name"))
+            ))
+        )
+    );
+}
+
+fn reads_of(machine: &FakeMachine, owner_and_name: &str) -> (usize, Option<(String, Reach)>) {
+    let repository = named_repository(owner_and_name);
+    let read_as = match machine.answer_reading_releases_of(&repository) {
+        Some(ReadAnswer::As(reached)) => {
+            Some((reached.account().to_string(), reached.reach().clone()))
+        }
+        Some(ReadAnswer::Anonymous) | None => None,
+    };
+    (machine.release_reads(&repository), read_as)
+}
+
+#[tokio::test]
+async fn a_clone_and_a_later_deepening_are_each_read_as_the_account_of_the_owners_estate() {
+    let machine = FakeMachine::default();
+    let tooling = named_repository("Vendor/tooling");
+    let holding = |depth| {
+        desired_state(vec![Resource::Repository(RepositoryClone {
+            depth,
+            ..RepositoryClone::from(tooling.clone())
+        })])
+    };
+    let one_commit = CloneDepth::from(NonZeroU32::MIN);
+
+    for declared in [holding(Some(one_commit)), holding(None)] {
+        enacted(&declared, &machine, &Reporting::opening(RunKind::Apply)).await;
+    }
+
+    let read_as_the_employer =
+        |reads: Vec<(GitHubRepository, ReadAnswer)>| -> Vec<(GitHubRepository, String, Reach)> {
+            reads
+                .into_iter()
+                .map(|(repository, answer)| match answer {
+                    ReadAnswer::As(reached) => (
+                        repository,
+                        reached.account().to_string(),
+                        reached.reach().clone(),
+                    ),
+                    ReadAnswer::Anonymous => panic!("{repository} was read anonymously"),
+                })
+                .collect()
+        };
+    let once = vec![(
+        tooling,
+        "Employer".to_owned(),
+        Reach::OwnersEstate(EstateName::try_from("work").expect("an estate name")),
+    )];
+    assert_eq!(
+        (
+            read_as_the_employer(machine.clones()),
+            read_as_the_employer(machine.deepenings()),
+        ),
+        (once.clone(), once)
     );
 }
 
@@ -459,8 +553,8 @@ async fn the_own_currency_is_read_without_an_account() {
     .unwrap();
 
     assert_eq!(
-        machine.account_reading_releases_of(&own_release_repository()),
-        Some(None)
+        machine.anonymous_release_reads(),
+        [own_release_repository()]
     );
 }
 
@@ -474,7 +568,10 @@ async fn the_own_currency_is_read_without_an_account_even_where_a_configuration_
             &own_release_repository().to_string(),
         ),
     ));
-    let desired_state = read_as_two_accounts(Vec::new(), vec![from_the_configurators_repository]);
+    let desired_state = read_from_alice_and_the_configuration_of_the_work_estate(
+        Vec::new(),
+        vec![from_the_configurators_repository],
+    );
 
     plan(
         &desired_state,
@@ -485,8 +582,8 @@ async fn the_own_currency_is_read_without_an_account_even_where_a_configuration_
     .unwrap();
 
     assert_eq!(
-        machine.account_reading_releases_of(&own_release_repository()),
-        Some(None)
+        machine.anonymous_release_reads(),
+        [own_release_repository()]
     );
 }
 
@@ -550,5 +647,5 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
         machine.anonymous_release_reads(),
         [own_release_repository()]
     );
-    assert_eq!(machine.release_reads(&own_release_repository()), 0);
+    assert_eq!(machine.release_reads(&own_release_repository()), 1);
 }

@@ -2,15 +2,15 @@ use {
     crate::{
         configuration::{
             Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
-            CrateName, DeclaredNotice, EnvironmentVariable, GitHubAccount, GitHubRepository,
-            Identity, LinkSource, Migration, Notice, Registration, RenderedManifest, Requirement,
-            Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
+            CrateName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource,
+            Migration, Notice, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
+            SearchPathDirectory, SearchPathEntry, Selector, Tool,
         },
         configuration_source::AbsoluteDirectory,
         currency,
         machine::workspace_reading::WorkspaceReading,
     },
-    estates::{Directory, DirectoryRefused, Estates},
+    estates::{Directory, DirectoryRefused, Estates, Read, ReadAnswer, Subject},
     github_owner::Owner,
     machine_manifest_document::EstateName,
     std::{
@@ -100,18 +100,37 @@ impl EstateRoots {
 // ADR 0027
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigurationOrigin {
-    account: GitHubAccount,
     files_root: FilesRoot,
     roots: Arc<EstateRoots>,
     declared_estate: Option<EstateName>,
 }
 
 impl ConfigurationOrigin {
-    fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
+    fn estate_placing(&self, owner: &Owner) -> Option<&EstateName> {
         self.roots
-            .estate_holding(&repository.owner)
+            .estate_holding(owner)
             .or(self.declared_estate.as_ref())
+    }
+
+    fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
+        self.estate_placing(&repository.owner)
             .map(|estate| self.roots.clone_directory_in(estate, repository))
+    }
+
+    fn directory_asked_from(&self, owner: &Owner) -> Directory {
+        let repositories_root = &self.roots.repositories_root;
+        match self.estate_placing(owner) {
+            Some(estate) => repositories_root.estate_root(estate),
+            None => repositories_root.clone(),
+        }
+    }
+
+    // ADR 0052
+    fn reading_as(&self, owner: &Owner) -> ReadAnswer {
+        self.roots.estates.credential_for::<Read>(
+            Subject::Owner(owner.clone()),
+            &self.directory_asked_from(owner),
+        )
     }
 }
 
@@ -123,8 +142,7 @@ pub struct WorkspaceOrigin {
 
 impl WorkspaceOrigin {
     fn resolves_alike(&self, other: &Self) -> bool {
-        self.configuration.account == other.configuration.account
-            && self.configuration.files_root == other.configuration.files_root
+        self.configuration.files_root == other.configuration.files_root
             && self.clone_directory == other.clone_directory
     }
 }
@@ -155,10 +173,6 @@ impl<T> Resolved<T, ConfigurationOrigin> {
     pub fn files_root(&self) -> &Path {
         self.origin.files_root.path()
     }
-
-    pub fn account(&self) -> &GitHubAccount {
-        &self.origin.account
-    }
 }
 
 impl<T> Resolved<T> {
@@ -185,10 +199,6 @@ impl<T> Resolved<T> {
             .map(|origin| origin.files_root.path())
     }
 
-    pub fn account(&self) -> Option<&GitHubAccount> {
-        self.configuration_origin().map(|origin| &origin.account)
-    }
-
     pub fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
         self.configuration_origin()
             .and_then(|origin| origin.clone_directory(repository))
@@ -202,10 +212,6 @@ impl ResolvedWorkspace {
 
     pub fn files_root(&self) -> &Path {
         self.origin.configuration.files_root.path()
-    }
-
-    pub fn account(&self) -> &GitHubAccount {
-        &self.origin.configuration.account
     }
 
     pub fn clone_directory(&self) -> PathBuf {
@@ -245,10 +251,6 @@ impl WorkspaceMember {
 
     pub fn repository(&self) -> &GitHubRepository {
         &self.repository
-    }
-
-    pub fn account(&self) -> &GitHubAccount {
-        &self.origin.configuration.account
     }
 
     pub fn clone_directory(&self) -> PathBuf {
@@ -318,26 +320,50 @@ impl ResolvedResource {
         }
     }
 
-    pub fn reaches_github_as(&self) -> Option<&GitHubAccount> {
-        let reaches = match &self.value {
-            Resource::Repository(_) | Resource::Application(Application::ReleasedBinary(_)) => true,
-            Resource::Application(Application::Installer(installer)) => match installer.source {
-                ApplicationSource::GitHubRelease { .. } => true,
-                ApplicationSource::Uri { .. } => false,
+    pub fn reads_github_as(&self) -> Option<ReadAnswer> {
+        match &self.value {
+            Resource::Repository(clone) => Some(self.reading_as(&clone.repository.owner)),
+            _ => self.release_read().map(|(_, answer)| answer),
+        }
+    }
+
+    pub fn release_read(&self) -> Option<(GitHubRepository, ReadAnswer)> {
+        let repository = match &self.value {
+            Resource::Application(Application::ReleasedBinary(binary)) => binary.repository.clone(),
+            Resource::Application(Application::Installer(installer)) => match &installer.source {
+                ApplicationSource::GitHubRelease {
+                    owner, repository, ..
+                } => GitHubRepository {
+                    owner: owner.clone(),
+                    repository: repository.clone(),
+                },
+                ApplicationSource::Uri { .. } => return None,
             },
-            Resource::Package(_)
+            Resource::Repository(_)
+            | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
             | Resource::Registration(_)
-            | Resource::Command(_) => false,
+            | Resource::Command(_) => return None,
         };
-        reaches.then(|| self.account()).flatten()
+        // ADR 0019
+        let answer = match repository == currency::own_release_repository() {
+            true => ReadAnswer::Anonymous,
+            false => self.reading_as(&repository.owner),
+        };
+        Some((repository, answer))
+    }
+
+    fn reading_as(&self, owner: &Owner) -> ReadAnswer {
+        match self.configuration_origin() {
+            Some(origin) => origin.reading_as(owner),
+            None => ReadAnswer::Anonymous,
+        }
     }
 
     pub fn resolves_alike(&self, other: &Self, home_directory: &Path) -> bool {
         self.value == other.value
             && self.is_the_runs() == other.is_the_runs()
-            && self.account() == other.account()
             && self.files_root() == other.files_root()
             && self.identity(home_directory) == other.identity(home_directory)
             && self.placement() == other.placement()
@@ -449,10 +475,11 @@ impl ChangeSetResource {
         }
     }
 
-    pub fn reaches_github_as(&self) -> Option<&GitHubAccount> {
+    pub fn reads_github_as(&self) -> Option<ReadAnswer> {
         match self {
-            ChangeSetResource::Declared(resource) => resource.reaches_github_as(),
-            ChangeSetResource::Member(member) => Some(member.account()),
+            ChangeSetResource::Declared(resource) => resource.reads_github_as(),
+            // ADR 0057
+            ChangeSetResource::Member(_) => None,
             #[cfg(target_family = "windows")]
             ChangeSetResource::CargoBinariesFirst => None,
         }
@@ -550,7 +577,6 @@ impl ResolvedConfiguration {
             SourceLocation::Checkout(directory) => FilesRoot::Checkout(directory),
         };
         let origin = ConfigurationOrigin {
-            account: configuration.github_account,
             files_root,
             roots: Arc::clone(roots),
             declared_estate: configuration

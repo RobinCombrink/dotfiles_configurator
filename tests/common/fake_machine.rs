@@ -8,12 +8,12 @@ use {
         configuration::{
             Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
             CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
-            FlutterVersion, GitHubAccount, GitHubRepository, Installer, MachineClass,
-            MachineManifest, McpServerName, Migration, PresenceCheck, PythonInterpreter,
-            ReleasedBinary, RepositoryClone, Shell, Tool, UvToolName, UvToolVersion, VariableName,
-            VariableValue, WingetPackageId, WingetVersion,
+            FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest,
+            McpServerName, Migration, PresenceCheck, PythonInterpreter, ReleasedBinary,
+            RepositoryClone, Shell, Tool, UvToolName, UvToolVersion, VariableName, VariableValue,
+            WingetPackageId, WingetVersion,
         },
-        configuration_source::{EnvironmentFailure, WriteSource},
+        configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
             Batched, CommandOutput, ContentDigest, DisplacingInvocation, Downloaded, ElevatedBatch,
@@ -38,7 +38,7 @@ use {
         tool_directory_within,
         version::Version,
     },
-    github_authentication::cli,
+    estates::ReadAnswer,
     reqwest::StatusCode,
     std::{
         cell::RefCell,
@@ -94,7 +94,7 @@ struct MachineState {
     failing_applications: BTreeSet<ApplicationName>,
     silent_applications: BTreeSet<ApplicationName>,
     install_attempts: Vec<ApplicationName>,
-    installed_as: BTreeMap<ApplicationName, GitHubAccount>,
+    installed_as: BTreeMap<ApplicationName, estates::Account>,
     commands_run: Vec<Vec<String>>,
     repository_contents: BTreeSet<PathBuf>,
     reads: Vec<ReadInvocation>,
@@ -123,8 +123,7 @@ struct MachineState {
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
     configurators_published_once_set: BTreeMap<VariableName, ReleaseReading>,
-    release_reads: Vec<(GitHubRepository, Option<GitHubAccount>)>,
-    anonymous_release_reads: Vec<GitHubRepository>,
+    release_reads: Vec<(GitHubRepository, ReadAnswer)>,
     sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
     unassessable_sign_ins: BTreeSet<String>,
     gh_installs: Vec<PathBuf>,
@@ -134,7 +133,8 @@ struct MachineState {
     reading_clients: Vec<estates::Account>,
     readable_sources: BTreeMap<GitHubRepository, BTreeSet<String>>,
     unaskable_sources: BTreeSet<(GitHubRepository, String)>,
-    clones: Vec<(GitHubRepository, GitHubAccount)>,
+    clones: Vec<(GitHubRepository, ReadAnswer)>,
+    deepenings: Vec<(GitHubRepository, ReadAnswer)>,
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     checkouts: BTreeMap<PathBuf, Checkout>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
@@ -1003,7 +1003,13 @@ impl FakeMachine {
     }
 
     pub fn anonymous_release_reads(&self) -> Vec<GitHubRepository> {
-        self.state.borrow().anonymous_release_reads.clone()
+        self.state
+            .borrow()
+            .release_reads
+            .iter()
+            .filter(|(_, answer)| *answer == ReadAnswer::Anonymous)
+            .map(|(repository, _)| repository.clone())
+            .collect()
     }
 
     pub fn holds_text_file(&self, path: &Path, text: &str) {
@@ -1079,29 +1085,25 @@ impl FakeMachine {
             .push(check);
     }
 
-    pub fn account_cloning(&self, repository: &GitHubRepository) -> Option<GitHubAccount> {
-        self.state
-            .borrow()
-            .clones
-            .iter()
-            .find(|(cloned, _)| cloned == repository)
-            .map(|(_, account)| account.clone())
+    pub fn clones(&self) -> Vec<(GitHubRepository, ReadAnswer)> {
+        self.state.borrow().clones.clone()
     }
 
-    pub fn account_installing(&self, name: &ApplicationName) -> Option<GitHubAccount> {
+    pub fn deepenings(&self) -> Vec<(GitHubRepository, ReadAnswer)> {
+        self.state.borrow().deepenings.clone()
+    }
+
+    pub fn account_installing(&self, name: &ApplicationName) -> Option<estates::Account> {
         self.state.borrow().installed_as.get(name).cloned()
     }
 
-    pub fn account_reading_releases_of(
-        &self,
-        repository: &GitHubRepository,
-    ) -> Option<Option<GitHubAccount>> {
+    pub fn answer_reading_releases_of(&self, repository: &GitHubRepository) -> Option<ReadAnswer> {
         self.state
             .borrow()
             .release_reads
             .iter()
             .find(|(read, _)| read == repository)
-            .map(|(_, account)| account.clone())
+            .map(|(_, answer)| answer.clone())
     }
 
     pub fn release_reads(&self, repository: &GitHubRepository) -> usize {
@@ -1545,6 +1547,7 @@ impl FakeMachine {
             configurators_published_once_set: _,
             release_reads: _,
             clones,
+            deepenings,
             shallow_clones,
             checkouts,
             version_output_by_binary_path,
@@ -1563,7 +1566,6 @@ impl FakeMachine {
             elevation_declined,
             elevated_batch_unrunnable,
             elevation_prompts: _,
-            anonymous_release_reads: _,
             sign_ins,
             gh_installs: _,
             scripted_sign_ins: _,
@@ -1591,7 +1593,7 @@ impl FakeMachine {
              {cargo_commands:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
-             {clones:?}|{shallow_clones:?}|{checkouts:?}|\
+             {clones:?}|{deepenings:?}|{shallow_clones:?}|{checkouts:?}|\
              {version_output_by_binary_path:?}|{user_search_path:?}|\
              {machine_search_path:?}|{machine_search_path_unreadable:?}|\
              {environment_variables:?}|{claude_mcp_servers:?}|\
@@ -2200,31 +2202,16 @@ impl ReadMachine for FakeMachine {
     async fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: Option<&GitHubAccount>,
+        reached: &estates::Reached<estates::Read>,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-        let mut state = self.state.borrow_mut();
-        state
-            .release_reads
-            .push((repository.clone(), account.cloned()));
-
-        if state.unreadable_releases.contains(repository) {
-            return Err(ReleaseReadFailure::AccountUnavailable(Arc::new(
-                EnvironmentFailure::GitHubCli(cli::Refusal::AccountUnheld {
-                    account: account.map_or_else(|| "no account".to_owned(), ToString::to_string),
-                }),
-            )));
-        }
-
-        Ok(state.releases.get(repository).cloned())
+        self.reading_release(repository, ReadAnswer::As(reached.clone()))
     }
 
     async fn latest_release_anonymously(
         &self,
         repository: &GitHubRepository,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-        let mut state = self.state.borrow_mut();
-        state.anonymous_release_reads.push(repository.clone());
-        Ok(state.releases.get(repository).cloned())
+        self.reading_release(repository, ReadAnswer::Anonymous)
     }
 
     fn sign_in_standing(
@@ -2544,13 +2531,13 @@ impl WriteMachine for FakeMachine {
         &self,
         clone: &RepositoryClone,
         clone_directory: &Path,
-        account: &GitHubAccount,
+        answer: &ReadAnswer,
     ) -> Result<()> {
         self.working(format!("clone {}", clone.repository), || {
             let mut state = self.state.borrow_mut();
             state
                 .clones
-                .push((clone.repository.clone(), account.clone()));
+                .push((clone.repository.clone(), answer.clone()));
             materialise_clone(&mut state, clone_directory);
             if let Some(depth) = clone.depth {
                 state
@@ -2571,14 +2558,13 @@ impl WriteMachine for FakeMachine {
 
     async fn deepen_clone(
         &self,
-        _repository: &GitHubRepository,
+        repository: &GitHubRepository,
         clone_directory: &Path,
-        _account: &GitHubAccount,
+        answer: &ReadAnswer,
     ) -> Result<()> {
-        self.state
-            .borrow_mut()
-            .shallow_clones
-            .remove(clone_directory);
+        let mut state = self.state.borrow_mut();
+        state.deepenings.push((repository.clone(), answer.clone()));
+        state.shallow_clones.remove(clone_directory);
         Ok(())
     }
 
@@ -2918,6 +2904,24 @@ fn work_of(invocation: &WriteInvocation) -> String {
 }
 
 impl FakeMachine {
+    fn reading_release(
+        &self,
+        repository: &GitHubRepository,
+        answer: ReadAnswer,
+    ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+        let mut state = self.state.borrow_mut();
+        state.release_reads.push((repository.clone(), answer));
+
+        if state.unreadable_releases.contains(repository) {
+            return Err(ReleaseReadFailure::TaggedAnUnreadableVersion {
+                repository: repository.clone(),
+                tag: "nightly".to_owned(),
+            });
+        }
+
+        Ok(state.releases.get(repository).cloned())
+    }
+
     fn installing_application(&self, installer: &Installer) -> Result<()> {
         let mut state = self.state.borrow_mut();
         state.install_attempts.push(installer.name.clone());
@@ -2934,7 +2938,10 @@ impl FakeMachine {
                 .release_reads
                 .iter()
                 .find(|(read, _)| *read == repository)
-                .and_then(|(_, account)| account.clone())
+                .and_then(|(_, answer)| match answer {
+                    ReadAnswer::As(reached) => Some(reached.account().clone()),
+                    ReadAnswer::Anonymous => None,
+                })
             {
                 state.installed_as.insert(installer.name.clone(), account);
             }

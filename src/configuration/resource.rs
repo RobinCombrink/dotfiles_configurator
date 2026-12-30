@@ -4,8 +4,8 @@ use {
             estate::WithinTheRepository,
             names::{
                 ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName,
-                DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitHubAccount,
-                GitReferenceName, GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
+                DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName,
+                GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
                 RepositorySubdirectory, UvToolName, UvToolVersion, VariableName, VariableValue,
                 WingetPackageId, WingetVersion,
             },
@@ -205,28 +205,18 @@ pub struct GitHubRepository {
 }
 
 impl GitHubRepository {
-    /// The URL a git fetch is made against, naming the account to fetch as so that a credential
-    /// helper holding several can pick the right one. It carries no credential itself.
-    ///
     /// ```
-    /// # use dotfiles_configurator::configuration::{GitHubAccount, GitHubRepository,
-    /// #     RepositoryName};
+    /// # use dotfiles_configurator::configuration::{GitHubRepository, RepositoryName};
     /// # use github_owner::Owner;
     /// let repository = GitHubRepository {
-    ///     owner: Owner::try_from("Employer").expect("an owner"),
+    ///     owner: Owner::try_from("Alice").expect("an owner"),
     ///     repository: RepositoryName::from("dotfiles"),
     /// };
     ///
-    /// assert_eq!(
-    ///     repository.fetch_url_as(&GitHubAccount::from("Alice")),
-    ///     "https://Alice@github.com/Employer/dotfiles"
-    /// );
+    /// assert_eq!(repository.url(), "https://github.com/Alice/dotfiles");
     /// ```
-    pub fn fetch_url_as(&self, account: &GitHubAccount) -> String {
-        format!(
-            "https://{account}@github.com/{}/{}",
-            self.owner, self.repository
-        )
+    pub fn url(&self) -> String {
+        format!("https://github.com/{}/{}", self.owner, self.repository)
     }
 
     /// ```

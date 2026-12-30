@@ -8,9 +8,9 @@ mod fake_machine;
 use {
     cucumber::{World, given, then, when},
     declarations::{
-        CapturedScreen, dotfiles_repository, manifest_for, named_repository, read_as_two_accounts,
-        read_out_of_a_checkout, read_out_of_the_dotfiles_repository, rendered,
-        reporting_its_version_in_the_second_word,
+        CapturedScreen, dotfiles_repository, manifest_for, named_repository,
+        read_from_alice_and_her_employer, read_out_of_a_checkout,
+        read_out_of_the_dotfiles_repository, rendered, reporting_its_version_in_the_second_word,
     },
     dotfiles_configurator::prerequisite::SigningIn,
     dotfiles_configurator::{
@@ -55,6 +55,7 @@ use {
         source_reader::SourceReaders,
         version::Version,
     },
+    estates::ReadAnswer,
     fake_machine::{
         CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, Checkout, FakeMachine,
         LauncherCopy, PRIVILEGE_NOT_HELD, TipStanding, dotfiles_repository_path, filesystem_root,
@@ -178,7 +179,10 @@ impl MachineWorld {
 
     fn desired_state(&self) -> DesiredState {
         if !self.employers_resources.is_empty() {
-            return read_as_two_accounts(self.resources.clone(), self.employers_resources.clone());
+            return read_from_alice_and_her_employer(
+                self.resources.clone(),
+                self.employers_resources.clone(),
+            );
         }
 
         let read = match self.configurations_come_from_a_repository {
@@ -1572,12 +1576,19 @@ fn employers_configuration_declares_an_application(
 
 #[then(expr = "{string} is cloned as {string}")]
 fn repository_is_cloned_as(world: &mut MachineWorld, owner_and_name: String, account: String) {
-    assert_eq!(
-        world
-            .machine
-            .account_cloning(&named_repository(&owner_and_name)),
-        Some(GitHubAccount::from(account.as_str()))
-    );
+    let cloned = named_repository(&owner_and_name);
+    let cloning_as: Vec<String> = world
+        .machine
+        .clones()
+        .into_iter()
+        .filter(|(repository, _)| *repository == cloned)
+        .map(|(_, answer)| match answer {
+            ReadAnswer::As(reached) => reached.account().to_string(),
+            ReadAnswer::Anonymous => "nobody".to_owned(),
+        })
+        .collect();
+
+    assert_eq!(cloning_as, [account]);
 }
 
 #[then(expr = "{string} is installed as {string}")]
@@ -1586,7 +1597,7 @@ fn application_is_installed_as(world: &mut MachineWorld, name: String, account: 
         world
             .machine
             .account_installing(&ApplicationName::from(name.as_str())),
-        Some(GitHubAccount::from(account.as_str()))
+        Some(estates::Account::try_from(account).expect("an account"))
     );
 }
 

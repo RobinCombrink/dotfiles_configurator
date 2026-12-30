@@ -1,8 +1,8 @@
 use {
     crate::{
         configuration::{
-            Answer, CrateName, CrateVersion, DartPackage, GitHubAccount, GitHubRepository,
-            McpServerName, PresenceCheck, Shell, Tool, VariableName, VariableValue, path_folding,
+            Answer, CrateName, CrateVersion, DartPackage, GitHubRepository, McpServerName,
+            PresenceCheck, Shell, Tool, VariableName, VariableValue, path_folding,
         },
         machine::{
             build_cache::KeptBuilds,
@@ -372,23 +372,21 @@ pub trait ReadMachine {
     /// all. A repository that could not be asked is an error rather than an empty answer.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::{GitHubAccount, GitHubRepository},
-    /// #     machine::ReadMachine,
-    /// # };
+    /// # use dotfiles_configurator::{configuration::GitHubRepository, machine::ReadMachine};
+    /// # use estates::{Reached, Read};
     /// # async fn has_published(
     /// #     machine: &impl ReadMachine,
     /// #     repository: &GitHubRepository,
-    /// #     account: &GitHubAccount,
+    /// #     reached: &Reached<Read>,
     /// # ) -> anyhow::Result<bool> {
-    /// Ok(machine.latest_release(repository, Some(account)).await?.is_some())
+    /// Ok(machine.latest_release(repository, reached).await?.is_some())
     /// # }
     /// ```
     // ADR 0010
     fn latest_release(
         &self,
         repository: &GitHubRepository,
-        account: Option<&GitHubAccount>,
+        reached: &estates::Reached<estates::Read>,
     ) -> impl std::future::Future<Output = Result<Option<ReleaseReading>, ReleaseReadFailure>>;
 
     fn latest_release_anonymously(
@@ -500,7 +498,7 @@ pub trait WriteMachine: ReadMachine {
         &self,
         clone: &crate::configuration::RepositoryClone,
         clone_directory: &Path,
-        account: &GitHubAccount,
+        answer: &estates::ReadAnswer,
     ) -> impl std::future::Future<Output = Result<()>>;
 
     // ADR 0038
@@ -508,7 +506,7 @@ pub trait WriteMachine: ReadMachine {
         &self,
         repository: &GitHubRepository,
         clone_directory: &Path,
-        account: &GitHubAccount,
+        answer: &estates::ReadAnswer,
     ) -> impl std::future::Future<Output = Result<()>>;
 
     fn download_installer(

@@ -11,7 +11,6 @@ use {
             plan,
         },
         currency::{SelfReplacement, own_currency},
-        github::GitHubAccess,
         machine::{
             ReadMachine,
             local::{LocalMachine, elevation},
@@ -55,14 +54,13 @@ enum Ending {
 }
 
 async fn run(task: Task) -> Result<Ending> {
-    let github = GitHubAccess::new();
     let tool_directory = tool_directory_within(
         &std::env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?,
     );
     match task {
         Task::Plan(arguments) => {
             let report = RunReport::open(&tool_directory, RunKind::Plan)?;
-            let machine = LocalMachine::new(&report, &github, tool_directory.clone())?;
+            let machine = LocalMachine::new(&report, tool_directory.clone())?;
             let planned = PlannedRun::resolved(
                 ResolvingRun::Plan,
                 arguments.labels(),
@@ -115,7 +113,7 @@ async fn run(task: Task) -> Result<Ending> {
                     return Ok(Ending::Concluded(Conclusion::DidNothing));
                 }
             };
-            let machine = LocalMachine::new(&report, &github, tool_directory.clone())?;
+            let machine = LocalMachine::new(&report, tool_directory.clone())?;
             let applied = PlannedRun::resolved(
                 ResolvingRun::Apply,
                 arguments.labels(),
@@ -211,7 +209,7 @@ async fn run(task: Task) -> Result<Ending> {
 
 fn hand_over_to_the_installed_build(
     alone: ApplyLock,
-    machine: &LocalMachine<'_, '_>,
+    machine: &LocalMachine<'_>,
     successor_arguments: Vec<OsString>,
 ) -> Result<Ending> {
     let installed = own_currency().path_within(&machine.binaries_directory());

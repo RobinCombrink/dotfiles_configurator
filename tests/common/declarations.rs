@@ -10,10 +10,11 @@ use {
         apply_lock::ApplyLock,
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
-            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, GitHubAccount,
-            GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
-            PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
-            Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
+            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration,
+            EstateName, GitHubAccount, GitHubRepository, Host, Labels, MachineClass,
+            MachineManifest, Package, PackageCurrency, RecordedSource, ReleasedBinary,
+            RenderedManifest, RepositoryName, Resource, Selector, SlotsPerBank, VersionWord,
+            WingetPackage, WithinTheRepository,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
@@ -29,6 +30,7 @@ use {
         collections::BTreeMap,
         io::{self, Write},
         num::NonZeroUsize,
+        path::Path,
         sync::{Arc, Mutex},
     },
     tempfile::TempDir,
@@ -271,9 +273,32 @@ fn employers_repository() -> GitHubRepository {
     named_repository("Employer/dotfiles")
 }
 
-pub fn read_as_two_accounts(
+pub fn read_from_alice_and_her_employer(
     alices_resources: Vec<Resource>,
     employers_resources: Vec<Resource>,
+) -> DesiredState {
+    read_with_the_work_estate(alices_resources, employers_resources, None)
+}
+
+pub fn read_from_alice_and_the_configuration_of_the_work_estate(
+    alices_resources: Vec<Resource>,
+    employers_resources: Vec<Resource>,
+) -> DesiredState {
+    read_with_the_work_estate(
+        alices_resources,
+        employers_resources,
+        Some(EstateDeclaration {
+            name: EstateName::try_from("work").expect("an estate name"),
+            folder: WithinTheRepository::try_from(Path::new("estates").join("work"))
+                .expect("a folder within the repository"),
+        }),
+    )
+}
+
+fn read_with_the_work_estate(
+    alices_resources: Vec<Resource>,
+    employers_resources: Vec<Resource>,
+    declared: Option<EstateDeclaration>,
 ) -> DesiredState {
     let everywhere = Configuration {
         version: BUILD_GENERATION,
@@ -289,7 +314,7 @@ pub fn read_as_two_accounts(
         version: BUILD_GENERATION,
         applies_to: Selector::of_class(MachineClass::Work),
         github_account: GitHubAccount::from("Employer"),
-        estate: None,
+        estate: declared,
         slots_per_bank: None,
         workspaces: Vec::new(),
         resources: employers_resources,

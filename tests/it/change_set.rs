@@ -1,6 +1,6 @@
 use {
     crate::{
-        declarations::{Reporting, read_as_two_accounts},
+        declarations::{Reporting, read_from_alice_and_her_employer},
         fake_machine::FakeMachine,
     },
     dotfiles_configurator::{
@@ -31,7 +31,7 @@ fn completions_exist() -> PresenceCheck {
 
 async fn planned(machine: &FakeMachine, alices: Resource, employers: Resource) -> ChangeSet {
     let (change_set, _) = plan(
-        &read_as_two_accounts(vec![alices], vec![employers]),
+        &read_from_alice_and_her_employer(vec![alices], vec![employers]),
         machine,
         Reporting::opening(RunKind::Plan).report(),
     )

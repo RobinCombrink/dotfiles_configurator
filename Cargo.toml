@@ -30,7 +30,6 @@ members = [
 ]
 
 [dependencies]
-github_authentication  = { git = "https://github.com/RobinCombrink/GitHubAuthentication" }
 clap = { version = "4.5.43", features = ["derive", "string"] }
 octocrab = "0.44.1"
 log = "0.4.27"

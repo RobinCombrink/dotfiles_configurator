@@ -4,6 +4,10 @@ use {
             ArchiveEntry, AssetPattern, GitHubRepository, ReleasedBinary, RepositoryName,
             VersionWord,
         },
+        machine::{
+            ReadMachine,
+            release_reading::{ReleaseReadFailure, ReleaseReading},
+        },
         version::Version,
     },
     github_owner::Owner,
@@ -28,6 +32,14 @@ pub fn own_release_repository() -> GitHubRepository {
         owner: Owner::try_from(RELEASE_OWNER).expect("the release owner is a GitHub login"),
         repository: RepositoryName::from(env!("CARGO_PKG_NAME")),
     }
+}
+
+pub async fn own_release(
+    machine: &impl ReadMachine,
+) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
+    machine
+        .latest_release_anonymously(&own_release_repository())
+        .await
 }
 
 pub fn own_currency() -> ReleasedBinary {

@@ -1,5 +1,6 @@
 use {
-    super::{names::GitHubAccount, resource::GitHubRepository},
+    super::resource::GitHubRepository,
+    estates::Account,
     machine_manifest_document::EstateName,
     std::{fmt::Display, path::PathBuf},
 };
@@ -56,7 +57,7 @@ pub enum Requirement {
     DartBinariesOnSearchPath,
     SignedIn {
         estate: EstateName,
-        account: GitHubAccount,
+        account: Account,
     },
 }
 

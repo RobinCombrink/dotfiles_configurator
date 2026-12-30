@@ -122,8 +122,8 @@ resolved resource is indistinguishable from a declared one.
 _Avoid_: generated, derived, implicit, expanded
 
 **Origin**:
-Which configuration a resource came from, carried by the resource itself: the account it acts as,
-and where its files and its clones live. Never handled as a value of its own — a resource answers
+Which configuration a resource came from, carried by the resource itself: where its files and its
+clones live, and the directory a read of GitHub is asked from. Never handled as a value of its own — a resource answers
 the questions its origin decides, so no resource can be read against another configuration's.
 _Avoid_: settings, provenance, scope, context
 
@@ -264,8 +264,7 @@ _Avoid_: unsupported, outdated, legacy
 
 **Environment failure**:
 Describes a configuration source a run could not reach, as opposed to a configuration it reached
-and could not read: the GitHub CLI refusing an account, a GitHub request failing on its
-authentication or its network or naming nothing, or a local directory or file that cannot be read.
+and could not read: a GitHub request failing on its authentication or its network or naming nothing, or a local directory or file that cannot be read.
 A fault in the machine running the program rather than in any repository or build, so a person
 resolves it on that machine, and it is never counted among the unreadable configurations.
 _Avoid_: malformed, unreachable configuration, network error

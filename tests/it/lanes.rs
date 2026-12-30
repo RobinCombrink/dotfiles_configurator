@@ -40,7 +40,7 @@ use {
     url::Url,
 };
 
-const RIPGREP_RELEASE: &str = "BurntSushi/ripgrep";
+const RIPGREP_RELEASE: &str = "AliceTools/ripgrep";
 const NOTES_REPOSITORY: &str = "Alice/notes";
 
 fn ripgrep() -> ReleasedBinary {
@@ -326,7 +326,7 @@ async fn an_entry_reaching_github_as_an_account_whose_sign_in_cannot_be_assessed
         outcome
             .converged
             .iter()
-            .any(|resource| resource.reaches_github_as().is_none()),
+            .any(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
         outcome.converged
     );
@@ -476,7 +476,7 @@ async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_co
         outcome
             .converged
             .iter()
-            .any(|resource| resource.reaches_github_as().is_none()),
+            .any(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
         outcome.converged
     );
@@ -484,7 +484,7 @@ async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_co
         outcome
             .converged
             .iter()
-            .all(|resource| resource.reaches_github_as().is_none()),
+            .all(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
         outcome.converged
     );
@@ -503,7 +503,7 @@ async fn an_entry_reaching_github_as_an_estates_account_gh_holds_converges() {
         outcome
             .converged
             .iter()
-            .any(|resource| resource.reaches_github_as().is_some())
+            .any(|resource| resource.reads_github_as().is_some())
     );
 }
 
@@ -522,7 +522,7 @@ async fn an_entry_reaching_github_converges_in_the_pass_after_its_estates_sign_i
         outcome
             .converged
             .iter()
-            .any(|resource| resource.reaches_github_as().is_some())
+            .any(|resource| resource.reads_github_as().is_some())
     );
 }
 

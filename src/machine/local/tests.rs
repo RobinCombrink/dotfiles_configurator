@@ -319,13 +319,11 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
     );
 
     let report = RunReport::open_in(home_directory.path(), RunKind::Apply).unwrap();
-    let github = GitHubAccess::new();
     let machine = LocalMachine {
         home_directory: home_directory.path().to_path_buf(),
         tool_directory,
         download_directory: home_directory.path().to_path_buf(),
         cargo_binaries_directory: cargo_directory.path().to_path_buf(),
-        github: &github,
         http_client: Client::default(),
         report: &report,
         elevated: false,

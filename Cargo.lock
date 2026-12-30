@@ -802,7 +802,6 @@ dependencies = [
  "git-seeding",
  "git2",
  "github-owner",
- "github_authentication",
  "http",
  "http-body-util",
  "indicatif",
@@ -1243,15 +1242,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "github_authentication"
-version = "0.1.0"
-source = "git+https://github.com/RobinCombrink/GitHubAuthentication#f7adbebb5e5c745b52bade2fdfd94a5e2d2b9962"
-dependencies = [
- "secrecy",
  "thiserror",
 ]
 

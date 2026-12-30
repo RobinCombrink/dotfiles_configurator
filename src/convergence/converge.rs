@@ -2,8 +2,8 @@ use {
     crate::{
         configuration::{
             Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer, Command,
-            EnvironmentVariable, FlutterSdkPackage, GitHubAccount, GitHubRepository, Installer,
-            LinkSource, MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
+            EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer, LinkSource,
+            MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
             RepositoryClone, Resource, Symlink, UvToolPackage, WingetPackage,
         },
         convergence::{Change, SourceReadings, search_path_directory, symlink_location},
@@ -17,6 +17,7 @@ use {
         },
     },
     anyhow::{Context, Result, anyhow, bail},
+    estates::ReadAnswer,
     std::path::Path,
 };
 
@@ -40,16 +41,16 @@ pub async fn converge(
             return converge_cargo_package(package, machine).await;
         }
         Resource::Repository(clone) => {
-            let (Some(clone_directory), Some(account)) = (
+            let (Some(clone_directory), Some(answer)) = (
                 resource.clone_directory(&clone.repository),
-                resource.account(),
+                resource.reads_github_as(),
             ) else {
                 bail!(
                     "{} was added by the run, which clones nothing",
                     clone.repository
                 );
             };
-            converge_repository(clone, &clone_directory, machine, account).await
+            converge_repository(clone, &clone_directory, machine, &answer).await
         }
         Resource::Application(Application::Installer(installer)) => {
             return Download::Installer(installer)
@@ -280,16 +281,16 @@ async fn converge_repository(
     clone: &RepositoryClone,
     clone_directory: &Path,
     machine: &impl WriteMachine,
-    account: &GitHubAccount,
+    answer: &ReadAnswer,
 ) -> Result<()> {
     if machine.path_exists(&clone_directory.join(".git")) {
         return machine
-            .deepen_clone(&clone.repository, clone_directory, account)
+            .deepen_clone(&clone.repository, clone_directory, answer)
             .await;
     }
 
     machine
-        .clone_repository(clone, clone_directory, account)
+        .clone_repository(clone, clone_directory, answer)
         .await
 }
 
