@@ -3,6 +3,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use machine_manifest_document::EstateName;
 use platform::Platform;
 
 /// The directory an access is asked from, normalised lexically: made absolute, any `\\?\`
@@ -51,6 +52,26 @@ impl TryFrom<PathBuf> for Directory {
 impl Directory {
     pub fn as_path(&self) -> &Path {
         &self.0
+    }
+
+    /// The root of an estate whose repositories root this directory is.
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    ///
+    /// use estates::Directory;
+    /// use machine_manifest_document::EstateName;
+    ///
+    /// let root = if cfg!(windows) { r"C:\Repositories" } else { "/Repositories" };
+    /// let repositories_root = Directory::try_from(PathBuf::from(root)).expect("absolute");
+    ///
+    /// assert_eq!(
+    ///     repositories_root.estate_root(&EstateName::try_from("work").unwrap()).as_path(),
+    ///     PathBuf::from(root).join("work")
+    /// );
+    /// ```
+    pub fn estate_root(&self, estate: &EstateName) -> Self {
+        Self(self.0.join(estate.as_str()))
     }
 
     pub(crate) fn is_at_or_beneath(&self, root: &Path, platform: Platform) -> bool {

@@ -8,7 +8,11 @@ use {
     machine_manifest_document::RepositoriesRoot,
 };
 
-const REPOSITORIES_ROOT: &str = "/repositories";
+const REPOSITORIES_ROOT: &str = if cfg!(windows) {
+    r"C:\repositories"
+} else {
+    "/repositories"
+};
 
 fn estate(name: &str) -> EstateName {
     EstateName::try_from(name).expect("an estate name")
@@ -39,6 +43,7 @@ fn roots() -> Arc<EstateRoots> {
             })
             .expect("two estates of distinct owners"),
     )
+    .expect("an absolute repositories root")
 }
 const HOME_DIRECTORY: &str = HOME_DIRECTORY_IN_TESTS;
 

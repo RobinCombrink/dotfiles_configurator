@@ -269,7 +269,7 @@ pub async fn load_desired_state(
     let mut migrations: Vec<Migration> = Vec::new();
     let mut announcements: Vec<Notice> = Vec::new();
     let estate_names = estates.names().cloned().collect();
-    let roots = EstateRoots::of(estates);
+    let roots = EstateRoots::of(estates).map_err(LoadFailure::RepositoriesRoot)?;
     let mut resolved: Vec<ResolvedConfiguration> = Vec::new();
     for (loaded, read_from) in applicable {
         match loaded.pending {
@@ -458,6 +458,7 @@ pub enum LoadFailure {
     NoneAppliesTo(Labels),
     SourceOutsideACheckout(PathBuf),
     Estates(EstateConflict),
+    RepositoriesRoot(estates::DirectoryRefused),
     Unplaced(Unplaced),
     SlotsPerBank(SlotsPerBankUnsettled),
     Irreconcilable(Irreconcilable),
@@ -483,6 +484,7 @@ impl LoadFailure {
             | LoadFailure::Unplaced(_)
             | LoadFailure::SourceOutsideACheckout(_)
             | LoadFailure::Estates(_)
+            | LoadFailure::RepositoriesRoot(_)
             | LoadFailure::SlotsPerBank(_)
             | LoadFailure::Irreconcilable(_) => &[],
         }
@@ -525,6 +527,9 @@ impl Display for LoadFailure {
                 directory.display()
             ),
             LoadFailure::Estates(conflict) => Display::fmt(conflict, formatter),
+            LoadFailure::RepositoriesRoot(refused) => {
+                write!(formatter, "The repositories root is refused: {refused}")
+            }
             LoadFailure::Unplaced(unplaced) => Display::fmt(unplaced, formatter),
             LoadFailure::SlotsPerBank(conflict) => Display::fmt(conflict, formatter),
             LoadFailure::Irreconcilable(reason) => Display::fmt(reason, formatter),

@@ -157,6 +157,7 @@ pub fn estate_roots() -> Arc<EstateRoots> {
             })
             .expect("two estates of distinct owners"),
     )
+    .expect("an absolute repositories root")
 }
 
 pub const RECORDED_SOURCE: &str = "github:Alice/dotfiles/config";

@@ -5,6 +5,12 @@ use crate::configuration::{
 };
 use std::{env, fs::File, io::Write, process};
 
+const REPOSITORIES_ROOT: &str = if cfg!(windows) {
+    r"C:\repositories"
+} else {
+    "/repositories"
+};
+
 fn rooted(directory: PathBuf) -> RepositoriesRoot {
     RepositoriesRoot::try_from(directory).expect("a rooted directory")
 }
@@ -407,7 +413,7 @@ async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
             env::temp_dir().join("no").join("such").join("directory"),
         ))],
         on_a_workstation(MachineClass::Personal),
-        &rooted(PathBuf::from("/repositories")),
+        &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         &SourceReaders::local(),
     )
     .await
@@ -498,7 +504,7 @@ async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredStat
             checkout.join("config"),
         ))],
         on_a_workstation(machine),
-        &rooted(PathBuf::from("/repositories")),
+        &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         &SourceReaders::local(),
     )
     .await
@@ -520,7 +526,7 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
             env::temp_dir().join(&missing),
         ))],
         on_a_workstation(MachineClass::Personal),
-        &rooted(PathBuf::from("/repositories")),
+        &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         &SourceReaders::local(),
     )
     .await
@@ -536,14 +542,37 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
 fn a_directory_not_spelled_in_utf8() -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
 
-    PathBuf::from(std::ffi::OsString::from_wide(&[u16::from(b'/'), 0xD800]))
+    Path::new(REPOSITORIES_ROOT).join(std::ffi::OsString::from_wide(&[0xD800]))
 }
 
 #[cfg(unix)]
 fn a_directory_not_spelled_in_utf8() -> PathBuf {
     use std::os::unix::ffi::OsStringExt;
 
-    PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', 0xFF]))
+    Path::new(REPOSITORIES_ROOT).join(std::ffi::OsString::from_vec(vec![0xFF]))
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
+    let checkout = temporary_checkout("a_repositories_root_naming_no_drive");
+    write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
+
+    let error = load_desired_state(
+        &[ConfigurationSource::LocalDirectory(absolute(
+            checkout.join("config"),
+        ))],
+        on_a_workstation(MachineClass::Personal),
+        &rooted(PathBuf::from("/repositories")),
+        &SourceReaders::local(),
+    )
+    .await
+    .unwrap_err();
+
+    let LoadFailure::RepositoriesRoot(estates::DirectoryRefused::Relative(refused)) = &error else {
+        panic!("expected the repositories root to be refused, got {error:?}");
+    };
+    assert_eq!(refused, Path::new("/repositories"));
 }
 
 #[tokio::test]
@@ -983,7 +1012,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
         let desired_state = load_desired_state(
             std::slice::from_ref(&source),
             Labels { class, host },
-            &rooted(PathBuf::from("/repositories")),
+            &rooted(PathBuf::from(REPOSITORIES_ROOT)),
             &SourceReaders::local(),
         )
         .await
@@ -995,7 +1024,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
                 "version": 2,
                 "labels": named,
                 "configuration_sources": [source.to_string()],
-                "repositories_root": "/repositories",
+                "repositories_root": REPOSITORIES_ROOT,
                 "estates": ["personal"],
                 "slots_per_bank": 3
             })

@@ -10,7 +10,7 @@ use {
         currency,
         machine::workspace_reading::WorkspaceReading,
     },
-    estates::Estates,
+    estates::{Directory, DirectoryRefused, Estates},
     github_owner::Owner,
     machine_manifest_document::EstateName,
     std::{
@@ -70,22 +70,29 @@ impl FilesRoot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct EstateRoots(Estates);
+pub struct EstateRoots {
+    estates: Estates,
+    repositories_root: Directory,
+}
 
 impl EstateRoots {
-    pub fn of(estates: Estates) -> Arc<Self> {
-        Arc::new(Self(estates))
+    pub fn of(estates: Estates) -> Result<Arc<Self>, DirectoryRefused> {
+        let repositories_root =
+            Directory::try_from(estates.repositories_root().as_path().to_path_buf())?;
+        Ok(Arc::new(Self {
+            estates,
+            repositories_root,
+        }))
     }
 
     fn estate_holding(&self, owner: &Owner) -> Option<&EstateName> {
-        self.0.estate_of(owner)
+        self.estates.estate_of(owner)
     }
 
     fn clone_directory_in(&self, estate: &EstateName, repository: &GitHubRepository) -> PathBuf {
-        self.0
-            .repositories_root()
+        self.repositories_root
             .estate_root(estate)
+            .as_path()
             .join(repository.repository.as_ref())
     }
 }

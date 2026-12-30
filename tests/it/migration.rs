@@ -79,10 +79,7 @@ async fn attempt_to_load(checkout: &Path) -> Result<DesiredState, LoadFailure> {
             class: MachineClass::Personal,
             host: Host::Workstation,
         },
-        &machine_manifest_document::RepositoriesRoot::try_from(std::path::PathBuf::from(
-            "/repositories",
-        ))
-        .expect("a rooted directory"),
+        &crate::fake_machine::repositories_root(),
         &SourceReaders::local(),
     )
     .await
