@@ -40,7 +40,8 @@
         {
             "kind": "repository",
             "owner": "Alice",
-            "repository": "notes"
+            "repository": "notes",
+            "branch": "stable"
         },
         {
             "kind": "repository",
