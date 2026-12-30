@@ -1,9 +1,9 @@
 use {
     crate::{
         machine::{
-            CommandOutput, Placement, Tool, WorkspaceBuild, WorkspaceSource,
+            CommandOutput, MemberInstall, Placement, Tool, WorkspaceBuild, WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
-            local::{StandardOutput, capture, placed_onto, refused, stream},
+            local::{StandardOutput, capture, placed_from, placed_onto, refused, stream},
             workspace_reading::Revision,
         },
         reporting::RunReport,
@@ -34,6 +34,52 @@ pub async fn build(
 
 pub fn place(built: &BuiltMember, cargo_binaries_directory: &Path) -> Result<Placement> {
     placed_onto(cargo_binaries_directory, &built.binaries)
+}
+
+// ADR 0060
+pub async fn install(
+    install: &MemberInstall,
+    build_cache: &Path,
+    cargo_binaries_directory: &Path,
+    report: &RunReport,
+) -> Result<Placement> {
+    let source = &install.source;
+    let worktree = check_out(source, build_cache, report).with_context(|| {
+        format!(
+            "{} could not be put at {}, which {} is installed from",
+            source.directory(build_cache).display(),
+            source.revision(),
+            install.crate_name
+        )
+    })?;
+    let staging = install.staging_directory(build_cache);
+    // 2026-11-10: `cargo install --no-track --root <staging>` writes only the built binaries,
+    // into `<staging>\bin`, and records nothing; run again over them it refuses with "binary
+    // `<name>.exe` already exists in destination" and exits 101. cargo 1.99.1 on Windows 11.
+    if staging.exists() {
+        fs::remove_dir_all(&staging)
+            .with_context(|| format!("Could not clear {}", staging.display()))?;
+    }
+
+    let arguments = install.arguments(build_cache);
+    let built = stream(
+        Path::new(Tool::Cargo.program()),
+        &arguments,
+        &source.environment(build_cache),
+        Some(&worktree),
+        StandardOutput::Shown,
+        report,
+    )
+    .await
+    .and_then(|output| match output.exited.succeeded() {
+        true => placed_from(
+            &install.staged_binaries_directory(build_cache),
+            cargo_binaries_directory,
+        ),
+        false => Err(refused(Tool::Cargo, &arguments, &output)),
+    });
+    let _ = fs::remove_dir_all(&staging);
+    built
 }
 
 fn check_out(source: &WorkspaceSource, build_cache: &Path, report: &RunReport) -> Result<PathBuf> {

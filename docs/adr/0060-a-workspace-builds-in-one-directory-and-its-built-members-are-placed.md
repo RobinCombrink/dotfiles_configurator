@@ -29,11 +29,16 @@ JSON messages name each executable the build produced or found fresh; a member i
 binary its workspace reading names is among them, under that member's own package. Any other member
 has a `cargo install` of its own.
 
-**An install of its own builds in a directory its revision names.** From a git source, cargo installs
-an earlier revision's binary out of a shared target directory and reports success, because it
-fingerprints that source by its relative path, a fault open in cargo whose proposed fix was closed
-unmerged on 2026-05-31. A build in the worktree is of path sources, which cargo fingerprints by their
-files' modification times, so the one directory is safe for it and not for the other.
+**An install of its own builds from the same source into the same directory.** It runs
+`cargo install --locked --no-track --root <staging> --path <repository>-source/<member directory>`
+with `<repository>` as its target directory, and its binaries are placed from staging. The worktree is
+first put at the member's revision of the member's own clone, by the same move the build makes, so an
+install after a build that never moved it, or after another clone of the same name took it, still
+builds the right commit. A worktree that cannot be put there fails that install, naming why. No
+directory is named by a revision: that was for an install from a git source, which cargo fingerprints
+by its relative path, so out of a shared target directory it installs an earlier revision's binary and
+reports success, a fault open in cargo whose proposed fix was closed unmerged on 2026-05-31. The
+worktree holds path sources, which cargo fingerprints by their files' modification times.
 
 **One apply runs at a time.** An apply holds an operating-system lock on `apply.lock` in the tool
 directory for its whole run, and a second one finding it held says so and exits 2 without applying.
@@ -51,8 +56,9 @@ until a later build moves it, so it outlasts every install made from it.
 
 - **One target directory per revision.** Rejected: nothing is ever reused between two revisions,
   which is the whole cost.
-- **One target directory for the installs too.** Rejected on the cargo fault above, which installs the
-  wrong binary silently.
+- **A directory its revision names for an install of its own.** Rejected once that install builds from
+  the worktree: the cargo fault above is not reachable from a path source, and the install would be a
+  cold build of what the shared directory already holds.
 - **Placing whatever `<repository>/release` holds once the build ends.** Rejected: `--keep-going`
   leaves the members that compiled worth placing when another failed, and the directory cannot say
   which those are.
@@ -64,11 +70,12 @@ until a later build moves it, so it outlasts every install made from it.
 ## Consequences
 
 - **The build cache holds one worktree and one target directory per declared repository**, kept
-  whether or not the apply builds it, and reaped once no configuration declares it. The per-revision
-  directories of other revisions are reaped as before.
+  whether or not the apply builds it, and reaped once no configuration declares it. The reap
+  removes every other directory, one an earlier release named by a revision among them.
 - **Two declared repositories of one name share the pair**, their clones sitting in different estate
-  roots. A build that finds the other clone's worktree there replaces it with its own and is cold.
+  roots. A build or an install that finds the other clone's worktree there moves it where that clone
+  holds the revision, and otherwise replaces it with its own and is cold.
 - **Members built together share one feature resolution.** Cargo unifies the features of the members
   it builds in one command, where an install resolves its member alone.
-- **A member is built under its workspace's own cargo configuration**, since the build runs in the
-  worktree.
+- **A member is built under its workspace's own cargo configuration**, since the build and each
+  install run in the worktree.

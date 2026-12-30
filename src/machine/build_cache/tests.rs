@@ -5,24 +5,17 @@ fn named(clone_directory: &str) -> CloneName {
 }
 
 #[test]
-fn every_declared_repository_keeps_its_pair_beside_the_revisions_being_built() {
+fn every_declared_repository_keeps_its_pair_and_nothing_else_is_kept() {
     let kept = KeptBuilds {
-        revisions: BTreeSet::from([Revision::from("2ae2ffff")]),
         declared: BTreeSet::from([named("clones/Alice/dotfiles"), named("clones/Alice/tools")]),
     };
 
     assert_eq!(
         kept.directories_in(Path::new("build-cache")),
-        [
-            "2ae2ffff",
-            "dotfiles",
-            "dotfiles-source",
-            "tools",
-            "tools-source",
-        ]
-        .into_iter()
-        .map(|name| Path::new("build-cache").join(name))
-        .collect()
+        ["dotfiles", "dotfiles-source", "tools", "tools-source"]
+            .into_iter()
+            .map(|name| Path::new("build-cache").join(name))
+            .collect()
     );
 }
 

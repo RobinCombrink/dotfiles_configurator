@@ -1488,29 +1488,13 @@ impl WriteMachine for LocalMachine<'_, '_> {
     }
 
     async fn install_workspace_member(&self, install: &MemberInstall) -> Result<Placement> {
-        let build_cache = self.build_cache_directory();
-        let staging = install.staging_directory(&build_cache);
-        // 2026-11-10: `cargo install --no-track --root <staging>` writes only the built binaries,
-        // into `<staging>\bin`, and records nothing; run again over them it refuses with "binary
-        // `<name>.exe` already exists in destination" and exits 101. cargo 1.99.1 on Windows 11.
-        if staging.exists() {
-            fs::remove_dir_all(&staging)
-                .with_context(|| format!("Could not clear {}", staging.display()))?;
-        }
-
-        let arguments = install.arguments(&build_cache);
-        let built = self
-            .run(Tool::Cargo, &arguments, &install.environment(&build_cache))
-            .await
-            .and_then(|output| match output.exited.succeeded() {
-                true => placed_from(
-                    &install.staged_binaries_directory(&build_cache),
-                    &self.cargo_binaries_directory,
-                ),
-                false => Err(refused(Tool::Cargo, &arguments, &output)),
-            });
-        let _ = fs::remove_dir_all(&staging);
-        built
+        member_build::install(
+            install,
+            &self.build_cache_directory(),
+            &self.cargo_binaries_directory,
+            self.report,
+        )
+        .await
     }
 
     async fn untrack_cargo_record(&self, untracking: &RecordUntracking) -> Result<()> {

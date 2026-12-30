@@ -786,7 +786,7 @@ impl FakeMachine {
                 member.binaries.iter().map(|binary| {
                     (
                         self.cargo_binaries_directory.join(binary.file_name()),
-                        format!("{binary} {}\n", install.revision),
+                        format!("{binary} {}\n", install.source.revision()),
                     )
                 })
             })

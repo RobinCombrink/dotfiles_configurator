@@ -1,5 +1,5 @@
 use {
-    crate::machine::workspace_reading::Revision,
+    crate::configuration::CrateName,
     std::{
         collections::BTreeSet,
         ffi::{OsStr, OsString},
@@ -31,26 +31,29 @@ impl CloneName {
         source.push(OsStr::new("-source"));
         build_cache.join(source)
     }
+
+    pub fn staging_directory_in(&self, build_cache: &Path, crate_name: &CrateName) -> PathBuf {
+        let mut staging = self.0.clone();
+        staging.push(format!("-staging-{crate_name}"));
+        build_cache.join(staging)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptBuilds {
-    pub revisions: BTreeSet<Revision>,
     pub declared: BTreeSet<CloneName>,
 }
 
 impl KeptBuilds {
     pub fn directories_in(&self, build_cache: &Path) -> BTreeSet<PathBuf> {
-        let of_revisions = self
-            .revisions
+        self.declared
             .iter()
-            .map(|revision| revision.build_directory_in(build_cache));
-        let of_declared = self.declared.iter().flat_map(|name| {
-            [
-                name.build_directory_in(build_cache),
-                name.source_directory_in(build_cache),
-            ]
-        });
-        of_revisions.chain(of_declared).collect()
+            .flat_map(|name| {
+                [
+                    name.build_directory_in(build_cache),
+                    name.source_directory_in(build_cache),
+                ]
+            })
+            .collect()
     }
 }

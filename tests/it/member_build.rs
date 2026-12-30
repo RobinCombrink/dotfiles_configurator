@@ -3,14 +3,16 @@ use {
     dotfiles_configurator::{
         configuration::CrateName,
         machine::{
-            Placement, WorkspaceBuild,
+            MemberInstall, Placement, WorkspaceBuild, WorkspaceSource,
             build_reading::WorkspaceBuilt,
             local::{member_build, workspace},
-            workspace_reading::WorkspaceReading,
+            workspace_reading::{Revision, WorkspaceReading},
         },
         reporting::RunKind,
     },
-    git_seeding::{a_bare_origin_and_its_clone, a_commit, a_repository, file_url_of, git},
+    git_seeding::{
+        a_bare_origin_and_its_clone, a_clone_of, a_commit, a_repository, file_url_of, git,
+    },
     seeding::Seeding,
     std::{
         collections::BTreeSet,
@@ -181,6 +183,42 @@ impl Fixture {
             .expect("a clone")
     }
 
+    async fn installed(
+        &self,
+        crate_name: &str,
+        from: &Path,
+        reading: &WorkspaceReading,
+    ) -> anyhow::Result<Placement> {
+        let crate_name = CrateName::from(crate_name);
+        let install = MemberInstall {
+            source: WorkspaceSource::of(from.to_path_buf(), reading.revision.clone())
+                .expect("a clone directory with a name"),
+            directory: reading.members[&crate_name].directory.clone(),
+            crate_name,
+        };
+        member_build::install(
+            &install,
+            &self.build_cache(),
+            &self.bin("bin"),
+            Reporting::opening(RunKind::Apply).report(),
+        )
+        .await
+    }
+
+    fn another_clone_of_the_same_name_whose_reporter_says(&mut self, word: &str) -> PathBuf {
+        let another = self.scratch.path().join("elsewhere").join("tools");
+        a_clone_of(
+            &mut self.seeding,
+            &self.scratch.path().join("origin"),
+            &another,
+        );
+        a_commit(&mut self.seeding)
+            .holding("crates/reporter/src/main.rs", &reporting_and_saying(word))
+            .made_in(&another);
+        git(&another, &["push", "--quiet", "origin", "main"]);
+        another
+    }
+
     async fn built(&self, reading: &WorkspaceReading) -> (WorkspaceBuilt, String) {
         let reporting = Reporting::opening(RunKind::Apply);
         let build = WorkspaceBuild::of(self.clone(), reading, reading.members.keys().cloned())
@@ -273,6 +311,96 @@ fn a_member_built_at_one_revision_and_then_another_is_placed_as_the_later_one() 
                     format!("reporter {} later new", later.revision),
                 )
             );
+        },
+    );
+}
+
+#[test]
+fn a_member_installed_at_one_revision_and_then_another_is_placed_as_the_later_one() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_installed_at_one_revision_and_then_another_is_placed_as_the_later_one",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            let mut said = Vec::new();
+            let mut published = Vec::new();
+            for word in ["earlier", "later"] {
+                fixture.write("crates/reporter/src/main.rs", &reporting_and_saying(word));
+                fixture.move_the_helper_to(word);
+                let reading = fixture.publish();
+                fixture
+                    .installed("reporter", &fixture.clone(), &reading)
+                    .await
+                    .expect("the reporter installed");
+                said.push(what_the_reporter_says(&fixture.bin("bin")));
+                published.push(format!("reporter {} {word} {word}", reading.revision));
+            }
+
+            assert_eq!(said, published);
+        },
+    );
+}
+
+#[test]
+fn a_member_installs_its_own_clones_commit_while_the_worktree_is_at_another_clones() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_installs_its_own_clones_commit_while_the_worktree_is_at_another_clones",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            fixture.write("crates/reporter/src/main.rs", &reporting_and_saying("ours"));
+            fixture.move_the_helper_to("helped");
+            let ours = fixture.publish();
+            let another = fixture.another_clone_of_the_same_name_whose_reporter_says("theirs");
+            let theirs = workspace::read(&another)
+                .expect("a workspace that reads")
+                .expect("a clone");
+
+            let mut said = Vec::new();
+            for (clone, reading) in [(another, &theirs), (fixture.clone(), &ours)] {
+                fixture
+                    .installed("reporter", &clone, reading)
+                    .await
+                    .expect("the reporter installed");
+                said.push(what_the_reporter_says(&fixture.bin("bin")));
+            }
+
+            assert_eq!(
+                said,
+                [
+                    format!("reporter {} theirs helped", theirs.revision),
+                    format!("reporter {} ours helped", ours.revision),
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn a_member_whose_worktree_cannot_be_put_at_its_revision_fails_naming_it_and_places_nothing() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_whose_worktree_cannot_be_put_at_its_revision_fails_naming_it_and_places_nothing",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            let published = fixture.publish();
+            fixture.built(&published).await;
+            let held_by_no_clone = "0123456789abcdef0123456789abcdef01234567";
+            let unheld = WorkspaceReading {
+                revision: Revision::from(held_by_no_clone),
+                ..published
+            };
+
+            let refusal = fixture
+                .installed("steady", &fixture.clone(), &unheld)
+                .await
+                .expect_err("a revision no clone holds");
+
+            assert!(
+                format!("{refusal:#}").contains(held_by_no_clone),
+                "{refusal:#}"
+            );
+            assert!(!fixture.bin("bin").exists());
         },
     );
 }

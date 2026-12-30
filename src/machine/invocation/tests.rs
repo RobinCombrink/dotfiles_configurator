@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    configuration::{McpScope, RepositoryName},
+    configuration::McpScope,
     machine::{
         Exited,
         workspace_reading::{Fingerprint, MemberReading, ObjectHash},
@@ -73,15 +73,23 @@ fn build_cache() -> PathBuf {
     PathBuf::from("C:\\Users\\Alice\\.dotfiles_configurator\\build-cache")
 }
 
-fn installing_from_revision(revision: &str) -> MemberInstall {
+fn clone_directory() -> PathBuf {
+    PathBuf::from("C:\\Repositories\\Alice\\dotfiles")
+}
+
+fn workspace_source() -> WorkspaceSource {
+    WorkspaceSource::of(
+        clone_directory(),
+        Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+    )
+    .expect("a clone directory with a name")
+}
+
+fn installing_the_member(crate_name: &str) -> MemberInstall {
     MemberInstall {
-        crate_name: CrateName::from("stop-gate"),
-        repository: GitHubRepository {
-            owner: github_owner::Owner::try_from("Alice").expect("an owner"),
-            repository: RepositoryName::from("dotfiles"),
-        },
-        account: GitHubAccount::from("Alice"),
-        revision: Revision::from(revision),
+        source: workspace_source(),
+        crate_name: CrateName::from(crate_name),
+        directory: PathBuf::from("tools/a-directory-of-another-name"),
     }
 }
 
@@ -107,44 +115,13 @@ fn installing_a_crate_has_cargo_fetch_git_repositories_through_the_git_command_l
 }
 
 #[test]
-fn a_workspace_member_has_cargo_fetch_git_repositories_through_the_git_command_line() {
+fn a_workspace_has_cargo_fetch_git_repositories_through_the_git_command_line() {
     assert_eq!(
         value_of(
-            &installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-                .environment(&build_cache()),
+            &workspace_source().environment(&build_cache()),
             "CARGO_NET_GIT_FETCH_WITH_CLI"
         ),
         Some("true")
-    );
-}
-
-#[test]
-fn two_revisions_of_one_repository_never_install_from_git_in_the_same_directory() {
-    let earlier = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-        .environment(&build_cache());
-    let later = installing_from_revision("f9a32f6c605fc1ed4584037a770376d084f74a8d")
-        .environment(&build_cache());
-
-    assert_ne!(
-        value_of(&earlier, "CARGO_TARGET_DIR"),
-        value_of(&later, "CARGO_TARGET_DIR")
-    );
-}
-
-#[test]
-fn a_crate_from_a_repository_has_cargo_build_it_in_the_directory_its_revision_names() {
-    let invocation = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
-    let environment = invocation.environment(&build_cache());
-
-    assert_eq!(
-        value_of(&environment, "CARGO_TARGET_DIR"),
-        Some(
-            build_cache()
-                .join("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-                .display()
-                .to_string()
-                .as_str()
-        )
     );
 }
 
@@ -227,8 +204,8 @@ fn a_crate_from_a_directory_is_installed_by_that_directory_rather_than_by_name()
 }
 
 #[test]
-fn a_workspace_member_is_built_untracked_into_its_staging_directory_at_the_revision_read() {
-    let install = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
+fn a_workspace_member_is_built_untracked_from_its_own_directory_of_the_workspaces_worktree() {
+    let install = installing_the_member("stop-gate");
 
     assert_eq!(
         install.arguments(&build_cache()),
@@ -241,34 +218,28 @@ fn a_workspace_member_is_built_untracked_into_its_staging_directory_at_the_revis
                 .staging_directory(&build_cache())
                 .display()
                 .to_string(),
-            "--git".to_owned(),
-            "https://Alice@github.com/Alice/dotfiles".to_owned(),
-            "--rev".to_owned(),
-            "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c".to_owned(),
-            "stop-gate".to_owned(),
+            "--path".to_owned(),
+            workspace_source()
+                .directory(&build_cache())
+                .join("tools/a-directory-of-another-name")
+                .display()
+                .to_string(),
         ]
     );
 }
 
 #[test]
 fn a_workspace_member_stages_inside_the_build_cache_rather_than_where_cargo_installs() {
-    let staging = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-        .staging_directory(&build_cache());
+    let staging = installing_the_member("stop-gate").staging_directory(&build_cache());
 
     assert!(staging.starts_with(build_cache()), "{}", staging.display());
 }
 
 #[test]
-fn two_members_at_one_revision_never_stage_in_the_same_directory() {
-    let stop_gate = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
-    let sweep = MemberInstall {
-        crate_name: CrateName::from("sweep"),
-        ..stop_gate.clone()
-    };
-
+fn two_members_of_one_workspace_never_stage_in_the_same_directory() {
     assert_ne!(
-        stop_gate.staging_directory(&build_cache()),
-        sweep.staging_directory(&build_cache())
+        installing_the_member("stop-gate").staging_directory(&build_cache()),
+        installing_the_member("sweep").staging_directory(&build_cache())
     );
 }
 
@@ -299,10 +270,6 @@ fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
 
 fn changed(members: &[&str]) -> Vec<CrateName> {
     members.iter().map(|name| CrateName::from(*name)).collect()
-}
-
-fn clone_directory() -> PathBuf {
-    PathBuf::from("C:\\Repositories\\Alice\\dotfiles")
 }
 
 #[test]
@@ -346,34 +313,27 @@ fn a_workspace_with_no_member_to_change_has_nothing_to_build() {
 }
 
 #[test]
-fn a_workspace_builds_every_revision_in_the_one_directory_and_no_install_builds_there() {
-    let environment_at = |revision: &str| {
-        WorkspaceBuild::of(
-            clone_directory(),
-            &workspace_at(revision, &["stop-gate"]),
-            changed(&["stop-gate"]),
-        )
-        .expect("one member to build")
-        .source()
-        .environment(&build_cache())
-    };
-    let earlier = environment_at("1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718");
-    let later = environment_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c");
-    let installed = installing_from_revision("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-        .environment(&build_cache());
+fn every_revision_of_a_workspace_is_built_in_the_directory_its_repository_names() {
+    let target_directories = [
+        "1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718",
+        "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c",
+    ]
+    .map(|revision| {
+        let source = WorkspaceSource::of(clone_directory(), Revision::from(revision))
+            .expect("a clone directory with a name");
+        value_of(&source.environment(&build_cache()), "CARGO_TARGET_DIR").map(PathBuf::from)
+    });
 
-    let stable = value_of(&later, "CARGO_TARGET_DIR");
-    assert_eq!(value_of(&earlier, "CARGO_TARGET_DIR"), stable);
-    assert_ne!(value_of(&installed, "CARGO_TARGET_DIR"), stable);
+    let named_by_the_repository = Some(build_cache().join("dotfiles"));
+    assert_eq!(
+        target_directories,
+        [named_by_the_repository.clone(), named_by_the_repository]
+    );
 }
 
 #[test]
 fn a_workspace_build_checks_its_revision_out_beside_rather_than_inside_its_build_directory() {
-    let source = WorkspaceSource::of(
-        clone_directory(),
-        Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
-    )
-    .expect("a clone directory with a name");
+    let source = workspace_source();
 
     let worktree = source.directory(&build_cache());
 

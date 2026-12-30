@@ -55,13 +55,7 @@ pub async fn build(
         return built;
     }
 
-    machine.reap_builds_except(&KeptBuilds {
-        revisions: builds
-            .iter()
-            .map(|build| build.source().revision().clone())
-            .collect(),
-        declared,
-    });
+    machine.reap_builds_except(&KeptBuilds { declared });
     for build in builds {
         let entry = Entry::workspace_build(build);
         let WorkspaceBuilt {

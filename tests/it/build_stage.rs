@@ -156,7 +156,7 @@ async fn a_member_the_build_did_not_produce_installs_while_the_others_are_placed
 }
 
 #[tokio::test]
-async fn the_builds_of_other_revisions_are_reaped_once_before_the_stage_rather_than_per_install() {
+async fn the_build_cache_is_reaped_once_before_the_stage_rather_than_per_install() {
     let machine = machine_holding_the_workspace(&[
         ("claude-session", never_installed()),
         ("session-mining", never_installed()),
@@ -174,7 +174,7 @@ async fn the_builds_of_other_revisions_are_reaped_once_before_the_stage_rather_t
 }
 
 #[tokio::test]
-async fn reaping_keeps_every_declared_repository_and_only_the_revisions_being_built() {
+async fn reaping_keeps_every_declared_repository_whether_or_not_this_apply_builds_it() {
     let machine = machine_holding_the_workspace(&[("session-mining", never_installed())]);
     let undrifted = CargoWorkspace {
         repository: named_repository("Alice/tools"),
@@ -200,7 +200,6 @@ async fn reaping_keeps_every_declared_repository_and_only_the_revisions_being_bu
     assert_eq!(
         machine.cargo_commands().first(),
         Some(&CargoCommand::ReapedBuildsExcept(KeptBuilds {
-            revisions: BTreeSet::from([Revision::from(REVISION)]),
             declared: BTreeSet::from([named("dotfiles"), named("tools")]),
         }))
     );

@@ -2,9 +2,8 @@ use {
     crate::{
         configuration::{
             BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, DartSource,
-            DotnetToolId, DotnetToolVersion, FlutterVersion, GitHubAccount, GitHubRepository,
-            McpServerName, PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId,
-            WingetVersion,
+            DotnetToolId, DotnetToolVersion, FlutterVersion, McpServerName, PythonInterpreter,
+            Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
         },
         machine::{
             CommandOutput, Exited, HeldReason, Replacement,
@@ -272,15 +271,16 @@ impl DisplacingInvocation {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberInstall {
+    pub source: WorkspaceSource,
     pub crate_name: CrateName,
-    pub repository: GitHubRepository,
-    pub account: GitHubAccount,
-    pub revision: Revision,
+    pub directory: PathBuf,
 }
 
 impl MemberInstall {
     pub fn staging_directory(&self, build_cache: &Path) -> PathBuf {
-        build_cache.join(format!("{}-staging-{}", self.revision, self.crate_name))
+        self.source
+            .clone_name
+            .staging_directory_in(build_cache, &self.crate_name)
     }
 
     pub fn staged_binaries_directory(&self, build_cache: &Path) -> PathBuf {
@@ -294,16 +294,13 @@ impl MemberInstall {
             "--no-track".to_owned(),
             "--root".to_owned(),
             self.staging_directory(build_cache).display().to_string(),
-            "--git".to_owned(),
-            self.repository.fetch_url_as(&self.account),
-            "--rev".to_owned(),
-            self.revision.to_string(),
-            self.crate_name.to_string(),
+            "--path".to_owned(),
+            self.source
+                .directory(build_cache)
+                .join(&self.directory)
+                .display()
+                .to_string(),
         ]
-    }
-
-    pub fn environment(&self, build_cache: &Path) -> Vec<(String, String)> {
-        cargo_environment(Some(&self.revision.build_directory_in(build_cache)))
     }
 }
 

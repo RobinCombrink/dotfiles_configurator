@@ -10,8 +10,10 @@ use {
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
             DisplacingInvocation, Downloaded, MemberInstall, Placement, Replacement,
-            ReplacingInvocation, ResolvedCargoSource, WriteInvocation, WriteMachine,
+            ReplacingInvocation, ResolvedCargoSource, WorkspaceSource, WriteInvocation,
+            WriteMachine,
             release_reading::{ReleaseAsset, ReleaseReading},
+            workspace_reading::MemberReading,
         },
     },
     anyhow::{Context, Result, anyhow, bail},
@@ -445,8 +447,9 @@ async fn converge_workspace_member(
     readings: &SourceReadings,
 ) -> Result<Placement> {
     let repository = member.repository();
-    let revision = match readings.workspace(&member.clone_directory()) {
-        Ok(Some(reading)) => reading.revision.clone(),
+    let clone_directory = member.clone_directory();
+    let reading = match readings.workspace(&clone_directory) {
+        Ok(Some(reading)) => reading,
         Ok(None) => {
             bail!("{repository} has not been cloned, so there is no revision to install from")
         }
@@ -455,13 +458,23 @@ async fn converge_workspace_member(
              {impediment}"
         ),
     };
+    let crate_name = member.crate_name();
+    let Some(MemberReading { directory, .. }) = reading.members.get(crate_name) else {
+        bail!(
+            "{repository} holds no member {crate_name} at {}",
+            reading.revision
+        );
+    };
+    let Some(source) = WorkspaceSource::of(clone_directory.clone(), reading.revision.clone())
+    else {
+        bail!("{} has no name to build under", clone_directory.display());
+    };
 
     machine
         .install_workspace_member(&MemberInstall {
-            crate_name: member.crate_name().clone(),
-            repository: repository.clone(),
-            account: member.account().clone(),
-            revision,
+            source,
+            crate_name: crate_name.clone(),
+            directory: directory.clone(),
         })
         .await
 }
