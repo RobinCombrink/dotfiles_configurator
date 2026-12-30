@@ -1,7 +1,7 @@
 use {
     crate::{
         configuration::{
-            Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
+            Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
             GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
             ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName,
             SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
@@ -835,7 +835,7 @@ fn estate_in_checkout(
         failure,
     })?;
 
-    decoded_estate(declaration, EstateFile::from(path.as_path()), &contents)
+    decoded_estate(declaration, EstateFileName::from(path.as_path()), &contents)
 }
 
 async fn estate_on_github(
@@ -845,7 +845,7 @@ async fn estate_on_github(
     client: &Arc<Octocrab>,
 ) -> Result<ReadEstate, SourceFailure> {
     let file_path = declaration.file_within_the_repository().to_string();
-    let file = EstateFile::from(repository.path_named(&file_path));
+    let file = EstateFileName::from(repository.path_named(&file_path));
     let documents = github::get_file_contents(repository, &file_path, at, client).await?;
 
     let [document] = <[_; 1]>::try_from(documents).map_err(|documents| {
@@ -861,7 +861,7 @@ async fn estate_on_github(
 
 fn decoded_estate(
     declaration: &EstateDeclaration,
-    file: EstateFile,
+    file: EstateFileName,
     contents: &str,
 ) -> Result<ReadEstate, SourceFailure> {
     ReadEstate::decoded(declaration.name.clone(), file, contents)

@@ -49,7 +49,7 @@ fn an_estate_keying(checkout: &Path, owners: &str) {
     fs::create_dir_all(&folder).unwrap();
     fs::write(
         folder.join("estate.json"),
-        format!(r#"{{ "owners": {owners} }}"#),
+        format!(r#"{{ "owners": {owners}, "account": "Alice" }}"#),
     )
     .unwrap();
 }

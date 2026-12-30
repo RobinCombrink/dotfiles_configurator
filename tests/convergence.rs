@@ -1772,7 +1772,10 @@ fn estate_keys_the_owners(world: &mut MachineWorld, estate: String, owners: Stri
         .collect();
     world.estate_files.push((
         PathBuf::from("estates").join(&estate),
-        format!(r#"{{ "owners": {{ {} }} }}"#, keyed.join(", ")),
+        format!(
+            r#"{{ "owners": {{ {} }}, "account": "Alice" }}"#,
+            keyed.join(", ")
+        ),
     ));
 }
 

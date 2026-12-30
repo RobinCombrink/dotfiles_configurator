@@ -689,7 +689,7 @@ fn personal_estate() -> EstateDeclaration {
 
 fn keyed_owners(estate: &ReadEstate) -> Vec<&str> {
     estate
-        .owners
+        .declares
         .owners()
         .iter()
         .map(github_owner::Owner::as_declared)
@@ -711,12 +711,16 @@ fn a_local_source_reads_an_estate_from_the_folder_in_its_checkout() {
         .join("estates")
         .join("personal")
         .join("estate.json");
-    fs::write(&file, r#"{ "owners": { "Alice": {}, "AliceTools": {} } }"#).unwrap();
+    fs::write(
+        &file,
+        r#"{ "owners": { "Alice": {}, "AliceTools": {} }, "account": "Alice" }"#,
+    )
+    .unwrap();
 
     let estate = estate_in_checkout(&personal_estate(), &absolute(checkout.clone())).unwrap();
 
     assert_eq!(keyed_owners(&estate), vec!["Alice", "AliceTools"]);
-    assert_eq!(estate.file, EstateFile::from(file.as_path()));
+    assert_eq!(estate.file, EstateFileName::from(file.as_path()));
 }
 
 #[test]
@@ -811,7 +815,7 @@ async fn a_github_source_reads_an_estate_from_the_folder_in_its_repository() {
     let github = github_answering(
         "200 OK",
         a_file_github_could_send(
-            "eyAib3duZXJzIjogeyAiQWxpY2UiOiB7fSwgIkFsaWNlVG9vbHMiOiB7fSB9IH0=",
+            "eyAib3duZXJzIjogeyAiQWxpY2UiOiB7fSwgIkFsaWNlVG9vbHMiOiB7fSB9LCAiYWNjb3VudCI6ICJBbGljZSIgfQ==",
         ),
     )
     .await;
@@ -828,7 +832,7 @@ async fn a_github_source_reads_an_estate_from_the_folder_in_its_repository() {
     assert_eq!(keyed_owners(&estate), vec!["Alice", "AliceTools"]);
     assert_eq!(
         estate.file,
-        EstateFile::from("Alice/dotfiles/estates/personal/estate.json".to_owned())
+        EstateFileName::from("Alice/dotfiles/estates/personal/estate.json".to_owned())
     );
 }
 
@@ -836,7 +840,9 @@ async fn a_github_source_reads_an_estate_from_the_folder_in_its_repository() {
 async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configurations_at() {
     let github = github_answering(
         "200 OK",
-        a_file_github_could_send("eyAib3duZXJzIjogeyAiQWxpY2UiOiB7fSB9IH0="),
+        a_file_github_could_send(
+            "eyAib3duZXJzIjogeyAiQWxpY2UiOiB7fSB9LCAiYWNjb3VudCI6ICJBbGljZSIgfQ==",
+        ),
     )
     .await;
 
@@ -949,7 +955,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
     fs::create_dir_all(&estate).unwrap();
     fs::write(
         estate.join("estate.json"),
-        r#"{ "owners": { "Alice": {} } }"#,
+        r#"{ "owners": { "Alice": {} }, "account": "Alice" }"#,
     )
     .unwrap();
     write_configuration_declaring(

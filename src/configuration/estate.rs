@@ -1,16 +1,16 @@
 use {
     crate::configuration::{
         Configuration,
-        names::{ConfigurationName, GitHubAccount},
+        names::ConfigurationName,
         resource::{LinkSource, Symlink},
     },
-    estates::{Account, Estates, EstatesRefused},
-    github_owner::{NotAnOwner, Owner},
+    estates::{EstateFile, Estates, EstatesRefused, Misfit},
+    github_owner::Owner,
     machine_manifest_document::{EstateName, MANIFEST_DIRECTORY, RepositoriesRoot},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
-        collections::{BTreeMap, BTreeSet},
+        collections::BTreeMap,
         fmt::Display,
         path::{Component, Path, PathBuf},
     },
@@ -133,15 +133,10 @@ pub enum EstateConflict {
         first: ConfigurationName,
         second: ConfigurationName,
     },
-    NotAnOwner {
-        estate: EstateName,
-        configuration: ConfigurationName,
-        cause: NotAnOwner,
-    },
     OwnerNotKeyed {
         configuration: ConfigurationName,
         owner: Owner,
-        file: EstateFile,
+        file: EstateFileName,
     },
     Refused(EstatesRefused),
 }
@@ -158,24 +153,15 @@ impl Display for EstateConflict {
                 "The estate {estate} is declared by both {first} and {second}. Each estate is \
                  declared by one configuration."
             ),
-            EstateConflict::NotAnOwner {
-                estate,
-                configuration,
-                cause,
-            } => write!(
-                formatter,
-                "{configuration} places an owner in the {estate} estate that GitHub would not \
-                 name: {cause}."
-            ),
             EstateConflict::OwnerNotKeyed {
                 configuration,
                 owner,
                 file,
             } => write!(
                 formatter,
-                "{configuration} acts as or builds a workspace of {owner}, and {file} does not key \
-                 {owner} in its `owners` object. The account a configuration acts as and the \
-                 owners of its workspaces are owners of the estate it declares."
+                "{configuration} builds a workspace of {owner}, and {file} does not key {owner} in \
+                 its `owners` object. The owners of a configuration's workspaces are owners of the \
+                 estate it declares."
             ),
             EstateConflict::Refused(refused) => Display::fmt(refused, formatter),
         }
@@ -188,86 +174,38 @@ pub const ESTATE_FILE: &str = "estate.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
-pub struct EstateFile(String);
+pub struct EstateFileName(String);
 
-impl From<&Path> for EstateFile {
+impl From<&Path> for EstateFileName {
     fn from(path: &Path) -> Self {
         Self(path.components().collect::<PathBuf>().display().to_string())
     }
 }
 
-impl From<String> for EstateFile {
+impl From<String> for EstateFileName {
     fn from(named: String) -> Self {
         Self(named)
     }
 }
 
-impl Display for EstateFile {
+impl Display for EstateFileName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct EstateOwners(BTreeSet<Owner>);
-
-#[derive(Debug)]
-pub enum EstateFileFault {
-    NotJson(serde_json::Error),
-    NoOwnersObject,
-    NotAnOwner(NotAnOwner),
-}
+pub struct EstateFileFault(Misfit);
 
 impl Display for EstateFileFault {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            EstateFileFault::NotJson(failure) => {
-                write!(formatter, "it is not valid JSON: {failure}")
-            }
-            EstateFileFault::NoOwnersObject => formatter.write_str(
-                "it holds no top-level `owners` object, and an estate's owners are that object's \
-                 keys",
-            ),
-            EstateFileFault::NotAnOwner(cause) => {
-                write!(
-                    formatter,
-                    "a key of its `owners` object is not one: {cause}"
-                )
-            }
-        }
+        write!(formatter, "at field `{}`: {}", self.0.field, self.0.cause)
     }
 }
 
-impl EstateOwners {
-    pub fn decoded(contents: &str) -> Result<Self, EstateFileFault> {
-        let document: serde_json::Value =
-            serde_json::from_str(contents).map_err(EstateFileFault::NotJson)?;
-        let owners = document
-            .get("owners")
-            .and_then(serde_json::Value::as_object)
-            .ok_or(EstateFileFault::NoOwnersObject)?;
-
-        owners
-            .keys()
-            .map(|key| Owner::try_from(key.as_str()))
-            .collect::<Result<_, _>>()
-            .map(Self)
-            .map_err(EstateFileFault::NotAnOwner)
-    }
-
-    pub fn contains(&self, owner: &Owner) -> bool {
-        self.0.contains(owner)
-    }
-
-    pub fn owners(&self) -> &BTreeSet<Owner> {
-        &self.0
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EstateFileRefused {
-    pub file: EstateFile,
+    pub file: EstateFileName,
     pub fault: EstateFileFault,
 }
 
@@ -275,7 +213,7 @@ impl Display for EstateFileRefused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "{} cannot be read as an estate's owners: {}",
+            "{} cannot be read as an estate's owners and account, {}",
             self.file, self.fault
         )
     }
@@ -286,37 +224,35 @@ impl std::error::Error for EstateFileRefused {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadEstate {
     pub name: EstateName,
-    pub file: EstateFile,
-    pub owners: EstateOwners,
+    pub file: EstateFileName,
+    pub declares: EstateFile,
 }
 
 impl ReadEstate {
     pub fn decoded(
         name: EstateName,
-        file: EstateFile,
+        file: EstateFileName,
         contents: &str,
     ) -> Result<Self, EstateFileRefused> {
-        match EstateOwners::decoded(contents) {
-            Ok(owners) => Ok(Self { name, file, owners }),
-            Err(fault) => Err(EstateFileRefused { file, fault }),
+        match EstateFile::decoded(contents) {
+            Ok(declares) => Ok(Self {
+                name,
+                file,
+                declares,
+            }),
+            Err(misfit) => Err(EstateFileRefused {
+                file,
+                fault: EstateFileFault(misfit),
+            }),
         }
     }
 }
 
 impl Configuration {
-    fn estate_account(&self) -> Result<Account, NotAnOwner> {
-        Account::try_from(GitHubAccount::as_ref(&self.github_account))
-    }
-
-    fn owners_its_estate_keys(&self) -> Result<Vec<Owner>, NotAnOwner> {
-        let account = Owner::try_from(GitHubAccount::as_ref(&self.github_account))?;
-        Ok(std::iter::once(account)
-            .chain(
-                self.workspaces
-                    .iter()
-                    .map(|workspace| workspace.repository.owner.clone()),
-            )
-            .collect())
+    fn owners_its_estate_keys(&self) -> impl Iterator<Item = &Owner> {
+        self.workspaces
+            .iter()
+            .map(|workspace| &workspace.repository.owner)
     }
 }
 
@@ -345,28 +281,20 @@ pub fn resolve_estates<'configuration>(
             });
         }
 
-        let not_an_owner = |cause| EstateConflict::NotAnOwner {
-            estate: estate.name.clone(),
-            configuration: name.clone(),
-            cause,
-        };
-        let keyed = configuration
+        if let Some(owner) = configuration
             .owners_its_estate_keys()
-            .map_err(not_an_owner)?;
-        let account = configuration.estate_account().map_err(not_an_owner)?;
-        if let Some(owner) = keyed
-            .into_iter()
-            .find(|owner| !estate.owners.contains(owner))
+            .find(|owner| !estate.declares.owners().contains(owner))
         {
             return Err(EstateConflict::OwnerNotKeyed {
                 configuration: name.clone(),
-                owner,
+                owner: owner.clone(),
                 file: estate.file.clone(),
             });
         }
 
+        let (owners, account) = estate.declares.clone().into_parts();
         estates = estates
-            .with(estate.name.clone(), estate.owners.owners().clone(), account)
+            .with(estate.name.clone(), owners, account)
             .map_err(EstateConflict::Refused)?;
     }
 

@@ -37,8 +37,8 @@ pub mod workspace;
 
 pub use {
     estate::{
-        EstateConflict, EstateDeclaration, EstateFile, EstateFileRefused, EstateOwners,
-        OutsideTheRepository, ReadEstate, WithinTheRepository, resolve_estates,
+        EstateConflict, EstateDeclaration, EstateFileName, EstateFileRefused, OutsideTheRepository,
+        ReadEstate, WithinTheRepository, resolve_estates,
     },
     generation::{BUILD_GENERATION, Generation, OLDEST_READABLE_GENERATION},
     identity::{Identity, LinkPath},

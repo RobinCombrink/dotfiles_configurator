@@ -1,16 +1,17 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryClone, RepositoryName,
-        Resource, Selector,
+        BUILD_GENERATION, CargoWorkspace, GitHubAccount, GitHubRepository, RepositoryClone,
+        RepositoryName, Resource, Selector,
     },
+    std::collections::BTreeSet,
 };
 
-fn configuration(account: &str) -> Configuration {
+fn configuration() -> Configuration {
     Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from(account),
+        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),
@@ -19,8 +20,8 @@ fn configuration(account: &str) -> Configuration {
     }
 }
 
-fn building(account: &str, workspace_owner: &str) -> Configuration {
-    let mut configuration = configuration(account);
+fn building(workspace_owner: &str) -> Configuration {
+    let mut configuration = configuration();
     configuration.workspaces.push(CargoWorkspace {
         repository: repository(workspace_owner, "tools"),
     });
@@ -35,16 +36,21 @@ fn estate(named: &str) -> EstateName {
     EstateName::try_from(named).expect("an estate name")
 }
 
-fn estate_file(named: &str) -> EstateFile {
-    EstateFile::from(format!("estates/{named}/estate.json"))
+fn estate_file(named: &str) -> EstateFileName {
+    EstateFileName::from(format!("estates/{named}/estate.json"))
+}
+
+fn read(named: &str, contents: &str) -> Result<ReadEstate, EstateFileRefused> {
+    ReadEstate::decoded(estate(named), estate_file(named), contents)
 }
 
 fn keying(named: &str, keys: &[&str]) -> Option<ReadEstate> {
-    Some(ReadEstate {
-        name: estate(named),
-        file: estate_file(named),
-        owners: EstateOwners(owners(keys)),
-    })
+    let keyed: Vec<String> = keys.iter().map(|key| format!(r#""{key}": {{}}"#)).collect();
+    let contents = format!(
+        r#"{{ "owners": {{ {} }}, "account": "Alice" }}"#,
+        keyed.join(", ")
+    );
+    Some(read(named, &contents).expect("a readable estate file"))
 }
 
 fn repository(owned_by: &str, name: &str) -> GitHubRepository {
@@ -76,7 +82,7 @@ fn owners(names: &[&str]) -> BTreeSet<Owner> {
 #[test]
 fn an_estates_owners_are_the_keys_its_estate_file_holds() {
     let estates = resolved(&[(
-        building("Alice", "AliceTools"),
+        building("AliceTools"),
         keying("personal", &["Alice", "AliceTools", "Bob"]),
     )])
     .unwrap();
@@ -88,35 +94,67 @@ fn an_estates_owners_are_the_keys_its_estate_file_holds() {
 }
 
 #[test]
-fn an_estate_acts_as_the_account_of_the_configuration_declaring_it() {
-    let estates = resolved(&[(
-        configuration("Alice"),
-        keying("personal", &["Alice", "Bob"]),
-    )])
+fn an_estate_acts_as_the_account_its_file_names_which_need_not_be_an_owner() {
+    let acting_as_a_contractor = read(
+        "work",
+        r#"{ "owners": { "Employer": {} }, "account": "Alice" }"#,
+    )
     .unwrap();
+
+    let estates = resolved(&[(configuration(), Some(acting_as_a_contractor))]).unwrap();
 
     assert_eq!(
         estates
             .accounts()
             .map(|(estate, account)| (estate.as_str(), account.as_declared()))
             .collect::<Vec<_>>(),
-        vec![("personal", "Alice")]
+        vec![("work", "Alice")]
     );
 }
 
 #[test]
-fn an_account_keyed_in_another_capitalisation_is_one_of_its_estates_owners() {
-    let estates = resolved(&[(configuration("alice"), keying("personal", &["Alice"]))]).unwrap();
+fn a_workspace_owner_keyed_in_another_capitalisation_is_one_of_its_estates_owners() {
+    let estates =
+        resolved(&[(building("alicetools"), keying("personal", &["AliceTools"]))]).unwrap();
 
     assert_eq!(
-        estates.owners_of(&estate("personal")),
-        Some(&owners(&["Alice"]))
+        estates.estate_of(&owner("alicetools")),
+        Some(&estate("personal"))
+    );
+}
+
+#[test]
+fn a_workspace_owner_its_estate_file_does_not_key_is_refused_naming_both() {
+    let refusal =
+        resolved(&[(building("AliceTools"), keying("personal", &["Alice"]))]).unwrap_err();
+
+    assert_eq!(
+        refusal,
+        EstateConflict::OwnerNotKeyed {
+            configuration: configuration_name(0),
+            owner: owner("AliceTools"),
+            file: estate_file("personal"),
+        }
+    );
+}
+
+#[test]
+fn an_owner_an_estate_file_keys_twice_in_different_case_is_refused() {
+    let refusal =
+        resolved(&[(configuration(), keying("personal", &["Alice", "alice"]))]).unwrap_err();
+
+    assert_eq!(
+        refusal,
+        EstateConflict::Refused(EstatesRefused::OwnerListedTwice {
+            owner: owner("Alice"),
+            estate: estate("personal"),
+        })
     );
 }
 
 #[test]
 fn the_owner_of_a_repository_a_configuration_only_clones_is_in_no_estate() {
-    let mut cloning = configuration("Alice");
+    let mut cloning = configuration();
     cloning
         .resources
         .push(Resource::Repository(RepositoryClone {
@@ -131,17 +169,13 @@ fn the_owner_of_a_repository_a_configuration_only_clones_is_in_no_estate() {
 
 #[test]
 fn a_configuration_declaring_no_estate_places_no_owner_anywhere() {
-    assert!(
-        resolved(&[(configuration("RobinCombrink"), None)])
-            .unwrap()
-            .is_empty()
-    );
+    assert!(resolved(&[(configuration(), None)]).unwrap().is_empty());
 }
 
 #[test]
 fn a_configuration_declaring_no_estate_is_not_checked_for_its_owners() {
     assert!(
-        resolved(&[(building("Alice", "AliceTools"), None)])
+        resolved(&[(building("AliceTools"), None)])
             .unwrap()
             .is_empty()
     );
@@ -150,8 +184,8 @@ fn a_configuration_declaring_no_estate_is_not_checked_for_its_owners() {
 #[test]
 fn an_estate_declared_by_two_configurations_is_refused() {
     let refusal = resolved(&[
-        (configuration("Alice"), keying("personal", &["Alice"])),
-        (configuration("Alice"), keying("personal", &["Alice"])),
+        (configuration(), keying("personal", &["Alice"])),
+        (configuration(), keying("personal", &["Alice"])),
     ])
     .unwrap_err();
 
@@ -168,14 +202,8 @@ fn an_estate_declared_by_two_configurations_is_refused() {
 #[test]
 fn an_owner_in_two_estates_is_refused_whatever_its_capitalisation() {
     let refusal = resolved(&[
-        (
-            configuration("RobinCombrink"),
-            keying("personal", &["RobinCombrink"]),
-        ),
-        (
-            configuration("Robin-Combrink"),
-            keying("work", &["Robin-Combrink", "robincombrink"]),
-        ),
+        (configuration(), keying("personal", &["Alice"])),
+        (configuration(), keying("work", &["Employer", "alice"])),
     ])
     .unwrap_err();
 
@@ -183,21 +211,7 @@ fn an_owner_in_two_estates_is_refused_whatever_its_capitalisation() {
     else {
         panic!("expected the owner to be refused as in two estates, got: {refusal}");
     };
-    assert_eq!(twice, owner("RobinCombrink"));
-}
-
-#[test]
-fn an_estate_acting_as_an_account_github_would_not_name_is_refused() {
-    let refusal = resolved(&[(
-        configuration("Robin Combrink"),
-        keying("personal", &["RobinCombrink"]),
-    )])
-    .unwrap_err();
-
-    let EstateConflict::NotAnOwner { cause, .. } = refusal else {
-        panic!("expected the account to be refused as no owner, got: {refusal}");
-    };
-    assert_eq!(cause, NotAnOwner("Robin Combrink".to_owned()));
+    assert_eq!(twice, owner("Alice"));
 }
 
 #[test]
@@ -260,54 +274,44 @@ fn an_estate_file_within_the_repository_is_named_with_forward_slashes_whatever_t
 
 #[test]
 fn an_estate_files_owners_are_the_keys_of_its_owners_object_whatever_their_values_hold() {
-    let decoded = EstateOwners::decoded(
+    let estate = read(
+        "personal",
         r#"{
             "$schema": "./estate.schema.json",
             "owners": {
                 "Alice": { "tracker": { "github": {} }, "labels": { "ready": "kind/apply" } },
                 "AliceTools": 7
             },
+            "account": "Alice",
             "anything": ["else"]
         }"#,
     )
     .unwrap();
 
-    assert_eq!(decoded.owners(), &owners(&["Alice", "AliceTools"]));
-}
-
-#[test]
-fn an_estate_file_with_an_empty_owners_object_names_no_owner() {
-    assert!(
-        EstateOwners::decoded(r#"{ "owners": {} }"#)
-            .unwrap()
-            .owners()
-            .is_empty()
+    assert_eq!(
+        estate.declares.owners(),
+        [owner("Alice"), owner("AliceTools")]
     );
 }
 
 #[test]
-fn an_estate_file_without_an_owners_object_is_refused() {
-    let fault = EstateOwners::decoded(r#"{ "labels": {} }"#).unwrap_err();
+fn an_estate_file_that_does_not_say_how_its_estate_reaches_github_is_refused_naming_the_file() {
+    for (contents, field) in [
+        (r#"{ "owners": { "Alice": {} } }"#, "."),
+        (r#"{ "account": "Alice" }"#, "."),
+        (r#"{ "owners": ["Alice"], "account": "Alice" }"#, "owners"),
+        (
+            r#"{ "owners": { "Alice": {} }, "account": "Not An Owner" }"#,
+            "account",
+        ),
+        ("owners: Alice", "."),
+    ] {
+        let refused = read("personal", contents).unwrap_err();
 
-    let EstateFileFault::NoOwnersObject = fault else {
-        panic!("expected the file to be refused as holding no owners object, got: {fault:?}");
-    };
-}
-
-#[test]
-fn an_estate_file_whose_owners_are_a_list_rather_than_an_object_is_refused() {
-    let fault = EstateOwners::decoded(r#"{ "owners": ["Alice"] }"#).unwrap_err();
-
-    let EstateFileFault::NoOwnersObject = fault else {
-        panic!("expected the file to be refused as holding no owners object, got: {fault:?}");
-    };
-}
-
-#[test]
-fn an_estate_file_that_is_not_json_is_refused() {
-    let fault = EstateOwners::decoded("owners: Alice").unwrap_err();
-
-    let EstateFileFault::NotJson(_) = fault else {
-        panic!("expected the file to be refused as not JSON, got: {fault:?}");
-    };
+        assert_eq!(
+            (refused.file, refused.fault.0.field.as_str()),
+            (estate_file("personal"), field),
+            "{contents}"
+        );
+    }
 }

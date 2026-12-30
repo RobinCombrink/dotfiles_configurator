@@ -171,14 +171,21 @@ Feature: Loading a configuration
     And the refusal mentions "AliceTools"
     And the refusal mentions "estate.json"
 
-  Scenario: An account its estate file does not key is refused
+  Scenario: An estate file naming no account is refused naming the file
     Given Alice has a configuration for every machine declaring the estate "personal"
-    And the estate "personal" keys the owners "Bob"
+    And the estate "personal" is written as '{ "owners": { "Alice": {} } }'
     And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
     When Alice loads her configurations for a personal machine
     Then loading is refused
-    And the refusal mentions "00.dotconfig.json"
     And the refusal mentions "estate.json"
+
+  Scenario: An estate file keying one owner twice is refused, however it is capitalised
+    Given Alice has a configuration for every machine declaring the estate "personal"
+    And the estate "personal" keys the owners "Alice, alice"
+    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
+    When Alice loads her configurations for a personal machine
+    Then loading is refused
+    And the refusal mentions "listed twice"
 
   Scenario: An estate whose folder holds no estate file is refused naming the file
     Given Alice has a configuration for every machine declaring the estate "personal"
