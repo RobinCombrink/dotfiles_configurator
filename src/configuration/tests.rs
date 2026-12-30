@@ -15,6 +15,12 @@ fn parse(body: &str) -> Result<Configuration, Unreadable> {
     .map(|reading| reading.configuration)
 }
 
+fn refusal_of(body: &str) -> String {
+    parse(body)
+        .expect_err("a configuration this build refuses")
+        .to_string()
+}
+
 #[test]
 fn a_configuration_stating_a_generation_beyond_this_build_is_a_fault_in_the_build() {
     let newer = configuration_json(
@@ -139,7 +145,9 @@ fn a_configuration_cannot_pin_a_crate_to_a_git_revision_by_hand() {
             }
         }]"#;
 
-    assert!(parse(pinned).is_err());
+    let refusal = refusal_of(pinned);
+
+    assert!(refusal.contains("`git`"), "{refusal}");
 }
 
 #[test]
@@ -152,7 +160,9 @@ fn a_configuration_cannot_claim_a_crate_comes_from_a_workspace_by_hand() {
             }
         }]"#;
 
-    assert!(parse(claimed).is_err());
+    let refusal = refusal_of(claimed);
+
+    assert!(refusal.contains("`workspace`"), "{refusal}");
 }
 
 #[test]
@@ -162,7 +172,9 @@ fn a_configuration_cannot_claim_the_directory_this_program_installs_binaries_int
             "directory": { "in": "tool_binaries" }
         }]"#;
 
-    assert!(parse(claimed).is_err());
+    let refusal = refusal_of(claimed);
+
+    assert!(refusal.contains("`tool_binaries`"), "{refusal}");
 }
 
 #[test]
@@ -225,7 +237,9 @@ fn a_variable_claiming_the_search_path_in_another_case_is_refused_just_the_same(
               "name": "PATH", "value": "C:\\only\\this" }
         ]"#;
 
-    assert!(parse(claimed).is_err());
+    let refusal = refusal_of(claimed);
+
+    assert!(refusal.contains("PATH is the search path"), "{refusal}");
 }
 
 #[test]
