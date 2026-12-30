@@ -9,6 +9,7 @@ mod apply_lock;
 mod build_stage;
 #[cfg(target_family = "windows")]
 mod cargo_binaries_first;
+mod change_set;
 mod closing_notices;
 mod dangling_links;
 mod dart_installation;

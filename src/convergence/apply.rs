@@ -383,8 +383,8 @@ pub enum Handled {
 }
 
 impl Handled {
-    fn of(change: &Change, home_directory: &Path) -> Self {
-        let resource = match &change.resource {
+    pub fn of(resource: &ChangeSetResource, home_directory: &Path) -> Self {
+        let resource = match resource {
             ChangeSetResource::Declared(resource) => resource,
             ChangeSetResource::Member(member) => return Handled::Claimed(member.identity()),
             #[cfg(target_family = "windows")]
@@ -530,7 +530,7 @@ async fn attempt(
         .iter()
         .enumerate()
         .filter(|(_, change)| {
-            let key = Handled::of(change, machine.home_directory());
+            let key = Handled::of(&change.resource, machine.home_directory());
             !handled.contains(&key) && claimed.insert(key)
         })
         .collect();

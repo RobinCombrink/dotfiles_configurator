@@ -12,6 +12,7 @@ use {
         reporting::RunReport,
         version::Version,
     },
+    apply::Handled,
     assess::{ServerDifference, WantedVersion},
     attribution::{Decided, DeclaredClone, decided, unclaimed_binaries},
     cargo_listing::InstalledFrom,
@@ -437,7 +438,17 @@ pub async fn plan(
     let mut blocked = Vec::new();
     let mut converged = Vec::new();
     let mut found = Vec::new();
+    let mut listed = Vec::new();
     for (_, _, resource, assessment) in assessed {
+        let listing = (
+            Handled::of(&resource, machine.home_directory()),
+            std::mem::discriminant(&assessment),
+        );
+        if listed.contains(&listing) {
+            continue;
+        }
+        listed.push(listing);
+
         match assessment {
             Assessment::Converged => converged.push(resource),
             Assessment::Found(finding) => {
