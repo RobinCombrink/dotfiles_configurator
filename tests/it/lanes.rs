@@ -24,6 +24,7 @@ use {
         convergence::{ApplyOutcome, Enactment, apply::apply, plan},
         currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
+        ending::Convergence,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{
@@ -259,7 +260,7 @@ async fn an_estates_sign_in_converges_before_any_entry_begins() {
         "{:#?}",
         journal.0
     );
-    assert!(outcome.unsigned.is_empty());
+    assert!(outcome.work.unsigned.is_empty());
 }
 
 #[tokio::test]
@@ -270,9 +271,9 @@ async fn an_estates_sign_in_left_unconverged_leaves_the_run_unconverged() {
 
     let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
 
-    assert_eq!(outcome.unsigned.len(), 1);
-    assert!(!outcome.is_converged());
-    assert!(!outcome.converged.is_empty());
+    assert_eq!(outcome.work.unsigned.len(), 1);
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+    assert!(!outcome.work.converged.is_empty());
 }
 
 #[tokio::test]
@@ -295,7 +296,7 @@ async fn estates_sharing_an_account_ask_it_to_sign_in_once() {
     let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
 
     assert_eq!(machine.sign_in_attempts().len(), 1);
-    assert!(outcome.unsigned.is_empty());
+    assert!(outcome.work.unsigned.is_empty());
 }
 
 #[tokio::test]
@@ -307,6 +308,7 @@ async fn an_entry_reaching_github_as_an_account_whose_sign_in_cannot_be_assessed
     let outcome = applying_with(&machine, Vec::new(), &SigningIn::none()).await;
 
     let unassessed: Vec<String> = outcome
+        .left
         .blocked
         .iter()
         .filter(|blocked| {
@@ -320,15 +322,16 @@ async fn an_entry_reaching_github_as_an_account_whose_sign_in_cannot_be_assessed
     assert!(
         unassessed.contains(&Resource::Application(Application::ReleasedBinary(ripgrep())).name()),
         "{:#?}",
-        outcome.blocked
+        outcome.left.blocked
     );
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .any(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
-        outcome.converged
+        outcome.work.converged
     );
 }
 
@@ -366,7 +369,7 @@ async fn an_estate_linked_during_the_run_has_its_account_signed_in_in_the_next_p
             .collect::<Vec<_>>(),
         vec![estates::Account::try_from("Bob").unwrap()]
     );
-    assert!(outcome.unsigned.is_empty());
+    assert!(outcome.work.unsigned.is_empty());
 }
 
 struct Declining;
@@ -448,6 +451,7 @@ fn installing_alices_estate(machine: &FakeMachine, standing: SignInStanding) {
 
 fn blocked_awaiting_a_sign_in(outcome: &ApplyOutcome) -> Vec<String> {
     outcome
+        .left
         .blocked
         .iter()
         .filter(|blocked| {
@@ -474,21 +478,23 @@ async fn an_entry_reaching_github_waits_on_its_estates_sign_in_while_the_rest_co
     );
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .any(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
-        outcome.converged
+        outcome.work.converged
     );
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .all(|resource| resource.reads_github_as().is_none()),
         "{:#?}",
-        outcome.converged
+        outcome.work.converged
     );
-    assert!(!outcome.is_converged());
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
 }
 
 #[tokio::test]
@@ -501,6 +507,7 @@ async fn an_entry_reaching_github_as_an_estates_account_gh_holds_converges() {
     assert!(blocked_awaiting_a_sign_in(&outcome).is_empty());
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .any(|resource| resource.reads_github_as().is_some())
@@ -516,10 +523,11 @@ async fn an_entry_reaching_github_converges_in_the_pass_after_its_estates_sign_i
 
     let outcome = applying_with(&machine, Vec::new(), &sign_ins).await;
 
-    assert!(outcome.unsigned.is_empty());
+    assert!(outcome.work.unsigned.is_empty());
     assert!(blocked_awaiting_a_sign_in(&outcome).is_empty());
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .any(|resource| resource.reads_github_as().is_some())
@@ -557,8 +565,12 @@ async fn an_entry_reaching_github_alone_converges_on_the_sign_in_its_apply_made(
     )
     .await;
 
-    assert!(outcome.blocked.is_empty(), "{:#?}", outcome.blocked);
-    assert_eq!(outcome.converged.len(), 1);
+    assert!(
+        outcome.left.blocked.is_empty(),
+        "{:#?}",
+        outcome.left.blocked
+    );
+    assert_eq!(outcome.work.converged.len(), 1);
 }
 
 #[tokio::test]
@@ -753,6 +765,7 @@ async fn a_download_that_fails_fails_its_entry_without_installing_it() {
     let outcome = applying(&machine).await;
 
     let failed: Vec<Option<&Resource>> = outcome
+        .work
         .failed
         .iter()
         .map(|failure| declared(&failure.resource))
@@ -770,6 +783,7 @@ async fn a_download_that_fails_still_lets_every_other_download_install() {
 
     assert!(
         outcome
+            .work
             .converged
             .iter()
             .any(|resource| declared(resource) == Some(&released_ripgrep())),
@@ -788,6 +802,7 @@ async fn winget_sources_that_fail_to_update_still_let_every_winget_install_conve
         [winget("Microsoft.PowerShell"), winget("Git.Git")]
             .iter()
             .all(|wanted| outcome
+                .work
                 .converged
                 .iter()
                 .any(|resource| declared(resource) == Some(wanted))),
@@ -806,13 +821,14 @@ async fn an_entry_that_fails_in_one_lane_lets_every_other_lane_finish() {
     let outcome = applying_also(&machine_lacking_every_entry(), vec![unpublished.clone()]).await;
 
     let failed: Vec<Option<&Resource>> = outcome
+        .work
         .failed
         .iter()
         .map(|failure| declared(&failure.resource))
         .collect();
     assert_eq!(failed, vec![Some(&unpublished)], "{outcome:#?}");
     assert_eq!(
-        outcome.converged.len() + outcome.held.len(),
+        outcome.work.converged.len() + outcome.work.held.len(),
         one_entry_of_every_kind().len() + ["claude-session", "the configurator"].len(),
         "{outcome:#?}"
     );
@@ -841,9 +857,18 @@ async fn an_apply_with_a_sign_in_it_could_not_assess_is_unconverged_naming_it() 
     let assessed = applying_nothing_beside_an_estate_of("Stranger", true).await;
     let outcome = applying_nothing_beside_an_estate_of("Stranger", false).await;
 
-    assert!(assessed.is_converged(), "{assessed:#?}");
-    assert!(!outcome.is_converged());
-    let named: Vec<String> = outcome.unassessed.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        assessed.convergence(),
+        Convergence::Converged,
+        "{assessed:#?}"
+    );
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+    let named: Vec<String> = outcome
+        .work
+        .unassessed
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert!(
         named.len() == 1 && named[0].contains("Stranger") && named[0].contains("work"),
         "{named:#?}"

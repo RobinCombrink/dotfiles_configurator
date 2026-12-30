@@ -17,25 +17,15 @@ pub struct PlannedRun {
     pub sources: Vec<ConfigurationSource>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ResolvingRun {
-    Plan,
-    Apply,
-}
-
-impl ResolvingRun {
-    fn naming_no_machine(self) -> &'static str {
-        match self {
-            ResolvingRun::Plan => "A plan naming no machine plans",
-            ResolvingRun::Apply => "An apply naming no machine applies",
-        }
-    }
+// ADR 0039, ADR 0043
+pub trait ReplaysTheRecordedRun {
+    const NAMING_NO_MACHINE: &'static str;
 }
 
 #[derive(Debug, Clone)]
 pub enum UnrecordedRun {
     NoManifest {
-        run: ResolvingRun,
+        naming_no_machine: &'static str,
         manifest: PathBuf,
     },
     ManifestUnreadable(FileReadFailure),
@@ -55,11 +45,13 @@ const NAMING_THE_MACHINE: &str = "name the machine with --machine and --host tog
 impl Display for UnrecordedRun {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            UnrecordedRun::NoManifest { run, manifest } => write!(
+            UnrecordedRun::NoManifest {
+                naming_no_machine,
+                manifest,
+            } => write!(
                 formatter,
-                "{} what the last apply recorded, and this machine holds no manifest at {}; \
-                 {NAMING_THE_MACHINE}",
-                run.naming_no_machine(),
+                "{naming_no_machine} what the last apply recorded, and this machine holds no \
+                 manifest at {}; {NAMING_THE_MACHINE}",
                 manifest.display()
             ),
             UnrecordedRun::ManifestUnreadable(failure) => write!(
@@ -86,8 +78,7 @@ impl Display for UnrecordedRun {
 impl std::error::Error for UnrecordedRun {}
 
 impl PlannedRun {
-    pub fn resolved(
-        run: ResolvingRun,
+    pub fn resolved<Run: ReplaysTheRecordedRun>(
         named_labels: Option<Labels>,
         named_sources: Vec<ConfigurationSource>,
         machine: &impl ReadMachine,
@@ -103,7 +94,7 @@ impl PlannedRun {
             });
         }
 
-        let recorded = Self::recorded_on(run, machine)?;
+        let recorded = Self::recorded_on::<Run>(machine)?;
         match named_sources.is_empty() {
             true => Ok(recorded),
             false => Ok(Self {
@@ -113,11 +104,18 @@ impl PlannedRun {
         }
     }
 
-    fn recorded_on(run: ResolvingRun, machine: &impl ReadMachine) -> Result<Self, UnrecordedRun> {
+    fn recorded_on<Run: ReplaysTheRecordedRun>(
+        machine: &impl ReadMachine,
+    ) -> Result<Self, UnrecordedRun> {
         let manifest = MachineManifest::path_within(machine.home_directory());
         let document = match machine.text_file_at(&manifest) {
             Ok(Some(document)) => document,
-            Ok(None) => return Err(UnrecordedRun::NoManifest { run, manifest }),
+            Ok(None) => {
+                return Err(UnrecordedRun::NoManifest {
+                    naming_no_machine: Run::NAMING_NO_MACHINE,
+                    manifest,
+                });
+            }
             Err(failure) => return Err(UnrecordedRun::ManifestUnreadable(failure)),
         };
         let recorded = serde_json::from_str::<EitherGeneration>(&document)

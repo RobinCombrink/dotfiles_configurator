@@ -115,9 +115,12 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
             converged: 1,
             failed: 1,
             held: 1,
-            blocked: vec![(coverage, "cargo is not on the path".to_owned())],
             notices: vec!["open a new shell".to_owned()],
             passes: 2,
+            left_standing: Some(StillStanding {
+                blocked: vec![(coverage, "cargo is not on the path".to_owned())],
+                ..StillStanding::default()
+            }),
             ..Closing::default()
         },
         at(100),
@@ -160,8 +163,11 @@ fn an_entry_that_converged_but_still_reads_as_drifted_is_reported_as_not_having_
     presentation.concluded(
         Closing {
             converged: 1,
-            did_not_take: vec![(stop_gate, "still at 0.1.0".to_owned())],
             passes: 1,
+            left_standing: Some(StillStanding {
+                did_not_take: vec![(stop_gate, "still at 0.1.0".to_owned())],
+                ..StillStanding::default()
+            }),
             ..Closing::default()
         },
         began,
@@ -202,6 +208,7 @@ fn a_run_that_changed_nothing_still_closes_on_its_tally() {
     presentation.concluded(
         Closing {
             passes: 1,
+            left_standing: Some(StillStanding::default()),
             ..Closing::default()
         },
         began,
@@ -212,6 +219,28 @@ fn a_run_that_changed_nothing_still_closes_on_its_tally() {
         "0 converged, 0 failed, 0 held, 0 still blocked, 0 still uncloned, 0 did not take, \
          0 removed, \
          0 migrated, over 1 pass(es) in 0s\n"
+    );
+}
+
+#[test]
+fn a_run_handed_to_a_newer_build_counts_only_what_it_did_itself() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let mut presentation = written_without_a_terminal(&transcript, began);
+
+    presentation.concluded(
+        Closing {
+            converged: 1,
+            passes: 1,
+            left_standing: None,
+            ..Closing::default()
+        },
+        began,
+    );
+
+    assert_eq!(
+        transcript.text(),
+        "1 converged, 0 failed, 0 held, 0 removed, 0 migrated, over 1 pass(es) in 0s\n"
     );
 }
 

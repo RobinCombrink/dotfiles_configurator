@@ -19,7 +19,7 @@ use {
 
 mod entries;
 
-pub use entries::{Closing, Entry, EntryOutcome, Screen};
+pub use entries::{Closing, Entry, EntryOutcome, Screen, StillStanding};
 
 tokio::task_local! {
     static SPEAKING_FOR: Entry;

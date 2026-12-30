@@ -152,7 +152,7 @@ async fn a_member_the_build_did_not_produce_installs_while_the_others_are_placed
             placed("session-mining"),
         ]
     );
-    assert_eq!(outcome.converged.len(), 2, "{outcome:?}");
+    assert_eq!(outcome.work.converged.len(), 2, "{outcome:?}");
 }
 
 #[tokio::test]
@@ -234,7 +234,7 @@ async fn a_member_a_pass_already_attempted_is_not_built_again_on_a_later_pass() 
 
     let outcome = applying(vec![powershell], &machine).await;
 
-    assert!(outcome.passes > 1, "{outcome:?}");
+    assert!(outcome.work.passes > 1, "{outcome:?}");
     assert_eq!(
         builds_and_installs(&machine),
         vec![built(&["session-mining"]), placed("session-mining")]
@@ -310,8 +310,8 @@ async fn a_build_that_fails_leaves_each_member_to_build_in_its_own_install() {
 
     let outcome = applying(Vec::new(), &machine).await;
 
-    assert!(outcome.failed.is_empty(), "{outcome:?}");
-    assert_eq!(outcome.converged.len(), 2, "{outcome:?}");
+    assert!(outcome.work.failed.is_empty(), "{outcome:?}");
+    assert_eq!(outcome.work.converged.len(), 2, "{outcome:?}");
 }
 
 fn states_of_the_build(shown: &str) -> Vec<&str> {

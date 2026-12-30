@@ -6,6 +6,7 @@ use {
     dotfiles_configurator::{
         configuration::{CloneDepth, Resource},
         convergence::plan,
+        ending::Convergence,
         reporting::RunKind,
     },
     std::{num::NonZeroU32, path::PathBuf},
@@ -47,7 +48,7 @@ async fn a_clone_on_a_persons_own_branch_behind_its_remote_is_left_there_and_not
     let applying = Reporting::opening(RunKind::Apply);
     let outcome = enacted(&desired_state, &machine, &applying).await;
 
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     assert!(!applying.shown().contains(FLUTTER), "{}", applying.shown());
     assert_eq!(
         machine.checked_out_in(&clone_of_flutter()),
@@ -76,7 +77,7 @@ async fn deepening_a_shallow_clone_leaves_a_persons_own_branch_where_it_was() {
     )
     .await;
 
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     assert_eq!(machine.shallow_clone_depth(&clone_of_flutter()), None);
     assert_eq!(
         machine.checked_out_in(&clone_of_flutter()),

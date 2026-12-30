@@ -40,6 +40,7 @@ use {
         },
         currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
+        ending::Convergence,
         machine::{
             CommandOutput, ElevatedWork, Exited, FailedExit, OsError, PrivilegeRefusal,
             ReadInvocation, ReadMachine, WriteMachine,
@@ -50,9 +51,10 @@ use {
             },
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
-        planned_run::{PlannedRun, ResolvingRun},
+        planned_run::{PlannedRun, ReplaysTheRecordedRun},
         reporting::{RunKind, RunReport},
         source_reader::SourceReaders,
+        subcommand::{Apply, Plan},
         version::Version,
     },
     estates::ReadAnswer,
@@ -276,7 +278,7 @@ impl MachineWorld {
         match self.enactment() {
             Enactment::Enacted(outcome) => outcome,
             Enactment::Declined => panic!("the scenario declined the change set"),
-            Enactment::ReplacedItself(_) => {
+            Enactment::ReplacedItself { .. } => {
                 panic!("the run was handed to the newer configurator")
             }
         }
@@ -284,14 +286,14 @@ impl MachineWorld {
 
     fn was_declined(&self) -> bool {
         match self.enactment() {
-            Enactment::Enacted(_) | Enactment::ReplacedItself(_) => false,
+            Enactment::Enacted(_) | Enactment::ReplacedItself { .. } => false,
             Enactment::Declined => true,
         }
     }
 
     fn handed_over(&self) -> bool {
         match self.enactment() {
-            Enactment::ReplacedItself(_) => true,
+            Enactment::ReplacedItself { .. } => true,
             Enactment::Enacted(_) | Enactment::Declined => false,
         }
     }
@@ -2275,7 +2277,7 @@ fn an_earlier_run_superseded_the_configurator(world: &mut MachineWorld) {
 
 #[then(expr = "{int} resource(s) is/are reported as held")]
 fn resources_reported_as_held(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().held.len(), expected);
+    assert_eq!(world.outcome().work.held.len(), expected);
 }
 
 #[given(expr = "Alice's machine refuses links for want of a privilege")]
@@ -2314,6 +2316,7 @@ fn alice_was_asked_for_elevation(world: &mut MachineWorld, expected: usize) {
 fn the_run_fails_a_link_refused_a_privilege(world: &mut MachineWorld, name: String) {
     let refused: Vec<OsError> = world
         .outcome()
+        .work
         .failed
         .iter()
         .filter(|failure| failure.resource.name() == name)
@@ -2333,6 +2336,7 @@ fn the_run_fails_a_link_refused_a_privilege(world: &mut MachineWorld, name: Stri
 fn the_run_holds_an_entry_for_declined_elevation(world: &mut MachineWorld, name: String) {
     let reasons: Vec<&HeldReason> = world
         .outcome()
+        .work
         .held
         .iter()
         .filter(|held| held.resource.name() == name)
@@ -2545,7 +2549,7 @@ fn the_run_obtained_the_newer_build(world: &mut MachineWorld) {
     assert!(
         matches!(
             world.loaded_after_updating,
-            Some(Ok(Loaded::ObtainedANewerBuild))
+            Some(Ok(Loaded::ObtainedANewerBuild(_)))
         ),
         "{:?}",
         world.loaded_after_updating
@@ -2850,6 +2854,7 @@ fn the_run_shows_a_binary_blocked(world: &mut MachineWorld, binary: String) {
         .unwrap_or(&binary);
     let because = world
         .outcome()
+        .left
         .blocked
         .iter()
         .find(|blocked| blocked.resource.to_string().contains(shown_as))
@@ -3262,6 +3267,7 @@ fn change_set_does_not_mention(world: &mut MachineWorld, text: String) {
 fn the_run_reports_a_notice_mentioning(world: &mut MachineWorld, text: String) {
     let notices: Vec<String> = world
         .outcome()
+        .work
         .notices
         .iter()
         .map(ToString::to_string)
@@ -3322,28 +3328,34 @@ fn nothing_changed(world: &mut MachineWorld) {
 
 #[then(expr = "the machine is reported as converged")]
 fn machine_reported_converged(world: &mut MachineWorld) {
-    assert!(world.outcome().is_converged(), "{:?}", world.outcome());
+    assert_eq!(
+        world.outcome().convergence(),
+        Convergence::Converged,
+        "{:?}",
+        world.outcome()
+    );
 }
 
 #[then(expr = "the machine is not reported as converged")]
 fn machine_reported_unconverged(world: &mut MachineWorld) {
-    assert!(!world.outcome().is_converged());
+    assert_eq!(world.outcome().convergence(), Convergence::Unconverged);
 }
 
 #[then(expr = "{int} resource(s) is/are reported as failed")]
 fn resources_failed(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().failed.len(), expected);
+    assert_eq!(world.outcome().work.failed.len(), expected);
 }
 
 #[then(expr = "{int} resource(s) is/are reported as blocked")]
 fn resources_blocked(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().blocked.len(), expected);
+    assert_eq!(world.outcome().left.blocked.len(), expected);
 }
 
 #[then(expr = "the outcome names the cargo workspace in the dotfiles repository as uncloned")]
 fn outcome_names_the_workspace_as_uncloned(world: &mut MachineWorld) {
     let uncloned: Vec<&CargoWorkspace> = world
         .outcome()
+        .left
         .uncloned
         .iter()
         .map(|workspace| workspace.declared())
@@ -3359,13 +3371,13 @@ fn outcome_names_the_workspace_as_uncloned(world: &mut MachineWorld) {
 
 #[then(expr = "the outcome names no workspace as uncloned")]
 fn outcome_names_no_workspace_as_uncloned(world: &mut MachineWorld) {
-    let uncloned = &world.outcome().uncloned;
+    let uncloned = &world.outcome().left.uncloned;
     assert!(uncloned.is_empty(), "{uncloned:?}");
 }
 
 #[then(expr = "{int} resource(s) is/are reported as not having taken")]
 fn resources_unverified(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().unverified.len(), expected);
+    assert_eq!(world.outcome().left.unverified.len(), expected);
 }
 
 #[then(expr = "Alice's own file at {string} is still there")]
@@ -3708,13 +3720,12 @@ fn on_a_workstation(class: MachineClass) -> Labels {
 }
 
 impl MachineWorld {
-    fn resolve_the_run(
+    fn resolve_the_run<Run: ReplaysTheRecordedRun>(
         &mut self,
-        run: ResolvingRun,
         named_labels: Option<Labels>,
         named_sources: Vec<ConfigurationSource>,
     ) {
-        match PlannedRun::resolved(run, named_labels, named_sources, &self.machine) {
+        match PlannedRun::resolved::<Run>(named_labels, named_sources, &self.machine) {
             Ok(planned) => self.planned_run = Some(planned),
             Err(refusal) => self.loading_error = Some(refusal.to_string()),
         }
@@ -3723,28 +3734,24 @@ impl MachineWorld {
 
 #[when(expr = "Alice plans naming neither a machine nor a source")]
 fn alice_plans_naming_nothing(world: &mut MachineWorld) {
-    world.resolve_the_run(ResolvingRun::Plan, None, Vec::new());
+    world.resolve_the_run::<Plan>(None, Vec::new());
 }
 
 #[when(expr = "Alice applies naming neither a machine nor a source")]
 fn alice_applies_naming_nothing(world: &mut MachineWorld) {
-    world.resolve_the_run(ResolvingRun::Apply, None, Vec::new());
+    world.resolve_the_run::<Apply>(None, Vec::new());
 }
 
 #[when(expr = "Alice plans a personal machine naming no source")]
 fn alice_plans_a_personal_machine_naming_no_source(world: &mut MachineWorld) {
-    world.resolve_the_run(
-        ResolvingRun::Plan,
-        Some(on_a_workstation(MachineClass::Personal)),
-        Vec::new(),
-    );
+    world.resolve_the_run::<Plan>(Some(on_a_workstation(MachineClass::Personal)), Vec::new());
 }
 
 #[when(expr = "Alice plans naming only the source {string}")]
 fn alice_plans_naming_only_a_source(world: &mut MachineWorld, source: String) {
     let named = ConfigurationSource::of_recorded(&RecordedSource::from(source))
         .expect("a source written in full");
-    world.resolve_the_run(ResolvingRun::Plan, None, vec![named]);
+    world.resolve_the_run::<Plan>(None, vec![named]);
 }
 
 #[then(expr = "planning/applying is refused")]

@@ -4,6 +4,7 @@ use crate::fake_machine::{FakeMachine, ScriptedSignIn};
 use dotfiles_configurator::{
     confirmation::Asking,
     convergence::ChangeSet,
+    ending::Convergence,
     machine::{
         ReadMachine,
         release_reading::{ReleaseAsset, ReleaseReading},
@@ -396,12 +397,18 @@ fn a_converged_change_set() -> ChangeSet {
 fn a_plan_finding_nothing_to_change_but_a_sign_in_due_is_not_converged() {
     let prerequisites = standing_of_one_estate(SignInStanding::Expired);
 
-    assert!(!prerequisites.leave_a_plan_converged(&a_converged_change_set()));
+    assert_eq!(
+        prerequisites.convergence_of_a_plan(&a_converged_change_set()),
+        Convergence::Unconverged
+    );
 }
 
 #[test]
 fn a_plan_finding_nothing_to_change_and_every_sign_in_held_is_converged() {
     let prerequisites = standing_of_one_estate(SignInStanding::Held);
 
-    assert!(prerequisites.leave_a_plan_converged(&a_converged_change_set()));
+    assert_eq!(
+        prerequisites.convergence_of_a_plan(&a_converged_change_set()),
+        Convergence::Converged
+    );
 }

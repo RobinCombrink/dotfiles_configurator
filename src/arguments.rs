@@ -3,6 +3,7 @@ use {
         configuration::{Host, Labels, MachineClass},
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         currency::{SelfReplacement, this_build},
+        handover::Handover,
         machine::{ElevatedBatch, local::elevation},
         version::Version,
     },
@@ -231,21 +232,15 @@ impl Arguments {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CarriedAnswer {
-    ChangeSetConfirmed,
-    Nothing,
-}
-
 pub fn successor_arguments(
     own_arguments: impl IntoIterator<Item = OsString>,
     arguments: &ApplyArguments,
-    carried: CarriedAnswer,
+    handover: &Handover,
 ) -> Vec<OsString> {
     let mut successor: Vec<OsString> = own_arguments.into_iter().collect();
     successor.push(OsString::from("--replaced"));
     successor.push(OsString::from(this_build().to_string()));
-    if carried == CarriedAnswer::ChangeSetConfirmed && !arguments.yes {
+    if handover.confirms_the_change_set() && !arguments.yes {
         successor.push(OsString::from("--yes"));
     }
     successor

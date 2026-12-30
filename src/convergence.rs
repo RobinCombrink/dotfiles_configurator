@@ -34,7 +34,7 @@ pub mod source_reading;
 pub mod withdrawal;
 
 pub use {
-    apply::{ApplyOutcome, Enactment},
+    apply::{ApplyOutcome, Enactment, LeftStanding, WorkDone},
     assess::{SourceReadings, assess},
     converge::install_release,
     lane::Lane,

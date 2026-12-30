@@ -2,14 +2,15 @@
 
 pub mod apply_lock;
 pub mod arguments;
-pub mod conclusion;
 pub mod configuration;
 pub mod configuration_source;
 pub mod confirmation;
 pub mod convergence;
 pub mod currency;
 pub mod desired_state;
+pub mod ending;
 pub mod github;
+pub mod handover;
 pub mod machine;
 pub mod newer_build;
 pub mod planned_run;
@@ -17,6 +18,7 @@ pub mod prerequisite;
 pub mod reporting;
 pub mod repositories_root;
 pub mod source_reader;
+pub mod subcommand;
 mod tool_directory;
 pub mod version;
 

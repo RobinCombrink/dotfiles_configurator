@@ -34,8 +34,8 @@ async fn applying_to(machine: &FakeMachine, tool_directory: &Path) -> Result<usi
     .expect("an apply that runs");
 
     match enactment {
-        Enactment::Enacted(outcome) => Ok(outcome.converged.len()),
-        Enactment::Declined | Enactment::ReplacedItself(_) => panic!("{enactment:?}"),
+        Enactment::Enacted(outcome) => Ok(outcome.work.converged.len()),
+        Enactment::Declined | Enactment::ReplacedItself { .. } => panic!("{enactment:?}"),
     }
 }
 

@@ -1,6 +1,7 @@
 use std::{
     fmt::Display,
     io::{IsTerminal, Write},
+    marker::PhantomData,
 };
 
 /// What a person says about the change set they have been shown. Anything but a plain yes leaves
@@ -30,6 +31,45 @@ impl From<&str> for Confirmation {
 
 pub trait Confirm {
     fn confirmation(&self, question: &str) -> Confirmation;
+}
+
+/// A yes to one question, which only putting that question to someone gives.
+///
+/// ```
+/// # use dotfiles_configurator::confirmation::{EnactTheChangeSet, Operator, Question, Yes};
+/// let yes: Option<Yes<EnactTheChangeSet>> =
+///     EnactTheChangeSet::put_to(&Operator::AnsweredInAdvance);
+/// assert!(yes.is_some());
+/// ```
+#[derive(Debug)]
+#[must_use = "what was agreed to happens only where the yes is spent"]
+pub struct Yes<Asked>(PhantomData<Asked>);
+
+pub trait Question: Sized {
+    const WORDS: &'static str;
+
+    fn put_to(operator: &impl Confirm) -> Option<Yes<Self>> {
+        match operator.confirmation(Self::WORDS) {
+            Confirmation::Proceed => Some(Yes(PhantomData)),
+            Confirmation::Declined => None,
+        }
+    }
+}
+
+// ADR 0013
+#[derive(Debug)]
+pub struct EnactTheChangeSet;
+
+impl Question for EnactTheChangeSet {
+    const WORDS: &'static str = "Enact this change set?";
+}
+
+// ADR 0019
+#[derive(Debug)]
+pub struct ObtainTheNewerBuild;
+
+impl Question for ObtainTheNewerBuild {
+    const WORDS: &'static str = "Obtain the newer build and read again?";
 }
 
 /// Who answers the questions a run puts before it changes anything: `--yes` in a person's place,

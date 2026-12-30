@@ -9,7 +9,7 @@ use {
             VariableName, VariableValue,
         },
         confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
+        convergence::{ApplyOutcome, Enactment, WorkDone, apply::apply},
         currency::SelfReplacement,
         machine::{
             ReadMachine, superseded_name,
@@ -25,7 +25,7 @@ use {
     },
 };
 
-async fn handed_over_by(machine: &FakeMachine, resources: Vec<Resource>) -> ApplyOutcome {
+async fn handed_over_by(machine: &FakeMachine, resources: Vec<Resource>) -> WorkDone {
     let reporting = Reporting::opening(RunKind::Apply);
     let enactment = apply(
         reporting.alone(),
@@ -40,7 +40,7 @@ async fn handed_over_by(machine: &FakeMachine, resources: Vec<Resource>) -> Appl
     .expect("an apply that runs");
 
     match enactment {
-        Enactment::ReplacedItself(outcome) => *outcome,
+        Enactment::ReplacedItself { work, .. } => *work,
         Enactment::Enacted(_) | Enactment::Declined => panic!("{enactment:?}"),
     }
 }
@@ -51,7 +51,7 @@ async fn a_run_that_changed_the_environment_says_so_before_a_newer_build_carries
     let machine = FakeMachine::default();
     machine.publish_a_newer_configurator_once_set(&editor, "10.0.0");
 
-    let outcome = handed_over_by(
+    let work = handed_over_by(
         &machine,
         vec![Resource::EnvironmentVariable(
             EnvironmentVariable::Variable(Variable {
@@ -62,7 +62,7 @@ async fn a_run_that_changed_the_environment_says_so_before_a_newer_build_carries
     )
     .await;
 
-    assert_eq!(outcome.notices, vec![Notice::EnvironmentChanged]);
+    assert_eq!(work.notices, vec![Notice::EnvironmentChanged]);
 }
 
 #[tokio::test]
@@ -70,9 +70,9 @@ async fn a_run_that_left_the_environment_alone_hands_over_without_a_notice() {
     let machine = FakeMachine::default();
     machine.publish_a_newer_configurator("10.0.0");
 
-    let outcome = handed_over_by(&machine, Vec::new()).await;
+    let work = handed_over_by(&machine, Vec::new()).await;
 
-    assert_eq!(outcome.notices, Vec::<Notice>::new());
+    assert_eq!(work.notices, Vec::<Notice>::new());
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -165,6 +165,7 @@ fn applying(machine: &FakeMachine) -> ApplyOutcome {
 
 fn superseded_images_named(outcome: &ApplyOutcome) -> Vec<PathBuf> {
     outcome
+        .work
         .notices
         .iter()
         .filter_map(|notice| match notice {

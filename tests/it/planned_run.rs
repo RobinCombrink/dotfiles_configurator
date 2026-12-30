@@ -3,7 +3,8 @@ use dotfiles_configurator::{
     configuration::{Host, Labels, MachineClass, RecordedSource},
     configuration_source::ConfigurationSource,
     machine::ReadMachine,
-    planned_run::{PlannedRun, ResolvingRun},
+    planned_run::PlannedRun,
+    subcommand::{Apply, Plan},
 };
 use machine_manifest_document::MachineManifest;
 
@@ -55,8 +56,8 @@ fn a_bare_run_replays_both_labels_a_version_2_manifest_records() {
     let machine = FakeMachine::default();
     holding_a_version_2_manifest(&machine, "work", "cloud");
 
-    let planned = PlannedRun::resolved(ResolvingRun::Apply, None, Vec::new(), &machine)
-        .expect("a recorded run");
+    let planned =
+        PlannedRun::resolved::<Apply>(None, Vec::new(), &machine).expect("a recorded run");
 
     assert_eq!(
         planned,
@@ -75,8 +76,7 @@ fn a_bare_run_on_a_version_1_manifest_reads_its_host_as_a_workstation() {
     let machine = FakeMachine::default();
     holding_a_version_1_manifest(&machine, "personal");
 
-    let planned = PlannedRun::resolved(ResolvingRun::Plan, None, Vec::new(), &machine)
-        .expect("a recorded run");
+    let planned = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine).expect("a recorded run");
 
     assert_eq!(
         planned.labels,
@@ -96,8 +96,8 @@ fn labels_named_together_are_used_over_the_ones_recorded() {
         host: Host::Workstation,
     };
 
-    let planned = PlannedRun::resolved(ResolvingRun::Apply, Some(named), Vec::new(), &machine)
-        .expect("a named run");
+    let planned =
+        PlannedRun::resolved::<Apply>(Some(named), Vec::new(), &machine).expect("a named run");
 
     assert_eq!(planned.labels, named);
 }
@@ -107,7 +107,7 @@ fn a_bare_run_with_no_manifest_asks_for_the_machine_and_host_together() {
     let machine = FakeMachine::default();
     machine.forget_the_machine_manifest();
 
-    let refusal = PlannedRun::resolved(ResolvingRun::Apply, None, Vec::new(), &machine)
+    let refusal = PlannedRun::resolved::<Apply>(None, Vec::new(), &machine)
         .expect_err("nothing recorded the run");
 
     let said = refusal.to_string();

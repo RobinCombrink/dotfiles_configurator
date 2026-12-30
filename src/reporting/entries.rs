@@ -239,13 +239,18 @@ pub struct Closing {
     pub converged: usize,
     pub failed: usize,
     pub held: usize,
-    pub blocked: Vec<(Entry, String)>,
-    pub uncloned: Vec<String>,
-    pub did_not_take: Vec<(Entry, String)>,
     pub removed: usize,
     pub migrated: Vec<String>,
     pub notices: Vec<String>,
     pub passes: usize,
+    pub left_standing: Option<StillStanding>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StillStanding {
+    pub blocked: Vec<(Entry, String)>,
+    pub uncloned: Vec<String>,
+    pub did_not_take: Vec<(Entry, String)>,
 }
 
 struct Elapsed(Duration);
@@ -459,14 +464,21 @@ impl Display for Tally<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{} converged, {} failed, {} held, {} still blocked, {} still uncloned, {} did not \
-             take, {} removed, {} migrated, over {} pass(es) in {}",
-            self.closing.converged,
-            self.closing.failed,
-            self.closing.held,
-            self.closing.blocked.len(),
-            self.closing.uncloned.len(),
-            self.closing.did_not_take.len(),
+            "{} converged, {} failed, {} held, ",
+            self.closing.converged, self.closing.failed, self.closing.held,
+        )?;
+        if let Some(standing) = &self.closing.left_standing {
+            write!(
+                formatter,
+                "{} still blocked, {} still uncloned, {} did not take, ",
+                standing.blocked.len(),
+                standing.uncloned.len(),
+                standing.did_not_take.len(),
+            )?;
+        }
+        write!(
+            formatter,
+            "{} removed, {} migrated, over {} pass(es) in {}",
             self.closing.removed,
             self.closing.migrated.len(),
             self.closing.passes,
@@ -661,10 +673,11 @@ impl<C: Clock> Presentation<C> {
         }
 
         let mut written_down = Vec::new();
-        for (entry, reason) in &closing.blocked {
+        let standing = closing.left_standing.clone().unwrap_or_default();
+        for (entry, reason) in &standing.blocked {
             written_down.push(self.ended(entry, Ending::Blocked(reason.clone()), at));
         }
-        for (entry, reason) in &closing.did_not_take {
+        for (entry, reason) in &standing.did_not_take {
             written_down.push(self.did_not_take(entry, reason.clone(), at));
         }
 
@@ -673,7 +686,7 @@ impl<C: Clock> Presentation<C> {
             duration: at.saturating_duration_since(self.board.began),
         }
         .to_string();
-        let mut afterwards: Vec<String> = closing
+        let mut afterwards: Vec<String> = standing
             .uncloned
             .iter()
             .map(|workspace| {

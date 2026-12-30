@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     configuration::GitHubRepository,
+    confirmation::{EnactTheChangeSet, ObtainTheNewerBuild, Operator, Question, Yes},
     currency::SelfReplacement,
     machine::{ContentDigest, ElevatedWork},
 };
@@ -234,14 +235,23 @@ fn an_apply_answered_in_advance_is_not_asked_to_confirm() {
 }
 
 fn successor_of(own_arguments: &[&str]) -> Vec<OsString> {
-    successor_carrying(own_arguments, CarriedAnswer::ChangeSetConfirmed)
+    successor_handed(own_arguments, &after_a_yes_to(EnactTheChangeSet::put_to))
 }
 
-fn successor_carrying(own_arguments: &[&str], carried: CarriedAnswer) -> Vec<OsString> {
+fn after_a_yes_to<Asked>(put: impl Fn(&Operator) -> Option<Yes<Asked>>) -> Handover
+where
+    Handover: From<Yes<Asked>>,
+{
+    put(&Operator::AnsweredInAdvance)
+        .map(Handover::from)
+        .expect("an operator answering in advance says yes")
+}
+
+fn successor_handed(own_arguments: &[&str], handover: &Handover) -> Vec<OsString> {
     successor_arguments(
         own_arguments.iter().map(OsString::from),
         &apply_arguments(own_arguments),
-        carried,
+        handover,
     )
 }
 
@@ -334,9 +344,9 @@ fn the_build_that_replaced_a_run_may_not_replace_itself_again() {
 #[test]
 fn a_build_obtained_to_read_a_newer_configuration_still_asks_to_enact_its_change_set() {
     assert!(
-        !parsed(successor_carrying(
+        !parsed(successor_handed(
             &["apply", "--machine", "personal", "--host", "workstation"],
-            CarriedAnswer::Nothing
+            &after_a_yes_to(ObtainTheNewerBuild::put_to)
         ))
         .yes
     );
@@ -345,9 +355,9 @@ fn a_build_obtained_to_read_a_newer_configuration_still_asks_to_enact_its_change
 #[test]
 fn a_build_obtained_to_read_a_newer_configuration_may_not_obtain_another() {
     assert_eq!(
-        parsed(successor_carrying(
+        parsed(successor_handed(
             &["apply", "--machine", "personal", "--host", "workstation"],
-            CarriedAnswer::Nothing
+            &after_a_yes_to(ObtainTheNewerBuild::put_to)
         ))
         .self_replacement,
         SelfReplacement::Spent {

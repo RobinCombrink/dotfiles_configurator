@@ -1,12 +1,13 @@
 use {
     crate::{
         configuration_source::load_desired_state,
-        confirmation::{Confirm, Confirmation},
+        confirmation::{Confirm, ObtainTheNewerBuild, Question},
         convergence::install_release,
         currency::{
             SelfReplacement, own_currency, own_release, own_release_repository, this_build,
         },
         desired_state::DesiredState,
+        handover::Handover,
         machine::{Placement, WriteMachine},
         planned_run::PlannedRun,
         reporting::RunReport,
@@ -32,10 +33,8 @@ pub fn still_unreadable_by_the_newest_build(refusal: &impl Display, replaced: &V
 pub enum Loaded {
     Read(DesiredState),
     DeclinedTheNewerBuild,
-    ObtainedANewerBuild,
+    ObtainedANewerBuild(Handover),
 }
-
-const OBTAIN_A_NEWER_BUILD: &str = "Obtain the newer build and read again?";
 
 // ADR 0019
 pub async fn load_after_updating_if_it_must(
@@ -71,13 +70,13 @@ A newer build from {} can read it, and installing it replaces the one running no
         own_release_repository()
     ));
 
-    if operator.confirmation(OBTAIN_A_NEWER_BUILD) == Confirmation::Declined {
+    let Some(yes) = ObtainTheNewerBuild::put_to(operator) else {
         report.announce("Declined. Nothing on this machine was changed.");
         return Ok(Loaded::DeclinedTheNewerBuild);
-    }
+    };
 
     obtain_a_newer_build(machine).await?;
-    Ok(Loaded::ObtainedANewerBuild)
+    Ok(Loaded::ObtainedANewerBuild(Handover::from(yes)))
 }
 
 async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {

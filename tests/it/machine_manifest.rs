@@ -7,8 +7,9 @@ use dotfiles_configurator::{
     configuration::{Host, Labels, MachineClass, MachineManifest},
     convergence::{DriftReason, plan},
     desired_state::DesiredState,
-    planned_run::{PlannedRun, ResolvingRun},
+    planned_run::PlannedRun,
     reporting::RunKind,
+    subcommand::Apply,
 };
 use machine_manifest_document::EitherGeneration;
 
@@ -100,8 +101,8 @@ async fn a_bare_run_after_an_apply_over_a_version_1_manifest_replays_both_labels
     let manifest = work_manifest_on(Host::Cloud);
 
     applied(manifest.clone(), &machine).await;
-    let planned = PlannedRun::resolved(ResolvingRun::Apply, None, Vec::new(), &machine)
-        .expect("a recorded run");
+    let planned =
+        PlannedRun::resolved::<Apply>(None, Vec::new(), &machine).expect("a recorded run");
 
     assert_eq!(planned.labels, manifest.labels);
 }

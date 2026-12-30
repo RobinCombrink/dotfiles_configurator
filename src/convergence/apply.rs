@@ -3,7 +3,7 @@ use {
         apply_lock::ApplyLock,
         configuration::{Identity, Migration, Notice, Resource, ResourceKind},
         configuration_source::WriteSource,
-        confirmation::{Confirm, Confirmation},
+        confirmation::{Confirm, EnactTheChangeSet, Question, Yes},
         convergence::{
             Blocked, Change, ChangeSet, HeldReason, Lane, Obstacle, SourceReadings,
             build_stage::{self, BuiltMembers},
@@ -13,12 +13,14 @@ use {
         },
         currency::{self, SelfReplacement},
         desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace},
+        ending::Convergence,
+        handover::Handover,
         machine::{
             ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement, PrivilegeRefusal,
             ReadMachine, WriteMachine, build_reading::BuiltMember,
         },
         prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
-        reporting::{Closing, Entry, EntryOutcome, RunReport},
+        reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
     anyhow::anyhow,
     estates::Account,
@@ -47,16 +49,12 @@ pub struct Held {
     pub reason: HeldReason,
 }
 
-#[derive(Debug)]
-pub struct ApplyOutcome {
+#[derive(Debug, Default)]
+pub struct WorkDone {
     pub converged: Vec<ChangeSetResource>,
     pub failed: Vec<Failure>,
     pub held: Vec<Held>,
-    pub blocked: Vec<Blocked>,
-    pub uncloned: Vec<ResolvedWorkspace>,
-    pub unverified: Vec<Change>,
     pub removed: Vec<Withdrawal>,
-    pub unremoved: Vec<Withdrawal>,
     pub notices: Vec<Notice>,
     pub migrated: Vec<Migration>,
     pub unsigned: Vec<UnsignedIn>,
@@ -64,29 +62,58 @@ pub struct ApplyOutcome {
     pub passes: usize,
 }
 
-impl ApplyOutcome {
-    pub fn is_converged(&self) -> bool {
+#[derive(Debug)]
+pub struct LeftStanding {
+    pub blocked: Vec<Blocked>,
+    pub uncloned: Vec<ResolvedWorkspace>,
+    pub unverified: Vec<Change>,
+    pub unremoved: Vec<Withdrawal>,
+}
+
+#[derive(Debug)]
+pub struct ApplyOutcome {
+    pub work: WorkDone,
+    pub left: LeftStanding,
+}
+
+impl WorkDone {
+    fn left_nothing_undone(&self) -> bool {
         self.failed.is_empty()
             && self.held.is_empty()
-            && self.blocked.is_empty()
-            && self.uncloned.is_empty()
-            && self.unverified.is_empty()
-            && self.unremoved.is_empty()
             && self.unsigned.is_empty()
             && self.unassessed.is_empty()
     }
-}
 
-impl ApplyOutcome {
     fn closing(&self) -> Closing {
         Closing {
             converged: self.converged.len(),
-            failed: self.failed.len()
-                + self.unremoved.len()
-                + self.unsigned.len()
-                + self.unassessed.len(),
+            failed: self.failed.len() + self.unsigned.len() + self.unassessed.len(),
             held: self.held.len(),
             removed: self.removed.len(),
+            migrated: self.migrated.iter().map(ToString::to_string).collect(),
+            notices: self
+                .notices
+                .iter()
+                .map(ToString::to_string)
+                .chain(self.unsigned.iter().map(ToString::to_string))
+                .chain(self.unassessed.iter().map(ToString::to_string))
+                .collect(),
+            passes: self.passes,
+            left_standing: None,
+        }
+    }
+}
+
+impl LeftStanding {
+    fn is_empty(&self) -> bool {
+        self.blocked.is_empty()
+            && self.uncloned.is_empty()
+            && self.unverified.is_empty()
+            && self.unremoved.is_empty()
+    }
+
+    fn still_standing(&self) -> StillStanding {
+        StillStanding {
             blocked: self
                 .blocked
                 .iter()
@@ -103,15 +130,24 @@ impl ApplyOutcome {
                     )
                 })
                 .collect(),
-            migrated: self.migrated.iter().map(ToString::to_string).collect(),
-            notices: self
-                .notices
-                .iter()
-                .map(ToString::to_string)
-                .chain(self.unsigned.iter().map(ToString::to_string))
-                .chain(self.unassessed.iter().map(ToString::to_string))
-                .collect(),
-            passes: self.passes,
+        }
+    }
+}
+
+impl ApplyOutcome {
+    pub fn convergence(&self) -> Convergence {
+        match self.work.left_nothing_undone() && self.left.is_empty() {
+            true => Convergence::Converged,
+            false => Convergence::Unconverged,
+        }
+    }
+
+    fn closing(&self) -> Closing {
+        let work = self.work.closing();
+        Closing {
+            failed: work.failed + self.left.unremoved.len(),
+            left_standing: Some(self.left.still_standing()),
+            ..work
         }
     }
 }
@@ -120,23 +156,24 @@ impl ApplyOutcome {
 pub enum Enactment {
     Enacted(Box<ApplyOutcome>),
     Declined,
-    ReplacedItself(Box<ApplyOutcome>),
+    ReplacedItself {
+        work: Box<WorkDone>,
+        handover: Handover,
+    },
 }
 
-const ENACT_THE_CHANGE_SET: &str = "Enact this change set?";
-
-fn confirming(
+fn confirmed_by(
+    operator: &impl Confirm,
     change_set: &ChangeSet,
     report: &RunReport,
-    operator: &impl Confirm,
     signed_in: &[Account],
-) -> Option<Enactment> {
+) -> Option<Yes<EnactTheChangeSet>> {
     report.announce(&change_set.to_string());
-    if operator.confirmation(ENACT_THE_CHANGE_SET) == Confirmation::Declined {
+    let answer = EnactTheChangeSet::put_to(operator);
+    if answer.is_none() {
         report.announce(&declined_after(signed_in));
-        return Some(Enactment::Declined);
     }
-    None
+    answer
 }
 
 fn declined_after(signed_in: &[Account]) -> String {
@@ -167,25 +204,22 @@ pub async fn apply(
 
     let (first_change_set, first_readings) = plan(desired_state, machine, report).await?;
 
-    let mut confirmed = false;
+    let mut confirmed = None;
     if first_change_set.would_enact_something() {
-        if let Some(declined) = confirming(&first_change_set, report, operator, &[]) {
-            return Ok(declined);
-        }
-        confirmed = true;
+        let Some(yes) = confirmed_by(operator, &first_change_set, report, &[]) else {
+            return Ok(Enactment::Declined);
+        };
+        confirmed = Some(yes);
     }
 
-    let mut unsigned: Vec<UnsignedIn> = Vec::new();
+    let mut work = WorkDone {
+        migrated: desired_state.migrations.clone(),
+        ..WorkDone::default()
+    };
     let mut signed_in: Vec<Account> = Vec::new();
-    let mut unassessed: Vec<UnassessedSignIn>;
     let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
-    let mut converged: Vec<ChangeSetResource> = Vec::new();
-    let mut failed: Vec<Failure> = Vec::new();
-    let mut held: Vec<Held> = Vec::new();
     let mut handled: BTreeSet<Handled> = BTreeSet::new();
-    let mut removed: Vec<Withdrawal> = Vec::new();
     let mut attempted_withdrawals: BTreeSet<Withdrawal> = BTreeSet::new();
-    let mut passes = 0;
 
     for migration in &desired_state.migrations {
         let _doing = report.doing(format!("rewriting {migration}"));
@@ -198,21 +232,25 @@ pub async fn apply(
             sign_ins.converged_in_pass(machine, &mut signed_in_or_tried, &mut |line| {
                 report.announce(line)
             });
-        unsigned.extend(sign_ins_of_this_pass.unsigned);
+        work.unsigned.extend(sign_ins_of_this_pass.unsigned);
         signed_in.extend(sign_ins_of_this_pass.signed_in);
-        unassessed = sign_ins_of_this_pass.unassessed;
+        work.unassessed = sign_ins_of_this_pass.unassessed;
         let (change_set, readings) =
             match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
                 (Some(already_planned), false) => already_planned,
                 _ => plan(desired_state, machine, report).await?,
             };
-        if !confirmed && change_set.would_enact_something() {
-            if let Some(declined) = confirming(&change_set, report, operator, &signed_in) {
-                return Ok(declined);
+        work.passes += 1;
+        let yes = match confirmed.take() {
+            Some(yes) => yes,
+            None if change_set.would_enact_something() => {
+                match confirmed_by(operator, &change_set, report, &signed_in) {
+                    Some(yes) => yes,
+                    None => return Ok(Enactment::Declined),
+                }
             }
-            confirmed = true;
-        }
-        passes += 1;
+            None => break change_set,
+        };
 
         let pass = attempt(
             &change_set,
@@ -225,76 +263,60 @@ pub async fn apply(
         )
         .await;
         report.note(&format!(
-            "pass {passes} converged {} resource(s)",
+            "pass {} converged {} resource(s)",
+            work.passes,
             pass.converged.len()
         ));
 
+        let productive = !pass.converged.is_empty() || !pass.withdrawn.removed.is_empty();
+        attempted_withdrawals.extend(pass.withdrawn.attempted);
+        handled.extend(pass.handled);
+        work.removed.extend(pass.withdrawn.removed);
+        work.converged.extend(pass.converged);
+        work.failed.extend(pass.failed);
+        work.held.extend(pass.held);
+
         if pass.replaced_itself {
-            converged.extend(pass.converged);
-            failed.extend(pass.failed);
-            held.extend(pass.held);
-            let handed_over = ApplyOutcome {
-                notices: notice_of_an_environment_change(&converged)
-                    .into_iter()
-                    .collect(),
-                converged,
-                failed,
-                held,
-                blocked: Vec::new(),
-                uncloned: Vec::new(),
-                unverified: Vec::new(),
-                removed,
-                unremoved: Vec::new(),
-                migrated: desired_state.migrations.clone(),
-                unsigned,
-                unassessed,
-                passes,
-            };
-            report.conclude(handed_over.closing());
+            work.notices
+                .extend(notice_of_an_environment_change(&work.converged));
+            report.conclude(work.closing());
             report.announce(&format!(
                 "Installed the latest release over {}. The rest of this run belongs to it.",
                 currency::this_build()
             ));
-            return Ok(Enactment::ReplacedItself(Box::new(handed_over)));
+            return Ok(Enactment::ReplacedItself {
+                work: Box::new(work),
+                handover: Handover::from(yes),
+            });
         }
-
-        let productive = !pass.converged.is_empty() || !pass.withdrawn.removed.is_empty();
-        attempted_withdrawals.extend(pass.withdrawn.attempted);
-        removed.extend(pass.withdrawn.removed);
-        handled.extend(pass.handled);
-        converged.extend(pass.converged);
-        failed.extend(pass.failed);
-        held.extend(pass.held);
 
         if !productive {
             break change_set;
         }
+        confirmed = Some(yes);
     };
 
     let unverified = change_set
         .changes
         .iter()
-        .filter(|change| converged.contains(&change.resource) && change.resource.can_be_read_back())
+        .filter(|change| {
+            work.converged.contains(&change.resource) && change.resource.can_be_read_back()
+        })
         .cloned()
         .collect();
 
-    let mut notices = change_set.notices;
-    notices.extend(notice_of_an_environment_change(&converged));
+    work.notices = change_set.notices;
+    work.notices
+        .extend(notice_of_an_environment_change(&work.converged));
 
     let outcome = ApplyOutcome {
-        converged,
-        failed,
-        held,
-        blocked: change_set.blocked,
-        uncloned: change_set.uncloned,
-        unverified,
-        removed,
-        unremoved: change_set.withdrawals,
-        notices,
-        migrated: desired_state.migrations.clone(),
-        unsigned,
-        unassessed,
-        passes,
+        work,
+        left: LeftStanding {
+            blocked: change_set.blocked,
+            uncloned: change_set.uncloned,
+            unverified,
+            unremoved: change_set.withdrawals,
+        },
     };
     report.conclude(outcome.closing());
     Ok(Enactment::Enacted(Box::new(outcome)))
@@ -996,3 +1018,6 @@ fn failed(change: &Change, entry: &Entry, error: anyhow::Error, report: &RunRepo
     report.entry_finished(entry, EntryOutcome::Failed { reason });
     Attempted::Failed(FailureReason::Error(error))
 }
+
+#[cfg(test)]
+mod tests;

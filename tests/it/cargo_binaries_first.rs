@@ -201,6 +201,7 @@ async fn applied(machine: &FakeMachine) -> ApplyOutcome {
 
 fn converged_cargo_binaries_first(outcome: &ApplyOutcome) -> bool {
     outcome
+        .work
         .converged
         .contains(&ChangeSetResource::CargoBinariesFirst)
 }
@@ -257,6 +258,7 @@ async fn a_declined_elevation_holds_cargo_binaries_first_and_lets_the_rest_conve
     let outcome = applied(&machine).await;
 
     let held: Vec<(&ChangeSetResource, &HeldReason)> = outcome
+        .work
         .held
         .iter()
         .map(|held| (&held.resource, &held.reason))
@@ -287,6 +289,7 @@ async fn an_unrunnable_elevated_batch_fails_cargo_binaries_first_and_lets_the_re
     let outcome = applied(&machine).await;
 
     let failed: Vec<&ChangeSetResource> = outcome
+        .work
         .failed
         .iter()
         .map(|failure| &failure.resource)
@@ -294,7 +297,7 @@ async fn an_unrunnable_elevated_batch_fails_cargo_binaries_first_and_lets_the_re
     assert_eq!(
         (
             failed,
-            outcome.held.len(),
+            outcome.work.held.len(),
             machine.environment_variable(&VariableName::try_from("EDITOR").unwrap()),
             machine.machine_search_path(),
         ),

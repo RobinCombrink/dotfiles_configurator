@@ -13,6 +13,7 @@ use crate::{
     configuration::{AssetPattern, GitHubRepository, RepositoryName},
     confirmation::Asking,
     convergence::ChangeSet,
+    ending::Convergence,
     machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
 };
 
@@ -193,8 +194,11 @@ impl Display for Prerequisites {
 }
 
 impl Prerequisites {
-    pub fn leave_a_plan_converged(&self, change_set: &ChangeSet) -> bool {
-        change_set.is_converged() && self.are_met()
+    pub fn convergence_of_a_plan(&self, change_set: &ChangeSet) -> Convergence {
+        match change_set.is_converged() && self.are_met() {
+            true => Convergence::Converged,
+            false => Convergence::Unconverged,
+        }
     }
 
     pub fn are_met(&self) -> bool {

@@ -1,0 +1,138 @@
+use {
+    super::{Subcommand, Surroundings},
+    crate::{
+        apply_lock::{ApplyLock, Untaken},
+        arguments::{ApplyArguments, successor_arguments},
+        confirmation::{Asking, Operator},
+        convergence::apply::{Enactment, apply},
+        currency::own_currency,
+        ending::{ApplyEnding, Successor},
+        handover::Handover,
+        machine::{ReadMachine, local::LocalMachine},
+        newer_build::{Loaded, load_after_updating_if_it_must},
+        planned_run::{PlannedRun, ReplaysTheRecordedRun},
+        prerequisite::{self, SigningIn},
+        reporting::{RunKind, RunReport},
+        source_reader::readers_applying,
+    },
+    anyhow::{Context, Result, anyhow},
+};
+
+pub struct Apply(pub ApplyArguments);
+
+impl ReplaysTheRecordedRun for Apply {
+    const NAMING_NO_MACHINE: &'static str = "An apply naming no machine applies";
+}
+
+impl Subcommand for Apply {
+    const KIND: RunKind = RunKind::Apply;
+    type Ending = ApplyEnding;
+
+    async fn run(self, surroundings: &Surroundings, report: &RunReport) -> Result<ApplyEnding> {
+        let Self(arguments) = self;
+        let alone = match ApplyLock::taken(&surroundings.tool_directory) {
+            Ok(alone) => alone,
+            Err(refusal @ Untaken::AnotherApplyIsRunning) => {
+                report.announce(&refusal.to_string());
+                return Ok(ApplyEnding::DidNothing);
+            }
+            Err(Untaken::Unacquirable(unacquirable)) => return Err(unacquirable.into()),
+        };
+        let operator = match Operator::of_this_run(arguments.yes) {
+            Ok(operator) => operator,
+            Err(refusal) => {
+                report.announce(&refusal.to_string());
+                return Ok(ApplyEnding::DidNothing);
+            }
+        };
+        let machine = LocalMachine::new(report, surroundings.tool_directory.clone())?;
+        let applied = PlannedRun::resolved::<Self>(
+            arguments.run.labels,
+            arguments.run.sources.clone(),
+            &machine,
+        )?;
+        #[cfg(target_family = "windows")]
+        machine.note_the_privileges_it_holds();
+        let asking = Asking::of_this_process();
+        let sign_ins = match prerequisite::installed(&machine).await {
+            Ok(prerequisites) => {
+                report.announce(prerequisites.to_string().trim_end());
+                SigningIn::asking(asking)
+            }
+            Err(unmet) => {
+                report.announce(&format!("Nothing was applied: {unmet}"));
+                return Ok(ApplyEnding::DidNothing);
+            }
+        };
+        let readers = match readers_applying(&applied.sources, &machine, asking, &mut |line| {
+            report.announce(line)
+        })
+        .await
+        {
+            Ok(readers) => readers,
+            Err(unmet) => {
+                report.announce(&format!("Nothing was applied: {unmet}"));
+                return Ok(ApplyEnding::DidNothing);
+            }
+        };
+        let desired_state = match load_after_updating_if_it_must(
+            &arguments.self_replacement,
+            &applied,
+            &machine,
+            &surroundings.repositories_root,
+            &readers,
+            report,
+            &operator,
+        )
+        .await?
+        {
+            Loaded::Read(desired_state) => desired_state,
+            Loaded::DeclinedTheNewerBuild => return Ok(ApplyEnding::DidNothing),
+            Loaded::ObtainedANewerBuild(handover) => {
+                return handed_over(alone, &machine, &arguments, &handover);
+            }
+        };
+
+        match apply(
+            &alone,
+            &desired_state,
+            &machine,
+            report,
+            &operator,
+            &sign_ins,
+            &arguments.self_replacement,
+        )
+        .await?
+        {
+            Enactment::Enacted(outcome) => Ok(ApplyEnding::Reached(outcome.convergence())),
+            Enactment::Declined => Ok(ApplyEnding::DidNothing),
+            Enactment::ReplacedItself { handover, .. } => {
+                handed_over(alone, &machine, &arguments, &handover)
+            }
+        }
+    }
+}
+
+// ADR 0035
+fn handed_over(
+    alone: ApplyLock,
+    machine: &LocalMachine<'_>,
+    arguments: &ApplyArguments,
+    handover: &Handover,
+) -> Result<ApplyEnding> {
+    let installed = own_currency().path_within(&machine.binaries_directory());
+    drop(alone);
+    let exited = std::process::Command::new(&installed)
+        .args(successor_arguments(
+            std::env::args_os().skip(1),
+            arguments,
+            handover,
+        ))
+        .status()
+        .with_context(|| format!("Could not start {} to carry on", installed.display()))?;
+
+    exited
+        .code()
+        .map(|status| ApplyEnding::HandedOver(Successor { status }))
+        .ok_or_else(|| anyhow!("{} ended without an exit status", installed.display()))
+}

@@ -641,7 +641,10 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
     .await
     .expect("the newer build is obtained");
 
-    assert!(matches!(loaded, Loaded::ObtainedANewerBuild), "{loaded:?}");
+    assert!(
+        matches!(loaded, Loaded::ObtainedANewerBuild(_)),
+        "{loaded:?}"
+    );
     assert_eq!(
         machine.anonymous_release_reads(),
         [own_release_repository()]

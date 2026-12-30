@@ -15,6 +15,7 @@ use {
             ApplyOutcome, ChangeSet, DriftReason, Impediment, UnreadableReason, plan,
             source_reading::ReadFailure,
         },
+        ending::Convergence,
         machine::{
             CommandOutput, Exited, ReadInvocation,
             fvm_reading::{FlutterDrift, FlutterInUse, WantedFlutter},
@@ -104,7 +105,7 @@ async fn applying_on_a_machine_without_flutter_puts_the_newest_stable_release_in
 
     let outcome = applied(&machine, vec![kept_at_newest()]).await;
 
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     assert_eq!(machine.flutter_installations(), ["3.50.4"]);
     assert_eq!(
         machine.flutter_in_use(),
@@ -136,8 +137,8 @@ async fn an_install_that_fails_is_reported_in_fvms_words_and_leaves_the_version_
 
     let outcome = applied(&machine, vec![kept_at_newest()]).await;
 
-    let [failure] = outcome.failed.as_slice() else {
-        panic!("{:?}", outcome.failed);
+    let [failure] = outcome.work.failed.as_slice() else {
+        panic!("{:?}", outcome.work.failed);
     };
     let reason = format!("{:?}", failure.reason);
     assert!(
@@ -186,8 +187,8 @@ async fn a_newest_release_fvm_cannot_name_leaves_flutter_unassessed_while_the_re
     )
     .await;
 
-    let [blocked] = outcome.blocked.as_slice() else {
-        panic!("{:?}", outcome.blocked);
+    let [blocked] = outcome.left.blocked.as_slice() else {
+        panic!("{:?}", outcome.left.blocked);
     };
     let reason = blocked.impediment.to_string();
     assert!(
@@ -216,7 +217,7 @@ async fn a_declared_version_older_than_the_one_in_use_is_put_in_use() {
 
     let outcome = applied(&machine, vec![pinned_to("3.44.8")]).await;
 
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     assert_eq!(
         machine.flutter_in_use(),
         Some(fvm_version_directory("3.44.8"))
@@ -246,7 +247,7 @@ async fn an_installed_version_nothing_leads_to_is_put_in_use() {
     assert_eq!(drift_in(&change_set).in_use, FlutterInUse::Nothing);
 
     let outcome = applied(&machine, vec![pinned_to("3.44.8")]).await;
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     assert_eq!(
         machine.flutter_in_use(),
         Some(fvm_version_directory("3.44.8"))
@@ -267,7 +268,7 @@ async fn a_wanted_version_in_use_but_not_set_up_is_set_up() {
     assert!(!installation.is_set_up, "{installation:?}");
 
     let outcome = applied(&machine, vec![pinned_to("3.44.8")]).await;
-    assert!(outcome.is_converged(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
 }
 
 #[tokio::test]
@@ -320,15 +321,15 @@ async fn a_link_fvm_is_refused_fails_the_package_without_asking_for_elevation() 
 
     let outcome = applied(&machine, vec![kept_at_newest()]).await;
 
-    let [failure] = outcome.failed.as_slice() else {
-        panic!("{:?}", outcome.failed);
+    let [failure] = outcome.work.failed.as_slice() else {
+        panic!("{:?}", outcome.work.failed);
     };
     let reason = format!("{:?}", failure.reason);
     assert!(
         reason.contains("Requires administrator privileges to run this command."),
         "{reason}"
     );
-    assert!(outcome.held.is_empty(), "{:?}", outcome.held);
+    assert!(outcome.work.held.is_empty(), "{:?}", outcome.work.held);
     assert_eq!(machine.elevation_prompts(), 0);
 }
 
