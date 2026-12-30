@@ -1,0 +1,47 @@
+# Performance
+
+A journal of what was measured. The summary is kept current; an entry below it is never rewritten.
+
+| Workload | Now | Before | Practical minimum |
+| --- | --- | --- | --- |
+| Build every test from nothing, Windows | 66 s | 325 s and 426 s | not measured |
+| Rebuild every test after an edit to `src/lib.rs`, Windows | 8 s | 14 s | not measured |
+
+## 2026-12-30: build settings
+
+Machine: Dell Pro Max 16 Plus, Core Ultra 7 265HX, Windows 11, rustc 1.99.1.
+Command: `cargo test --workspace --no-run --locked`, at `27e17b6`. "From nothing" starts with no
+`target` folder. "After an edit" adds one public constant to `src/lib.rs`. Each setting had a
+checkout of its own, and the checkouts took turns.
+
+**Less debug information is kept.** `debug = "line-tables-only"` beat full debug information in every
+run. With full debug information, one `rustc` process spent minutes on the `convergence` test alone.
+
+| `[profile.dev] debug` | From nothing | After an edit | `target` |
+| --- | --- | --- | --- |
+| full, the default | 425.6 s, 324.8 s | 13.8, 14.0, 24.4, 13.7 s | 13 GB |
+| `line-tables-only` | 68.3, 65.6, 66.2 s | 8.3, 8.6, 8.4, 8.3, 7.8, 8.1 s | 5.7 GB |
+
+**The `rust-lld` linker and dropping the empty test programs are not kept.** Both were timed on top
+of `line-tables-only`, and neither was faster in every run. The empty test programs are those of
+`main.rs`, `platform`, `non-empty`, `git-seeding` and `repository-file`.
+
+| On top of `line-tables-only` | From nothing | After an edit | Test programs |
+| --- | --- | --- | --- |
+| nothing | 65.6, 66.2 s | 8.4, 8.3, 7.8, 8.1 s | 37 |
+| `rust-lld` | 66.1, 65.9 s | 7.9, 8.1, 7.8, 7.8 s | 37 |
+| no empty test programs | 66.2, 66.1 s | 7.9, 7.8, 7.9, 8.0 s | 32 |
+
+The first round of this comparison is left out of both tables, because another build overlapped it.
+
+**One test program per crate is kept for `child-answer` and `persisted-file`.** Its gain is about
+0.7 s on a rebuild, and none from nothing. The command was
+`cargo test -p child-answer -p persisted-file --no-run --locked`, at `bce4470` and its parent, with
+`line-tables-only`. The edits were to `shared/child-answer/src/lib.rs`.
+
+| Test programs | From nothing | First edit | Second edit |
+| --- | --- | --- | --- |
+| 15, one per test file | 7.3, 7.3, 7.6 s | 2.2, 2.3, 2.7 s | 3.1, 3.2, 3.2 s |
+| 8, one per crate where possible | 7.4, 7.2, 7.2 s | 1.9, 2.0, 1.5 s | 2.6, 2.5, 2.2 s |
+
+CI was not timed.
