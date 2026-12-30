@@ -800,6 +800,7 @@ dependencies = [
  "machine-manifest-document",
  "octocrab",
  "persisted-file",
+ "platform",
  "proptest",
  "regex",
  "reqwest",

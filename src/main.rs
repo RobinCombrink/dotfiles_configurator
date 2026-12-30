@@ -19,11 +19,13 @@ use {
         planned_run::{PlannedRun, ResolvingRun},
         prerequisite::{self, Prerequisites, SigningIn},
         reporting::{RunKind, RunReport},
+        repositories_root::repositories_root,
         source_reader::{PlannedReaders, readers_applying, readers_planning},
         tool_directory_within,
     },
     log::{LevelFilter, trace},
     machine_manifest_document::RepositoriesRoot,
+    platform::Platform,
     std::{ffi::OsString, io::Write, process::ExitCode},
 };
 
@@ -54,9 +56,11 @@ enum Ending {
 }
 
 async fn run(task: Task) -> Result<Ending> {
-    let tool_directory = tool_directory_within(
-        &std::env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?,
-    );
+    let home_directory =
+        std::env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?;
+    let tool_directory = tool_directory_within(&home_directory);
+    let repositories_root =
+        RepositoriesRoot::try_from(repositories_root(Platform::this_machine(), &home_directory))?;
     match task {
         Task::Plan(arguments) => {
             let report = RunReport::open(&tool_directory, RunKind::Plan)?;
@@ -86,7 +90,7 @@ async fn run(task: Task) -> Result<Ending> {
             let desired_state = load_desired_state(
                 &planned.sources,
                 planned.labels,
-                &repositories_root()?,
+                &repositories_root,
                 &readers,
             )
             .await?;
@@ -148,7 +152,7 @@ async fn run(task: Task) -> Result<Ending> {
                 arguments.replaced.as_ref(),
                 &applied,
                 &machine,
-                &repositories_root()?,
+                &repositories_root,
                 &readers,
                 &report,
                 &operator,
@@ -223,24 +227,6 @@ fn hand_over_to_the_installed_build(
         .code()
         .map(|exit_code| Ending::HandedOver { exit_code })
         .ok_or_else(|| anyhow!("{} ended without an exit status", installed.display()))
-}
-
-// ADR 0025
-#[cfg(target_family = "windows")]
-fn repositories_root() -> Result<RepositoriesRoot> {
-    Ok(RepositoriesRoot::try_from(std::path::PathBuf::from(
-        "C:\\Repositories",
-    ))?)
-}
-
-#[cfg(target_family = "unix")]
-fn repositories_root() -> Result<RepositoriesRoot> {
-    let home = std::env::home_dir().ok_or_else(|| {
-        anyhow::anyhow!(
-            "Could not find the home directory to resolve the repositories root against"
-        )
-    })?;
-    Ok(RepositoriesRoot::try_from(home.join("Repositories"))?)
 }
 
 fn setup_logging(level_filter: LevelFilter) {
