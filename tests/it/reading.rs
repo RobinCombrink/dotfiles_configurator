@@ -1,17 +1,16 @@
 use {
     crate::{
         declarations::{
-            Reporting, declaring, named_repository, read_as_two_accounts,
-            reporting_its_version_in_the_second_word,
+            Reporting, cargo_package, declaring, named_repository, read_as_two_accounts,
+            reporting_its_version_in_the_second_word, winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root, repositories_root},
     },
     dotfiles_configurator::{
         configuration::BUILD_GENERATION,
         configuration::{
-            Application, BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName,
-            GitHubAccount, GitHubRepository, Package, PackageCurrency, RepositoryName,
-            RepositoryOwner, Resource, UvToolPackage, WingetPackage,
+            Application, BinaryName, CargoWorkspace, CrateName, GitHubAccount, GitHubRepository,
+            Package, PackageCurrency, RepositoryName, RepositoryOwner, Resource, UvToolPackage,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         confirmation::Operator,
@@ -37,22 +36,6 @@ use {
 
 fn desired_state(resources: Vec<Resource>) -> DesiredState {
     declaring(resources, Vec::new())
-}
-
-fn winget_package(id: &str) -> Resource {
-    Resource::Package(Package::Winget(WingetPackage {
-        id: id.into(),
-        version: PackageCurrency::Latest,
-    }))
-}
-
-fn cargo_package(crate_name: &str) -> Resource {
-    Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: crate_name.into(),
-        source: CargoSource::Registry {
-            version: PackageCurrency::Latest,
-        },
-    }))
 }
 
 #[tokio::test]

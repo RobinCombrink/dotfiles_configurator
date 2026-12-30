@@ -1,13 +1,14 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, dotfiles_repository, enacted},
+        declarations::{
+            Reporting, cargo_package, declaring, dotfiles_repository, enacted, winget_package,
+        },
         fake_machine::{FakeMachine, filesystem_root},
     },
     dotfiles_configurator::{
         configuration::{
-            BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, EnvironmentVariable,
-            Package, PackageCurrency, Resource, Variable, VariableName, VariableValue,
-            WingetPackage,
+            BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Resource, Variable,
+            VariableName, VariableValue,
         },
         convergence::{
             ApplyOutcome, Assessment, ChangeSet, Impediment, SourceReadings, UnreadableReason,
@@ -28,22 +29,6 @@ use {
         path::PathBuf,
     },
 };
-
-fn cargo_package(crate_name: &str) -> Resource {
-    Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: crate_name.into(),
-        source: CargoSource::Registry {
-            version: PackageCurrency::Latest,
-        },
-    }))
-}
-
-fn winget_package(id: &str) -> Resource {
-    Resource::Package(Package::Winget(WingetPackage {
-        id: id.into(),
-        version: PackageCurrency::Latest,
-    }))
-}
 
 fn editor_variable() -> Resource {
     Resource::EnvironmentVariable(EnvironmentVariable::Variable(Variable {

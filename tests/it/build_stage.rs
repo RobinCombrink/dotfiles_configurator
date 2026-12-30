@@ -1,6 +1,8 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, dotfiles_repository, enacted, named_repository},
+        declarations::{
+            Reporting, content_held_now, declaring, dotfiles_repository, enacted, named_repository,
+        },
         fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     },
     dotfiles_configurator::{
@@ -11,27 +13,16 @@ use {
         convergence::ApplyOutcome,
         machine::ReadMachine,
         machine::build_cache::{CloneName, KeptBuilds},
-        machine::workspace_reading::{
-            Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-        },
+        machine::workspace_reading::{MemberReading, Revision, WorkspaceReading},
         reporting::RunKind,
     },
     std::{
-        collections::{BTreeMap, BTreeSet},
+        collections::BTreeSet,
         path::{Path, PathBuf},
     },
 };
 
 const REVISION: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
-
-fn content_held_now() -> Fingerprint {
-    Fingerprint {
-        crate_subtree: ObjectHash::from("what the workspace holds now"),
-        workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("the lock closure"),
-        dependency_subtrees: BTreeMap::new(),
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Installed {

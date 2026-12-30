@@ -10,21 +10,24 @@ use {
     dotfiles_configurator::{
         apply_lock::ApplyLock,
         configuration::{
-            ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoWorkspace, Configuration,
-            ConfigurationName, DeclaredNotice, Estates, GitHubAccount, GitHubRepository,
-            MachineClass, MachineManifest, RecordedRun, RecordedSource, ReleasedBinary,
-            RenderedManifest, RepositoriesDirectory, RepositoryName, RepositoryOwner, Resource,
-            Selector, VersionWord,
+            ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
+            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, Estates,
+            GitHubAccount, GitHubRepository, MachineClass, MachineManifest, Package,
+            PackageCurrency, RecordedRun, RecordedSource, ReleasedBinary, RenderedManifest,
+            RepositoriesDirectory, RepositoryName, RepositoryOwner, Resource, Selector,
+            VersionWord, WingetPackage,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
         convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
+        machine::workspace_reading::{Fingerprint, ObjectHash},
         prerequisite::SigningIn,
         reporting::{RunKind, RunReport, Screen},
     },
     std::{
+        collections::BTreeMap,
         io::{self, Write},
         num::NonZeroUsize,
         sync::{Arc, Mutex},
@@ -214,6 +217,31 @@ pub fn reporting_its_version_in_the_second_word(
         entry: ArchiveEntry::try_from(entry.to_owned()).expect("an entry naming a file"),
         version_arguments: vec!["--version".to_owned()],
         version_word: VersionWord::from(NonZeroUsize::new(2).expect("a word position")),
+    }
+}
+
+pub fn cargo_package(crate_name: &str) -> Resource {
+    Resource::Package(Package::Cargo(CargoPackage {
+        crate_name: crate_name.into(),
+        source: CargoSource::Registry {
+            version: PackageCurrency::Latest,
+        },
+    }))
+}
+
+pub fn winget_package(id: &str) -> Resource {
+    Resource::Package(Package::Winget(WingetPackage {
+        id: id.into(),
+        version: PackageCurrency::Latest,
+    }))
+}
+
+pub fn content_held_now() -> Fingerprint {
+    Fingerprint {
+        crate_subtree: ObjectHash::from("what the workspace holds now"),
+        workspace_bindings: BTreeMap::new(),
+        lock_closure: ObjectHash::from("the lock closure"),
+        dependency_subtrees: BTreeMap::new(),
     }
 }
 

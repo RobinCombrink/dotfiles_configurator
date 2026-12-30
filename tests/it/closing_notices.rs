@@ -1,6 +1,6 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, dotfiles_repository, enacted},
+        declarations::{Reporting, content_held_now, declaring, dotfiles_repository, enacted},
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
     dotfiles_configurator::{
@@ -13,9 +13,7 @@ use {
         currency::SelfReplacement,
         machine::{
             ReadMachine, superseded_name,
-            workspace_reading::{
-                Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-            },
+            workspace_reading::{MemberReading, Revision, WorkspaceReading},
         },
         prerequisite::SigningIn,
         reporting::RunKind,
@@ -96,15 +94,6 @@ fn member_strategy() -> impl Strategy<Value = Member> {
 
 fn revision_strategy() -> impl Strategy<Value = String> {
     "[0-9a-f]{40}"
-}
-
-fn content_held_now() -> Fingerprint {
-    Fingerprint {
-        crate_subtree: ObjectHash::from("what the workspace holds now"),
-        workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("the lock closure"),
-        dependency_subtrees: BTreeMap::new(),
-    }
 }
 
 fn binary_path(machine: &FakeMachine, name: &str) -> PathBuf {
