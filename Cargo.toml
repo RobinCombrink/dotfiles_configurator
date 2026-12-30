@@ -146,6 +146,7 @@ http-body-util.workspace = true
 indicatif = { workspace = true, features = ["tokio", "in_memory"] }
 persisted-file = { path = "shared/persisted-file", features = ["schema"] }
 proptest.workspace = true
+regex.workspace = true
 seeding = { path = "shared/seeding" }
 tempfile.workspace = true
 

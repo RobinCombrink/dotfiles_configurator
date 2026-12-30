@@ -156,6 +156,13 @@ impl<'de> Deserialize<'de> for CrateVersion {
     }
 }
 
+const SEMANTIC_VERSION_PATTERN: &str = concat!(
+    r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}",
+    r"(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)",
+    r"(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?",
+    r"(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$",
+);
+
 impl JsonSchema for CrateVersion {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         "CrateVersion".into()
@@ -168,7 +175,7 @@ impl JsonSchema for CrateVersion {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": r"^\d+\.\d+\.\d+([-+].+)?$",
+            "pattern": SEMANTIC_VERSION_PATTERN,
             "description": "The exact version Cargo installs the crate at, written as \
                             MAJOR.MINOR.PATCH. A requirement such as ^27 is refused.",
         })
@@ -373,7 +380,7 @@ impl JsonSchema for FlutterVersion {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": r"^\d+\.\d+\.\d+$",
+            "pattern": r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$",
             "description": "The release of the Flutter SDK fvm installs, written as \
                             MAJOR.MINOR.PATCH. A channel name, or anything else that is not \
                             one release, is refused.",
@@ -532,3 +539,7 @@ impl JsonSchema for VariableName {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "names/tests.rs"]
+mod tests;
