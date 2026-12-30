@@ -34,12 +34,15 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lint
+        if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --all-targets
 
       - name: Doctests
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --doc
 
   version:
