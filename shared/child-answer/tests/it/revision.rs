@@ -1,17 +1,8 @@
 use std::num::NonZeroU32;
-use std::path::Path;
 
-use child_answer::git_environment::git_in;
 use child_answer::revision::{Unresolved, resolved};
 use git_names::Revision;
-
-fn git(directory: &Path, arguments: &[&str]) -> String {
-    let answered = git_in(directory, arguments)
-        .expect("git is on PATH")
-        .required()
-        .expect("git answers");
-    answered.said().expect("text").trim().to_owned()
-}
+use git_seeding::git;
 
 fn a_repository_holding_two_commits() -> tempfile::TempDir {
     let repository = tempfile::tempdir().expect("a temporary directory");

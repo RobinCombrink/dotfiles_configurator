@@ -2,9 +2,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use child_answer::common_directory::{CommonDirectory, git_common_directory};
-use child_answer::git_environment::git_in;
 use chrono::{DateTime, TimeZone, Utc};
 use clock::FakeClock;
+use git_seeding::git;
 use persisted_file::{
     Contended, Held, Holder, HolderProcess, Lock, RecordedHolder, Section, Store, Tried,
 };
@@ -44,15 +44,8 @@ fn recorded_holder_of(tried: &Tried<Rebuild>) -> Option<&Holder> {
     }
 }
 
-fn agreed(directory: &Path, arguments: &[&str]) {
-    git_in(directory, arguments)
-        .expect("git is on PATH")
-        .required()
-        .expect("git agrees");
-}
-
 fn common_directory_of_a_new_repository(repository: &Path) -> CommonDirectory {
-    agreed(repository, &["init", "--quiet"]);
+    git(repository, &["init", "--quiet"]);
     git_common_directory(repository).expect("the repository's common git directory")
 }
 
@@ -70,7 +63,7 @@ fn a_section_is_locked_through_its_file_in_the_common_git_directory() {
 fn a_section_held_from_one_worktree_is_contended_from_another() {
     let repository = tempfile::tempdir().expect("a temporary directory");
     let common = common_directory_of_a_new_repository(repository.path());
-    agreed(
+    git(
         repository.path(),
         &[
             "-c",
@@ -85,7 +78,7 @@ fn a_section_held_from_one_worktree_is_contended_from_another() {
         ],
     );
     let linked = repository.path().join("linked");
-    agreed(
+    git(
         repository.path(),
         &[
             "worktree",

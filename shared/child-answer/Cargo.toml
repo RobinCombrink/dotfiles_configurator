@@ -32,6 +32,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [dev-dependencies]
 clock = { path = "../clock" }
+git-seeding = { path = "../git-seeding" }
 libtest-filter = { path = "../libtest-filter" }
 seeding = { path = "../seeding" }
 tempfile = "3.27"

@@ -26,6 +26,7 @@ thiserror = "2"
 [dev-dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 clock = { path = "../clock", features = ["fake"] }
+git-seeding = { path = "../git-seeding" }
 seeding = { path = "../seeding" }
 
 [lints.clippy]

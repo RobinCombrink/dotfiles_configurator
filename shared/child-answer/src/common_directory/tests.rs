@@ -1,5 +1,6 @@
 use super::*;
 use crate::seeders::{answered, invocation, non_zero_exit_code, word};
+use git_seeding::git;
 use seeding::a_file_name;
 
 #[test]
@@ -54,14 +55,8 @@ fn an_answer_in_bytes_that_are_not_text_locates_no_directory() {
 #[test]
 fn a_linked_worktree_shares_its_repository_s_common_directory() {
     let repository = tempfile::tempdir().expect("a temporary directory");
-    let required = |directory: &Path, arguments: &[&str]| {
-        git_in(directory, arguments)
-            .expect("git is on PATH")
-            .required()
-            .expect("git agrees");
-    };
-    required(repository.path(), &["init", "--quiet"]);
-    required(
+    git(repository.path(), &["init", "--quiet"]);
+    git(
         repository.path(),
         &[
             "-c",
@@ -76,7 +71,7 @@ fn a_linked_worktree_shares_its_repository_s_common_directory() {
         ],
     );
     let linked = repository.path().join("linked");
-    required(
+    git(
         repository.path(),
         &[
             "worktree",

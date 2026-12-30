@@ -1,18 +1,12 @@
 use super::*;
 use crate::seeders::{answered, invocation};
+use git_seeding::git;
 use seeding::a_file_name;
-
-fn required(directory: &Path, arguments: &[&str]) {
-    git_in(directory, arguments)
-        .expect("git is on PATH")
-        .required()
-        .expect("git agrees");
-}
 
 fn a_committed_repository() -> tempfile::TempDir {
     let repository = tempfile::tempdir().expect("a temporary directory");
-    required(repository.path(), &["init", "--quiet"]);
-    required(
+    git(repository.path(), &["init", "--quiet"]);
+    git(
         repository.path(),
         &[
             "-c",
@@ -50,7 +44,7 @@ fn a_linked_worktree_resolves_to_the_main_checkout_of_its_repository() {
     let repository = a_committed_repository();
     let elsewhere = tempfile::tempdir().expect("a temporary directory");
     let linked = elsewhere.path().join("linked");
-    required(
+    git(
         repository.path(),
         &[
             "worktree",
@@ -76,7 +70,7 @@ fn a_linked_worktree_resolves_to_the_main_checkout_of_its_repository() {
 #[test]
 fn a_bare_repository_has_no_main_checkout() {
     let repository = tempfile::tempdir().expect("a temporary directory");
-    required(repository.path(), &["init", "--quiet", "--bare"]);
+    git(repository.path(), &["init", "--quiet", "--bare"]);
 
     let resolved = MainCheckout::of(repository.path());
 
