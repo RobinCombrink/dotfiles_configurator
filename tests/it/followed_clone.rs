@@ -478,7 +478,10 @@ fn url_of_no_repository(beside: &TempDir) -> String {
 }
 
 fn a_directory_too_deep_for_a_repository_inside(root: &TempDir) -> PathBuf {
-    let mut directory = root.path().to_path_buf();
+    // 2026-12-30: libgit2 1.9.1 on Windows expands each 8.3 short name in a path and copies the
+    // result unchecked into a buffer of 4096 bytes, so a temp folder reached through one, such as
+    // `C:\Users\RUNNER~1`, makes this path outgrow it and ends the process with 0xc0000409.
+    let mut directory = dunce::canonicalize(root.path()).expect("the directory's full path");
     while directory.as_os_str().len() < LONGEST_PATH_LIBGIT2_TAKES - 210 {
         directory.push("d".repeat(200));
     }
