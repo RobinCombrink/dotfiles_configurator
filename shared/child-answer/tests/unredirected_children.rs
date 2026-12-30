@@ -1,3 +1,5 @@
+//! Own test binary: sets process-wide git environment variables to prove a child
+//! does not inherit them, so no other test may share its process.
 use std::process::Command;
 
 use child_answer::git_environment::{INJECTING_VARIABLES, REDIRECTING_VARIABLES, unredirected};

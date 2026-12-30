@@ -1,3 +1,5 @@
+//! Own test binary: sets process-wide git environment variables the children it
+//! spawns inherit, so no other test may share its process.
 use std::ffi::OsStr;
 use std::path::Path;
 

@@ -1,3 +1,5 @@
+//! Own test binary: swaps the process's standard handles while it spawns, so no
+//! other test may share its process.
 #[cfg(windows)]
 const ROLE_VARIABLE: &str = "CONCURRENT_DETACHED_TEST_ROLE";
 #[cfg(windows)]

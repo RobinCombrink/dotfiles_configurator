@@ -1,5 +1,3 @@
-#![allow(clippy::disallowed_macros)]
-
 use std::convert::Infallible;
 use std::path::Path;
 

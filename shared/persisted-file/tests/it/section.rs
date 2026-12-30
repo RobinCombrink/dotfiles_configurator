@@ -1,5 +1,3 @@
-#![allow(clippy::disallowed_macros)]
-
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 

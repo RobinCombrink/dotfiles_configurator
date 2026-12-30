@@ -1,5 +1,3 @@
-#![allow(clippy::disallowed_macros)]
-
 use persisted_file::json_lines::{Decoded, Refused, append, read};
 
 fn numbers(_: u64, text: &str) -> Result<Decoded<u32>, std::num::ParseIntError> {

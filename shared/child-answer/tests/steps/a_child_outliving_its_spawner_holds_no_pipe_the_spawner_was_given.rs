@@ -18,7 +18,7 @@ const THE_PIPE_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 const THE_CHILD_STARTS_WITHIN: Duration = Duration::from_secs(10);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 
-fn main() {
+pub fn run() {
     match std::env::var(ROLE_VARIABLE).as_deref() {
         Ok(SPAWNER) => spawn_a_lingering_child_and_exit(),
         Ok(LINGERER) => linger_until_released(),

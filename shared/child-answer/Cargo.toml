@@ -11,7 +11,8 @@ name = "child_answer"
 path = "src/lib.rs"
 
 [[test]]
-name = "a_child_outliving_its_spawner_holds_no_pipe_the_spawner_was_given"
+name = "steps"
+path = "tests/steps/main.rs"
 harness = false
 
 [[test]]
