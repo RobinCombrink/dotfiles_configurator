@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0061](0061-the-flutter-sdk-is-a-package-fvm-manages.md)
 ---
 
 # A clone follows the branch its repository declares
