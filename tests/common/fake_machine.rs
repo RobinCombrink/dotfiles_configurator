@@ -116,6 +116,7 @@ struct MachineState {
     published_crates: BTreeMap<CrateName, CrateVersion>,
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
+    configurators_published_once_set: BTreeMap<VariableName, ReleaseReading>,
     release_reads: Vec<(GitHubRepository, Option<GitHubAccount>)>,
     anonymous_release_reads: Vec<GitHubRepository>,
     sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
@@ -296,15 +297,7 @@ impl Default for FakeMachine {
 
         machine.publish_release(
             own_release_repository(),
-            ReleaseReading {
-                version: Version::try_from(CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED)
-                    .expect("a version"),
-                assets: vec![ReleaseAsset {
-                    name: own_release_asset_name().to_owned(),
-                    download_url: Url::parse("https://example.invalid/configurator.zip")
-                        .expect("a url"),
-                }],
-            },
+            configurator_released_as(CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED),
         );
         machine.hold_binary(
             machine
@@ -915,17 +908,14 @@ impl FakeMachine {
     }
 
     pub fn publish_a_newer_configurator(&self, version: &str) {
-        self.publish_release(
-            own_release_repository(),
-            ReleaseReading {
-                version: Version::try_from(version).expect("a version"),
-                assets: vec![ReleaseAsset {
-                    name: own_release_asset_name().to_owned(),
-                    download_url: Url::parse("https://example.invalid/configurator.zip")
-                        .expect("a url"),
-                }],
-            },
-        );
+        self.publish_release(own_release_repository(), configurator_released_as(version));
+    }
+
+    pub fn publish_a_newer_configurator_once_set(&self, variable: &VariableName, version: &str) {
+        self.state
+            .borrow_mut()
+            .configurators_published_once_set
+            .insert(variable.clone(), configurator_released_as(version));
     }
 
     pub fn configurator_reports(&self) -> Option<String> {
@@ -1504,6 +1494,7 @@ impl FakeMachine {
             published_crates,
             crates_io_refusals,
             releases,
+            configurators_published_once_set: _,
             release_reads: _,
             clones,
             shallow_clones,
@@ -1627,6 +1618,16 @@ fn claude_mcp_get_output(server: &ClaudeMcpServer) -> String {
         }
     }
     reported
+}
+
+fn configurator_released_as(version: &str) -> ReleaseReading {
+    ReleaseReading {
+        version: Version::try_from(version).expect("a version"),
+        assets: vec![ReleaseAsset {
+            name: own_release_asset_name().to_owned(),
+            download_url: Url::parse("https://example.invalid/configurator.zip").expect("a url"),
+        }],
+    }
 }
 
 fn cargo_crate_listing(state: &MachineState) -> String {
@@ -2665,6 +2666,14 @@ impl WriteMachine for FakeMachine {
             .borrow_mut()
             .environment_variables
             .insert(name.clone(), value.clone());
+        let published = self
+            .state
+            .borrow_mut()
+            .configurators_published_once_set
+            .remove(name);
+        if let Some(released) = published {
+            self.publish_release(own_release_repository(), released);
+        }
         Ok(())
     }
 

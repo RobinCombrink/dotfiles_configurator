@@ -190,7 +190,7 @@ async fn run(task: Task) -> Result<Ending> {
                     Ok(Ending::Concluded(Conclusion::of(outcome.is_converged())))
                 }
                 Enactment::Declined => Ok(Ending::Concluded(Conclusion::DidNothing)),
-                Enactment::ReplacedItself => hand_over_to_the_installed_build(
+                Enactment::ReplacedItself(_) => hand_over_to_the_installed_build(
                     alone,
                     &machine,
                     successor_arguments(

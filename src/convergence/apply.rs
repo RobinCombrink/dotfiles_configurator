@@ -121,7 +121,7 @@ impl ApplyOutcome {
 pub enum Enactment {
     Enacted(Box<ApplyOutcome>),
     Declined,
-    ReplacedItself,
+    ReplacedItself(Box<ApplyOutcome>),
 }
 
 const ENACT_THE_CHANGE_SET: &str = "Enact this change set?";
@@ -235,6 +235,9 @@ pub async fn apply(
             failed.extend(pass.failed);
             held.extend(pass.held);
             let handed_over = ApplyOutcome {
+                notices: notice_of_an_environment_change(&converged)
+                    .into_iter()
+                    .collect(),
                 converged,
                 failed,
                 held,
@@ -243,7 +246,6 @@ pub async fn apply(
                 unverified: Vec::new(),
                 removed,
                 unremoved: Vec::new(),
-                notices: Vec::new(),
                 migrated: desired_state.migrations.clone(),
                 unsigned,
                 unassessed,
@@ -254,7 +256,7 @@ pub async fn apply(
                 "Installed the latest release over {}. The rest of this run belongs to it.",
                 currency::this_build()
             ));
-            return Ok(Enactment::ReplacedItself);
+            return Ok(Enactment::ReplacedItself(Box::new(handed_over)));
         }
 
         let productive = !pass.converged.is_empty() || !pass.withdrawn.removed.is_empty();

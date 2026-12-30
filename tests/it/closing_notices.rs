@@ -4,14 +4,20 @@ use {
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
     dotfiles_configurator::{
-        configuration::{BinaryName, CargoWorkspace, CrateName, Notice},
-        convergence::ApplyOutcome,
+        configuration::{
+            BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Notice, Resource, Variable,
+            VariableName, VariableValue,
+        },
+        confirmation::Operator,
+        convergence::{ApplyOutcome, Enactment, apply::apply},
+        currency::SelfReplacement,
         machine::{
             ReadMachine, superseded_name,
             workspace_reading::{
                 Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
             },
         },
+        prerequisite::SigningIn,
         reporting::RunKind,
     },
     proptest::prelude::*,
@@ -20,6 +26,56 @@ use {
         path::PathBuf,
     },
 };
+
+async fn handed_over_by(machine: &FakeMachine, resources: Vec<Resource>) -> ApplyOutcome {
+    let reporting = Reporting::opening(RunKind::Apply);
+    let enactment = apply(
+        reporting.alone(),
+        &declaring(resources, Vec::new()),
+        machine,
+        reporting.report(),
+        &Operator::AnsweredInAdvance,
+        &SigningIn::none(),
+        &SelfReplacement::Available,
+    )
+    .await
+    .expect("an apply that runs");
+
+    match enactment {
+        Enactment::ReplacedItself(outcome) => *outcome,
+        Enactment::Enacted(_) | Enactment::Declined => panic!("{enactment:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_changed_the_environment_says_so_before_a_newer_build_carries_it_on() {
+    let editor = VariableName::try_from("EDITOR").expect("a variable name");
+    let machine = FakeMachine::default();
+    machine.publish_a_newer_configurator_once_set(&editor, "10.0.0");
+
+    let outcome = handed_over_by(
+        &machine,
+        vec![Resource::EnvironmentVariable(
+            EnvironmentVariable::Variable(Variable {
+                name: editor,
+                value: VariableValue::from("nvim"),
+            }),
+        )],
+    )
+    .await;
+
+    assert_eq!(outcome.notices, vec![Notice::EnvironmentChanged]);
+}
+
+#[tokio::test]
+async fn a_run_that_left_the_environment_alone_hands_over_without_a_notice() {
+    let machine = FakeMachine::default();
+    machine.publish_a_newer_configurator("10.0.0");
+
+    let outcome = handed_over_by(&machine, Vec::new()).await;
+
+    assert_eq!(outcome.notices, Vec::<Notice>::new());
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Member {
