@@ -13,6 +13,7 @@ mod change_set;
 mod closing_notices;
 mod dangling_links;
 mod dart_installation;
+mod flutter_sdk;
 mod followed_clone;
 mod lanes;
 mod machine_manifest;

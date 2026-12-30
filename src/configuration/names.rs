@@ -316,6 +316,76 @@ impl JsonSchema for DotnetToolVersion {
     }
 }
 
+/// A numbered release of the Flutter SDK, which is neither a channel nor a pre-release of one.
+///
+/// ```
+/// # use dotfiles_configurator::configuration::FlutterVersion;
+/// assert!(FlutterVersion::try_from("3.50.4").is_ok());
+/// assert!(FlutterVersion::try_from("stable").is_err());
+/// assert!(FlutterVersion::try_from("3.50").is_err());
+/// assert!(FlutterVersion::try_from("3.52.0-0.2.pre").is_err());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct FlutterVersion(semver::Version);
+
+impl TryFrom<&str> for FlutterVersion {
+    type Error = String;
+
+    fn try_from(stated: &str) -> Result<Self, Self::Error> {
+        let refused = |reason: &dyn Display| {
+            format!(
+                "\"{stated}\" is not an exact version ({reason}); the Flutter SDK is pinned to \
+                 one release written as MAJOR.MINOR.PATCH"
+            )
+        };
+        let version = semver::Version::parse(stated).map_err(|reason| refused(&reason))?;
+        match version.pre.is_empty() && version.build.is_empty() {
+            true => Ok(Self(version)),
+            false => Err(refused(&"it names more than a release's three numbers")),
+        }
+    }
+}
+
+impl Display for FlutterVersion {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.0, formatter)
+    }
+}
+
+impl Serialize for FlutterVersion {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for FlutterVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stated = String::deserialize(deserializer)?;
+        Self::try_from(stated.as_str()).map_err(serde::de::Error::custom)
+    }
+}
+
+impl JsonSchema for FlutterVersion {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "FlutterVersion".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        concat!(module_path!(), "::FlutterVersion").into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": r"^\d+\.\d+\.\d+$",
+            "description": "The release of the Flutter SDK fvm installs, written as \
+                            MAJOR.MINOR.PATCH. A channel name, or anything else that is not \
+                            one release, is refused.",
+        })
+    }
+}
+
 name!(
     #[schemars(
         description = "The Python interpreter uv builds a tool's environment with when it first \

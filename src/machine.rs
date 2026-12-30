@@ -37,6 +37,7 @@ pub mod crate_index_reading;
 pub mod dart_reading;
 pub mod elevation;
 pub mod environment_reading;
+pub mod fvm_reading;
 pub mod invocation;
 pub mod local;
 pub mod release_reading;

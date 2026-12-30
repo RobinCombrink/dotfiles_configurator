@@ -2,8 +2,9 @@ use {
     crate::{
         configuration::{
             BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, DartSource,
-            DotnetToolId, DotnetToolVersion, GitHubAccount, GitHubRepository, McpServerName,
-            PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
+            DotnetToolId, DotnetToolVersion, FlutterVersion, GitHubAccount, GitHubRepository,
+            McpServerName, PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId,
+            WingetVersion,
         },
         machine::{
             CommandOutput, Exited, HeldReason, Replacement,
@@ -31,6 +32,9 @@ pub enum ReadInvocation {
     UvOutdatedTools,
     DotnetInstalledTools,
     DotnetToolSearch { id: DotnetToolId },
+    FvmNewestStableRelease,
+    FvmInstalledVersions,
+    FvmContext,
 }
 
 impl ReadInvocation {
@@ -45,6 +49,9 @@ impl ReadInvocation {
             ReadInvocation::DotnetInstalledTools | ReadInvocation::DotnetToolSearch { .. } => {
                 Tool::Dotnet
             }
+            ReadInvocation::FvmNewestStableRelease
+            | ReadInvocation::FvmInstalledVersions
+            | ReadInvocation::FvmContext => Tool::Fvm,
         }
     }
 
@@ -118,6 +125,34 @@ impl ReadInvocation {
             ReadInvocation::DotnetToolSearch { id } => {
                 vec!["tool".to_owned(), "search".to_owned(), id.to_string()]
             }
+            // 2026-12-30: prints one JSON object whose `channels.stable.version` is the newest
+            // stable release, whatever `--limit` leaves in its `versions`. With the release list
+            // out of reach it exits 69 and says why on standard error. fvm 4.4.1 on Windows 11.
+            ReadInvocation::FvmNewestStableRelease => vec![
+                "api".to_owned(),
+                "releases".to_owned(),
+                "--compress".to_owned(),
+                "--limit".to_owned(),
+                "1".to_owned(),
+                "--filter-channel".to_owned(),
+                "stable".to_owned(),
+            ],
+            // 2026-12-30: names each version by its folder, and beside it the release that folder
+            // holds in `flutterSdkVersion` and whether it is set up in `isSetup`. fvm 4.4.1 on
+            // Windows 11.
+            ReadInvocation::FvmInstalledVersions => vec![
+                "api".to_owned(),
+                "list".to_owned(),
+                "--compress".to_owned(),
+                "--skip-size-calculation".to_owned(),
+            ],
+            // 2026-12-30: names the link `fvm global` moves in `context.globalCacheLink`, whether
+            // or not that link exists. fvm 4.4.1 on Windows 11.
+            ReadInvocation::FvmContext => vec![
+                "api".to_owned(),
+                "context".to_owned(),
+                "--compress".to_owned(),
+            ],
         }
     }
 }
@@ -150,6 +185,12 @@ pub enum WriteInvocation {
     UpdateDotnetTool {
         id: DotnetToolId,
         version: Option<DotnetToolVersion>,
+    },
+    InstallFlutterSdk {
+        version: FlutterVersion,
+    },
+    MakeFlutterSdkGlobal {
+        version: FlutterVersion,
     },
 }
 
@@ -397,6 +438,8 @@ impl WriteInvocation {
             | WriteInvocation::ReinstallUvToolAtLatest { .. } => Tool::Uv,
             WriteInvocation::InstallDartPackage { .. } => Tool::Dart,
             WriteInvocation::UpdateDotnetTool { .. } => Tool::Dotnet,
+            WriteInvocation::InstallFlutterSdk { .. }
+            | WriteInvocation::MakeFlutterSdkGlobal { .. } => Tool::Fvm,
         }
     }
 
@@ -409,7 +452,9 @@ impl WriteInvocation {
             | WriteInvocation::InstallUvTool { .. }
             | WriteInvocation::UpgradeUvTool { .. }
             | WriteInvocation::ReinstallUvToolAtLatest { .. }
-            | WriteInvocation::UpdateDotnetTool { .. } => Vec::new(),
+            | WriteInvocation::UpdateDotnetTool { .. }
+            | WriteInvocation::InstallFlutterSdk { .. }
+            | WriteInvocation::MakeFlutterSdkGlobal { .. } => Vec::new(),
         }
     }
 
@@ -513,6 +558,19 @@ impl WriteInvocation {
                 }
                 arguments
             }
+            // 2026-12-30: `fvm install 3.50.4 --setup` with no standard input downloaded and set
+            // up the release in 2 min 24 s and asked nothing; over the same release already set
+            // up it exited 0. fvm 4.4.1 on Windows 11.
+            WriteInvocation::InstallFlutterSdk { version } => vec![
+                "install".to_owned(),
+                version.to_string(),
+                "--setup".to_owned(),
+            ],
+            // 2026-12-30: exited 0 having moved the link, though it warned that the search path
+            // names another Flutter. fvm 4.4.1 on Windows 11.
+            WriteInvocation::MakeFlutterSdkGlobal { version } => {
+                vec!["global".to_owned(), version.to_string()]
+            }
         }
     }
 
@@ -526,7 +584,9 @@ impl WriteInvocation {
             | WriteInvocation::InstallWingetPackage { .. }
             | WriteInvocation::UpgradeWingetPackage { .. }
             | WriteInvocation::InstallDartPackage { .. }
-            | WriteInvocation::UpdateDotnetTool { .. } => None,
+            | WriteInvocation::UpdateDotnetTool { .. }
+            | WriteInvocation::InstallFlutterSdk { .. }
+            | WriteInvocation::MakeFlutterSdkGlobal { .. } => None,
             WriteInvocation::InstallUvTool { .. }
             | WriteInvocation::UpgradeUvTool { .. }
             | WriteInvocation::ReinstallUvToolAtLatest { .. } => output
@@ -555,7 +615,9 @@ impl WriteInvocation {
             WriteInvocation::UpdateWingetSources
             | WriteInvocation::InstallUvTool { .. }
             | WriteInvocation::UpgradeUvTool { .. }
-            | WriteInvocation::UpdateDotnetTool { .. } => None,
+            | WriteInvocation::UpdateDotnetTool { .. }
+            | WriteInvocation::InstallFlutterSdk { .. }
+            | WriteInvocation::MakeFlutterSdkGlobal { .. } => None,
         }
     }
 }

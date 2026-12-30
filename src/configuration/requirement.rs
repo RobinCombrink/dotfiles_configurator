@@ -14,6 +14,7 @@ pub enum Tool {
     Uv,
     Dart,
     Dotnet,
+    Fvm,
     Bash,
     PowerShell,
 }
@@ -29,6 +30,7 @@ impl Tool {
             Tool::Uv => "uv",
             Tool::Dart => "dart",
             Tool::Dotnet => "dotnet",
+            Tool::Fvm => "fvm",
             Tool::Bash => "bash",
             Tool::PowerShell => "pwsh",
         }

@@ -9,7 +9,8 @@ use {
             FailedExit, FileReadFailure, ProgramStartFailure, VersionReportFailure,
             clone_reading::CloneReadFailure, crate_index_reading::CrateIndexReadFailure,
             dart_reading::DartReadFailure, environment_reading::RegistryReadFailure,
-            release_reading::ReleaseReadFailure, workspace_reading::WorkspaceReadFailure,
+            fvm_reading::FvmReadFailure, release_reading::ReleaseReadFailure,
+            workspace_reading::WorkspaceReadFailure,
         },
     },
     std::{fmt::Display, path::PathBuf},
@@ -19,6 +20,7 @@ use {
 pub enum ReadFailure {
     Workspace(WorkspaceReadFailure),
     Dart(DartReadFailure),
+    Fvm(FvmReadFailure),
     Registry(RegistryReadFailure),
     Release(ReleaseReadFailure),
     CrateIndex(CrateIndexReadFailure),
@@ -37,6 +39,12 @@ impl From<WorkspaceReadFailure> for ReadFailure {
 impl From<DartReadFailure> for ReadFailure {
     fn from(failure: DartReadFailure) -> Self {
         Self::Dart(failure)
+    }
+}
+
+impl From<FvmReadFailure> for ReadFailure {
+    fn from(failure: FvmReadFailure) -> Self {
+        Self::Fvm(failure)
     }
 }
 
@@ -87,6 +95,7 @@ impl Display for ReadFailure {
         match self {
             ReadFailure::Workspace(failure) => Display::fmt(failure, formatter),
             ReadFailure::Dart(failure) => Display::fmt(failure, formatter),
+            ReadFailure::Fvm(failure) => Display::fmt(failure, formatter),
             ReadFailure::Registry(failure) => Display::fmt(failure, formatter),
             ReadFailure::Release(failure) => Display::fmt(failure, formatter),
             ReadFailure::CrateIndex(failure) => Display::fmt(failure, formatter),

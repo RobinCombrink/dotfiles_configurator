@@ -496,6 +496,25 @@ fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
 }
 
 #[test]
+fn two_configurations_declaring_the_flutter_sdk_differently_are_refused() {
+    let newest = r#""resources": [{ "kind": "package", "manager": "fvm" }]"#;
+    let pinned = r#""resources": [{
+            "kind": "package", "manager": "fvm", "version": "3.44.8"
+        }]"#;
+
+    let refusal = merged(vec![
+        read_from_the_dotfiles_repository("everywhere", newest),
+        read_from_the_dotfiles_repository("personal", pinned),
+    ])
+    .unwrap_err();
+
+    let Irreconcilable::ConflictingClaims { identity, .. } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(identity, Identity::FlutterSdk);
+}
+
+#[test]
 fn a_search_path_entry_resolving_to_two_directories_is_refused() {
     let entry = r#""resources": [
             { "kind": "repository", "owner": "Stranger", "repository": "tools" },

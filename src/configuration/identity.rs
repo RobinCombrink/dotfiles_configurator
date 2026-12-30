@@ -46,6 +46,7 @@ pub enum Identity {
     UvTool(UvToolName),
     DartPackage(DartPackageName),
     DotnetTool(DotnetToolId),
+    FlutterSdk,
     EnvironmentVariable(VariableName),
     SearchPathEntry(SearchPathDirectory),
     Symlink(LinkPath),
@@ -70,6 +71,7 @@ impl Display for Identity {
             Identity::UvTool(name) => write!(formatter, "the uv tool {name}"),
             Identity::DartPackage(name) => write!(formatter, "the dart package {name}"),
             Identity::DotnetTool(id) => write!(formatter, "the dotnet tool {id}"),
+            Identity::FlutterSdk => formatter.write_str("the machine's Flutter SDK"),
             Identity::EnvironmentVariable(name) => {
                 write!(formatter, "the environment variable {name}")
             }
@@ -120,6 +122,7 @@ impl Resource {
             Resource::Package(Package::DotnetTool(package)) => {
                 Some(Identity::DotnetTool(package.id.clone()))
             }
+            Resource::Package(Package::Fvm(_)) => Some(Identity::FlutterSdk),
             Resource::EnvironmentVariable(EnvironmentVariable::Variable(Variable {
                 name, ..
             })) => Some(Identity::EnvironmentVariable(name.clone())),

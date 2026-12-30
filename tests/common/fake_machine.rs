@@ -8,10 +8,10 @@ use {
         configuration::{
             Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
             CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
-            GitCommit, GitHubAccount, GitHubRepository, GitReferenceName, Installer, MachineClass,
-            MachineManifest, McpServerName, Migration, PresenceCheck, PythonInterpreter,
-            ReleasedBinary, RepositoryClone, Shell, Tool, UvToolName, UvToolVersion, VariableName,
-            VariableValue, WingetPackageId, WingetVersion,
+            FlutterVersion, GitCommit, GitHubAccount, GitHubRepository, GitReferenceName,
+            Installer, MachineClass, MachineManifest, McpServerName, Migration, PresenceCheck,
+            PythonInterpreter, ReleasedBinary, RepositoryClone, Shell, Tool, UvToolName,
+            UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
         },
         configuration_source::{EnvironmentFailure, WriteSource},
         currency::{own_currency, own_release_asset_name, own_release_repository},
@@ -86,6 +86,11 @@ struct MachineState {
     uv_pinned_tools: BTreeSet<UvToolName>,
     dotnet_tools: BTreeMap<DotnetToolId, DotnetToolVersion>,
     dotnet_newest_versions: BTreeMap<DotnetToolId, DotnetToolVersion>,
+    flutter_installations: BTreeMap<String, SetUp>,
+    newest_stable_flutter: Option<FlutterVersion>,
+    flutter_installs: Vec<FlutterVersion>,
+    flutter_install_refusal: Option<CommandOutput>,
+    flutter_global_refusal: Option<CommandOutput>,
     failing_applications: BTreeSet<ApplicationName>,
     silent_applications: BTreeSet<ApplicationName>,
     install_attempts: Vec<ApplicationName>,
@@ -289,6 +294,7 @@ impl Default for FakeMachine {
                     Tool::Uv,
                     Tool::Dart,
                     Tool::Dotnet,
+                    Tool::Fvm,
                     Tool::Bash,
                     Tool::PowerShell,
                 ]),
@@ -739,6 +745,27 @@ impl FakeMachine {
                         );
                     }
                 }
+            }
+            WriteInvocation::InstallFlutterSdk { version } => {
+                state.flutter_installs.push(version.clone());
+                if let Some(refusal) = &state.flutter_install_refusal {
+                    return Ok(refusal.clone());
+                }
+                state
+                    .flutter_installations
+                    .insert(version.to_string(), SetUp::Finished);
+            }
+            WriteInvocation::MakeFlutterSdkGlobal { version } => {
+                if let Some(refusal) = &state.flutter_global_refusal {
+                    return Ok(refusal.clone());
+                }
+                let name = version.to_string();
+                if !state.flutter_installations.contains_key(&name) {
+                    bail!("fvm was asked to use {name} before installing it");
+                }
+                state
+                    .links
+                    .insert(fvm_default_link(), fvm_version_directory(&name));
             }
         }
 
@@ -1307,6 +1334,47 @@ impl FakeMachine {
         self.state.borrow().dotnet_tools.get(id).cloned()
     }
 
+    pub fn install_flutter(&self, name: &str, set_up: SetUp) {
+        self.state
+            .borrow_mut()
+            .flutter_installations
+            .insert(name.to_owned(), set_up);
+    }
+
+    pub fn use_flutter(&self, name: &str) {
+        self.install_flutter(name, SetUp::Finished);
+        self.add_link(fvm_default_link(), fvm_version_directory(name));
+    }
+
+    pub fn release_flutter(&self, version: &FlutterVersion) {
+        self.state.borrow_mut().newest_stable_flutter = Some(version.clone());
+    }
+
+    pub fn refuse_flutter_installs(&self, refusal: CommandOutput) {
+        self.state.borrow_mut().flutter_install_refusal = Some(refusal);
+    }
+
+    pub fn refuse_flutter_global(&self, refusal: CommandOutput) {
+        self.state.borrow_mut().flutter_global_refusal = Some(refusal);
+    }
+
+    pub fn flutter_in_use(&self) -> Option<PathBuf> {
+        self.link_at(&fvm_default_link())
+    }
+
+    pub fn flutter_installations(&self) -> Vec<String> {
+        self.state
+            .borrow()
+            .flutter_installations
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    pub fn flutter_installs(&self) -> Vec<FlutterVersion> {
+        self.state.borrow().flutter_installs.clone()
+    }
+
     pub fn uv_tool_interpreter(&self, name: &UvToolName) -> Option<PythonInterpreter> {
         self.state
             .borrow()
@@ -1470,6 +1538,11 @@ impl FakeMachine {
             uv_pinned_tools,
             dotnet_tools,
             dotnet_newest_versions,
+            flutter_installations,
+            newest_stable_flutter,
+            flutter_installs: _,
+            flutter_install_refusal,
+            flutter_global_refusal,
             failing_applications,
             silent_applications,
             install_attempts,
@@ -1543,7 +1616,8 @@ impl FakeMachine {
              {dart_readings:?}|{dart_install_refusals:?}|{uv_tools:?}|\
              {uv_newest_versions:?}|{uv_tool_interpreters:?}|{uv_running_launchers:?}|\
              {uv_tools_failing_to_upgrade:?}|{uv_pinned_tools:?}|{dotnet_tools:?}|\
-             {dotnet_newest_versions:?}|{failing_applications:?}|\
+             {dotnet_newest_versions:?}|{flutter_installations:?}|{newest_stable_flutter:?}|\
+             {flutter_install_refusal:?}|{flutter_global_refusal:?}|{failing_applications:?}|\
              {silent_applications:?}|\
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
@@ -1725,6 +1799,44 @@ fn dotnet_tool_search_listing(state: &MachineState, id: &DotnetToolId) -> String
         id.as_ref(),
         newest.to_string()
     )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetUp {
+    Finished,
+    Unfinished,
+}
+
+fn fvm_directory() -> PathBuf {
+    home_directory_path().join("fvm")
+}
+
+pub fn fvm_default_link() -> PathBuf {
+    fvm_directory().join("default")
+}
+
+pub fn fvm_version_directory(name: &str) -> PathBuf {
+    fvm_directory().join("versions").join(name)
+}
+
+pub const FVM_CANNOT_REACH_THE_RELEASE_LIST: &str = "Failed to retrieve Flutter SDK releases.";
+
+const FVM_EXITS_WITHOUT_THE_RELEASE_LIST: i32 = 69;
+
+fn fvm_versions_answer(state: &MachineState) -> String {
+    let versions: Vec<serde_json::Value> = state
+        .flutter_installations
+        .iter()
+        .map(|(name, set_up)| {
+            serde_json::json!({
+                "name": name,
+                "directory": fvm_version_directory(name),
+                "flutterSdkVersion": name,
+                "isSetup": *set_up == SetUp::Finished,
+            })
+        })
+        .collect();
+    serde_json::json!({ "versions": versions }).to_string()
 }
 
 const WINGET_FINDS_NO_PACKAGE: &str = "No installed package found matching input criteria.\n";
@@ -1952,6 +2064,30 @@ impl ReadMachine for FakeMachine {
             ReadInvocation::DotnetToolSearch { id } => (
                 succeeded,
                 dotnet_tool_search_listing(&self.state.borrow(), id),
+            ),
+            ReadInvocation::FvmNewestStableRelease => {
+                match &self.state.borrow().newest_stable_flutter {
+                    Some(version) => (
+                        succeeded,
+                        serde_json::json!({ "channels": { "stable": { "version": version } } })
+                            .to_string(),
+                    ),
+                    None => {
+                        standard_error = FVM_CANNOT_REACH_THE_RELEASE_LIST.to_owned();
+                        (
+                            Exited::Code(FVM_EXITS_WITHOUT_THE_RELEASE_LIST),
+                            String::new(),
+                        )
+                    }
+                }
+            }
+            ReadInvocation::FvmInstalledVersions => {
+                (succeeded, fvm_versions_answer(&self.state.borrow()))
+            }
+            ReadInvocation::FvmContext => (
+                succeeded,
+                serde_json::json!({ "context": { "globalCacheLink": fvm_default_link() } })
+                    .to_string(),
             ),
             ReadInvocation::ClaudeMcpServer { name } => {
                 match self.state.borrow().claude_mcp_servers.get(name) {
@@ -2863,6 +2999,8 @@ fn work_of(invocation: &WriteInvocation) -> String {
         | WriteInvocation::ReinstallUvToolAtLatest { name, .. } => format!("uv {name}"),
         WriteInvocation::InstallDartPackage { package } => format!("dart install {}", package.name),
         WriteInvocation::UpdateDotnetTool { id, .. } => format!("dotnet tool update {id}"),
+        WriteInvocation::InstallFlutterSdk { version } => format!("fvm install {version}"),
+        WriteInvocation::MakeFlutterSdkGlobal { version } => format!("fvm global {version}"),
     }
 }
 

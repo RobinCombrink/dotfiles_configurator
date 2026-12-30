@@ -496,6 +496,28 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$"
     },
+    "FlutterSdkPackage": {
+      "description": "The Flutter SDK this machine uses, installed by fvm and made its global version, and kept\nat the newest stable release unless it declares one version.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The one release fvm keeps in use, newer and older releases alike being drift. Absent, the newest stable release fvm lists is kept in use.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlutterVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "FlutterVersion": {
+      "description": "The release of the Flutter SDK fvm installs, written as MAJOR.MINOR.PATCH. A channel name, or anything else that is not one release, is refused.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
     "Generation": {
       "type": "string",
       "pattern": "^\\d+$"
@@ -635,6 +657,19 @@
             }
           },
           "$ref": "#/$defs/DotnetToolPackage",
+          "required": [
+            "manager"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "manager": {
+              "type": "string",
+              "const": "fvm"
+            }
+          },
+          "$ref": "#/$defs/FlutterSdkPackage",
           "required": [
             "manager"
           ]

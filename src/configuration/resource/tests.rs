@@ -139,6 +139,50 @@ fn a_dotnet_tool_pinned_to_a_version_that_does_not_parse_is_not_read() {
     assert!(refusal.to_string().contains("\"5.0\""), "{refusal}");
 }
 
+fn flutter_sdk(fields: &str) -> Result<Resource, serde_json::Error> {
+    serde_json::from_str(&format!(
+        r#"{{ "kind": "package", "manager": "fvm"{fields} }}"#
+    ))
+}
+
+#[test]
+fn a_flutter_sdk_declaring_no_version_is_kept_at_the_latest_and_written_back_without_one() {
+    let declared = flutter_sdk("").unwrap();
+
+    assert_eq!(
+        declared,
+        Resource::Package(Package::Fvm(FlutterSdkPackage {
+            version: PackageCurrency::Latest,
+        }))
+    );
+    assert_eq!(
+        serde_json::to_value(declared).unwrap(),
+        serde_json::json!({ "kind": "package", "manager": "fvm" })
+    );
+}
+
+#[test]
+fn a_flutter_sdk_declaring_an_exact_version_is_pinned_to_it() {
+    assert_eq!(
+        flutter_sdk(r#", "version": "3.44.8""#).unwrap(),
+        Resource::Package(Package::Fvm(FlutterSdkPackage {
+            version: PackageCurrency::Exactly(FlutterVersion::try_from("3.44.8").unwrap()),
+        }))
+    );
+}
+
+#[test]
+fn a_flutter_sdk_pinned_to_anything_but_one_release_is_not_read() {
+    for stated in ["stable", "3.50", "3.52.0-0.2.pre", "3.50.4+1", ""] {
+        let refusal = flutter_sdk(&format!(r#", "version": "{stated}""#)).unwrap_err();
+
+        assert!(
+            refusal.to_string().contains(&format!("\"{stated}\"")),
+            "{refusal}"
+        );
+    }
+}
+
 #[test]
 fn an_archive_entry_is_known_by_a_name_carrying_no_platform_executable_suffix() {
     let entry = ArchiveEntry::try_from(format!("bin/rg{}", std::env::consts::EXE_SUFFIX)).unwrap();

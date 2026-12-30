@@ -5,11 +5,11 @@ use {
         configuration::{
             Application, ApplicationSource, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer,
             Command, CrateName, CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage,
-            DotnetToolVersion, EnvironmentVariable, GitHubAccount, GitHubRepository, Installer,
-            MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
-            RenderedManifest, RepositoryClone, Requirement, Resource, SearchPathEntry, Symlink,
-            Tool, UvToolName, UvToolPackage, UvToolVersion, Variable, WingetPackage,
-            WingetPackageId, WingetVersion,
+            DotnetToolVersion, EnvironmentVariable, FlutterSdkPackage, FlutterVersion,
+            GitHubAccount, GitHubRepository, Installer, MachineManifest, Package, PackageCurrency,
+            Registration, ReleasedBinary, RenderedManifest, RepositoryClone, Requirement, Resource,
+            SearchPathEntry, Symlink, Tool, UvToolName, UvToolPackage, UvToolVersion, Variable,
+            WingetPackage, WingetPackageId, WingetVersion,
         },
         convergence::{
             Assessment, DriftReason, Finding, Impediment, ReadSource, SourceReading,
@@ -26,6 +26,7 @@ use {
             clone_reading::{BranchDrift, CloneReadFailure},
             dart_reading::DartReading,
             environment_reading::SearchPathReading,
+            fvm_reading::{self, FlutterInUse, FvmInstallation, FvmReadFailure, WantedFlutter},
             release_reading::ReleaseReading,
             workspace_reading::WorkspaceReading,
         },
@@ -35,6 +36,7 @@ use {
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
+        sync::Arc,
     },
 };
 
@@ -48,6 +50,9 @@ pub struct SourceReadings {
     uv_outdated_tools: SourceReading<String>,
     dotnet_tools: SourceReading<String>,
     newest_dotnet_tools: BTreeMap<DotnetToolId, SourceReading<DotnetToolVersion>>,
+    flutter_installations: SourceReading<Vec<FvmInstallation>>,
+    flutter_default_link: SourceReading<PathBuf>,
+    newest_flutter: SourceReading<FlutterVersion>,
     workspaces: BTreeMap<PathBuf, SourceReading<Option<WorkspaceReading>>>,
     own_copies: BTreeMap<PathBuf, OwnCopies>,
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
@@ -69,6 +74,8 @@ impl SourceReadings {
         let mut uv_is_needed = false;
         let mut dotnet_is_needed = false;
         let mut searched_dotnet_tools: BTreeSet<DotnetToolId> = BTreeSet::new();
+        let mut fvm_is_needed = false;
+        let mut newest_flutter_is_needed = false;
         let mut cargo_is_needed = !desired_state.workspaces.is_empty();
         let mut search_path_is_needed = false;
         let mut released_from: BTreeMap<GitHubRepository, Option<GitHubAccount>> = BTreeMap::new();
@@ -94,6 +101,10 @@ impl SourceReadings {
                     if package.version.is_latest() {
                         searched_dotnet_tools.insert(package.id.clone());
                     }
+                }
+                Resource::Package(Package::Fvm(package)) => {
+                    fvm_is_needed = true;
+                    newest_flutter_is_needed |= package.version.is_latest();
                 }
                 Resource::Package(Package::Dart(_)) => search_path_is_needed = true,
                 Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(_)) => {
@@ -193,6 +204,24 @@ impl SourceReadings {
                 machine,
             ),
             newest_dotnet_tools,
+            flutter_installations: read_fvm(
+                fvm_is_needed,
+                ReadInvocation::FvmInstalledVersions,
+                fvm_reading::installed_versions,
+                machine,
+            ),
+            flutter_default_link: read_fvm(
+                fvm_is_needed,
+                ReadInvocation::FvmContext,
+                fvm_reading::default_link,
+                machine,
+            ),
+            newest_flutter: read_fvm(
+                newest_flutter_is_needed,
+                ReadInvocation::FvmNewestStableRelease,
+                fvm_reading::newest_stable_release,
+                machine,
+            ),
             workspaces,
             own_copies,
             releases,
@@ -425,6 +454,30 @@ impl SourceReadings {
         }
     }
 
+    pub fn wanted_flutter(&self, package: &FlutterSdkPackage) -> Result<WantedFlutter, Impediment> {
+        match &package.version {
+            PackageCurrency::Exactly(version) => Ok(WantedFlutter::Declared(version.clone())),
+            PackageCurrency::Latest => self
+                .newest_flutter
+                .read()
+                .cloned()
+                .map(WantedFlutter::NewestStable),
+        }
+    }
+
+    fn flutter_in_use(&self, machine: &impl ReadMachine) -> Result<FlutterInUse, Impediment> {
+        let installations = self.flutter_installations.read()?;
+        let Some(target) = machine.link_target(self.flutter_default_link.read()?) else {
+            return Ok(FlutterInUse::Nothing);
+        };
+
+        Ok(installations
+            .iter()
+            .find(|installation| paths_are_the_same(&installation.directory, &target, machine))
+            .cloned()
+            .map_or(FlutterInUse::Elsewhere(target), FlutterInUse::Installation))
+    }
+
     // ADR 0040
     fn own_copies(
         &self,
@@ -457,6 +510,22 @@ fn read_listing(
         }),
         Err(failure) => SourceReading::Unreadable(UnreadableReason::read_failed(failure)),
     }
+}
+
+fn read_fvm<Answer>(
+    is_needed: bool,
+    invocation: ReadInvocation,
+    decode: impl FnOnce(&str) -> Result<Answer, serde_json::Error>,
+    machine: &impl ReadMachine,
+) -> SourceReading<Answer> {
+    read_listing(is_needed, invocation.clone(), machine).interpreted(|answer| {
+        decode(&answer).map_err(|error| {
+            UnreadableReason::read_failed(FvmReadFailure {
+                invocation,
+                error: Arc::new(error),
+            })
+        })
+    })
 }
 
 // ADR 0047
@@ -529,6 +598,24 @@ fn assess_dotnet_tool(package: &DotnetToolPackage, readings: &SourceReadings) ->
     }
 }
 
+// ADR 0061
+fn assess_flutter_sdk(
+    package: &FlutterSdkPackage,
+    machine: &impl ReadMachine,
+    readings: &SourceReadings,
+) -> Assessment {
+    let drift = readings.wanted_flutter(package).and_then(|wanted| {
+        readings
+            .flutter_in_use(machine)
+            .map(|in_use| wanted.drift_of(in_use))
+    });
+    match drift {
+        Ok(None) => Assessment::Converged,
+        Ok(Some(drift)) => Assessment::Drifted(DriftReason::Flutter(drift)),
+        Err(impediment) => Assessment::Unassessable(impediment),
+    }
+}
+
 pub fn assess(
     resource: &ChangeSetResource,
     machine: &impl ReadMachine,
@@ -596,6 +683,7 @@ fn assess_declared(
         Resource::Package(Package::UvTool(package)) => assess_uv_tool(package, readings),
         Resource::Package(Package::DotnetTool(package)) => assess_dotnet_tool(package, readings),
         Resource::Package(Package::Dart(package)) => assess_dart_package(package, machine),
+        Resource::Package(Package::Fvm(package)) => assess_flutter_sdk(package, machine, readings),
         Resource::Package(Package::Cargo(package)) => {
             assess_declared_cargo_package(package, machine, readings)
         }
@@ -1157,7 +1245,7 @@ fn assess_declared_cargo_package(
             InstalledFrom::Registry,
         ) => assess_installed_version(&WantedVersion::Declared(declared.clone()), &actual.version),
         (CargoSource::Path { path }, InstalledFrom::Path(installed_path))
-            if paths_are_the_same(path, installed_path, machine) =>
+            if paths_are_the_same(path, Path::new(installed_path), machine) =>
         {
             Assessment::Converged
         }
@@ -1207,14 +1295,10 @@ fn assess_installed_version(wanted: &WantedVersion, installed: &str) -> Assessme
     }
 }
 
-fn paths_are_the_same(declared: &Path, installed: &str, machine: &impl ReadMachine) -> bool {
-    let installed_path = Path::new(installed);
-    match (
-        machine.canonical_path(declared),
-        machine.canonical_path(installed_path),
-    ) {
-        (Some(declared), Some(installed)) => declared == installed,
-        _ => declared == installed_path,
+fn paths_are_the_same(one: &Path, other: &Path, machine: &impl ReadMachine) -> bool {
+    match (machine.canonical_path(one), machine.canonical_path(other)) {
+        (Some(one), Some(other)) => one == other,
+        _ => one == other,
     }
 }
 

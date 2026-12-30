@@ -178,6 +178,16 @@ _Avoid_: key, id, name
 A resource a package manager owns. Defined by `Package`.
 _Avoid_: dependency, library, install
 
+**Flutter SDK package**:
+The package standing for the Flutter SDK a machine uses, owned by fvm. Its actual state is where
+fvm's default link leads. Defined by `FlutterSdkPackage`.
+_Avoid_: flutter clone, vendored SDK
+
+**Flutter version**:
+A numbered release of the Flutter SDK, as opposed to a channel, whose name stays while the release
+it stands for changes. Defined by `FlutterVersion`.
+_Avoid_: channel
+
 **Tool**:
 A program a resource kind needs in order to read or converge a resource. A tool's presence is
 probed on the machine, never declared, so a tool installed by hand counts exactly as much as

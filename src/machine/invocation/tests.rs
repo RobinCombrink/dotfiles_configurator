@@ -707,6 +707,45 @@ fn a_winget_package_behind_the_latest_is_upgraded_silently_and_without_prompting
     );
 }
 
+#[test]
+fn fvm_is_asked_for_its_answers_in_the_form_a_program_reads() {
+    let asked = |invocation: ReadInvocation| {
+        format!("{} {}", invocation.tool(), invocation.arguments().join(" "))
+    };
+
+    assert_eq!(
+        asked(ReadInvocation::FvmNewestStableRelease),
+        "fvm api releases --compress --limit 1 --filter-channel stable"
+    );
+    assert_eq!(
+        asked(ReadInvocation::FvmInstalledVersions),
+        "fvm api list --compress --skip-size-calculation"
+    );
+    assert_eq!(
+        asked(ReadInvocation::FvmContext),
+        "fvm api context --compress"
+    );
+}
+
+#[test]
+fn a_flutter_release_is_installed_with_its_setup_and_made_global_by_its_number() {
+    let version = FlutterVersion::try_from("3.50.4").unwrap();
+    let asked = |invocation: WriteInvocation| {
+        format!("{} {}", invocation.tool(), invocation.arguments().join(" "))
+    };
+
+    assert_eq!(
+        asked(WriteInvocation::InstallFlutterSdk {
+            version: version.clone()
+        }),
+        "fvm install 3.50.4 --setup"
+    );
+    assert_eq!(
+        asked(WriteInvocation::MakeFlutterSdkGlobal { version }),
+        "fvm global 3.50.4"
+    );
+}
+
 fn installing_coderabbit_findings(reference: &str) -> WriteInvocation {
     WriteInvocation::InstallDartPackage {
         package: Box::new(DartPackage {

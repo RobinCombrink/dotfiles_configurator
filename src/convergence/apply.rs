@@ -592,12 +592,13 @@ async fn attempt(
             })
             .collect()
     };
-    let (cargo, install, uv, dotnet, dart, instant) = (
+    let (cargo, install, uv, dotnet, dart, fvm, instant) = (
         work_in(Lane::Cargo),
         work_in(Lane::Install),
         work_in(Lane::Uv),
         work_in(Lane::Dotnet),
         work_in(Lane::Dart),
+        work_in(Lane::Fvm),
         work_in(Lane::Instant),
     );
 
@@ -610,7 +611,7 @@ async fn attempt(
             .collect()
     };
 
-    let ((cargo, uninstalled), install, uv, dotnet, dart, (instant, unlinked)) = tokio::join!(
+    let ((cargo, uninstalled), install, uv, dotnet, dart, fvm, (instant, unlinked)) = tokio::join!(
         cargo_lane(
             cargo,
             withdrawals_in(Lane::Cargo),
@@ -622,6 +623,7 @@ async fn attempt(
         in_order(uv, readings, machine, report),
         in_order(dotnet, readings, machine, report),
         in_order(dart, readings, machine, report),
+        in_order(fvm, readings, machine, report),
         instant_lane(
             instant,
             withdrawals_in(Lane::Instant),
@@ -638,6 +640,7 @@ async fn attempt(
             .chain(uv)
             .chain(dotnet)
             .chain(dart)
+            .chain(fvm)
             .chain(instant),
     );
 

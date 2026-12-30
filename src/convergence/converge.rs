@@ -2,8 +2,8 @@ use {
     crate::{
         configuration::{
             Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer, Command,
-            EnvironmentVariable, GitHubAccount, GitHubRepository, Installer, LinkSource,
-            MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
+            EnvironmentVariable, FlutterSdkPackage, GitHubAccount, GitHubRepository, Installer,
+            LinkSource, MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
             RepositoryClone, Resource, Symlink, UvToolPackage, WingetPackage,
         },
         convergence::{Change, SourceReadings, search_path_directory, symlink_location},
@@ -87,6 +87,9 @@ pub async fn converge(
                 machine,
             )
             .await;
+        }
+        Resource::Package(Package::Fvm(package)) => {
+            return converge_flutter_sdk(package, machine, readings).await;
         }
         Resource::EnvironmentVariable(EnvironmentVariable::Variable(variable)) => machine
             .set_environment_variable(&variable.name, &variable.value)
@@ -374,6 +377,30 @@ async fn placed_unless_held(
         output.standard_output.trim(),
         output.standard_error.trim()
     )
+}
+
+// ADR 0061
+async fn converge_flutter_sdk(
+    package: &FlutterSdkPackage,
+    machine: &impl WriteMachine,
+    readings: &SourceReadings,
+) -> Result<Placement> {
+    let wanted = readings
+        .wanted_flutter(package)
+        .map_err(|impediment| anyhow!("{impediment}"))?;
+    let install = WriteInvocation::InstallFlutterSdk {
+        version: wanted.version().clone(),
+    };
+
+    match placed_unless_held(&install, machine).await? {
+        Placement::Placed => {
+            let make_global = WriteInvocation::MakeFlutterSdkGlobal {
+                version: wanted.version().clone(),
+            };
+            placed_unless_held(&make_global, machine).await
+        }
+        unplaced @ (Placement::Held(_) | Placement::Refused(_)) => Ok(unplaced),
+    }
 }
 
 async fn converge_uv_tool(

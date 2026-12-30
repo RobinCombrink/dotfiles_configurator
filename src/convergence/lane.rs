@@ -15,6 +15,7 @@ pub enum Lane {
     Uv,
     Dotnet,
     Dart,
+    Fvm,
     Instant,
     Commands,
 }
@@ -39,6 +40,7 @@ impl Lane {
             Resource::Package(Package::UvTool(_)) => Lane::Uv,
             Resource::Package(Package::DotnetTool(_)) => Lane::Dotnet,
             Resource::Package(Package::Dart(_)) => Lane::Dart,
+            Resource::Package(Package::Fvm(_)) => Lane::Fvm,
             Resource::Application(Application::ReleasedBinary(_))
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
@@ -58,6 +60,7 @@ impl Display for Lane {
             Lane::Uv => "uv",
             Lane::Dotnet => "dotnet",
             Lane::Dart => "dart",
+            Lane::Fvm => "fvm",
             Lane::Instant => "instant",
             Lane::Commands => "commands",
         })

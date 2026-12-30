@@ -4,10 +4,10 @@ use {
             estate::WithinTheRepository,
             names::{
                 ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName,
-                DotnetToolId, DotnetToolVersion, GitCommit, GitHubAccount, GitReferenceName,
-                GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName, RepositoryOwner,
-                RepositorySubdirectory, UvToolName, UvToolVersion, VariableName, VariableValue,
-                WingetPackageId, WingetVersion,
+                DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitHubAccount,
+                GitReferenceName, GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
+                RepositoryOwner, RepositorySubdirectory, UvToolName, UvToolVersion, VariableName,
+                VariableValue, WingetPackageId, WingetVersion,
             },
             package_currency::PackageCurrency,
             presence_check::PresenceCheck,
@@ -93,6 +93,7 @@ impl Resource {
             Resource::Package(Package::UvTool(package)) => package.name.to_string(),
             Resource::Package(Package::Dart(package)) => package.name.to_string(),
             Resource::Package(Package::DotnetTool(package)) => package.id.to_string(),
+            Resource::Package(Package::Fvm(_)) => FLUTTER_SDK.to_owned(),
             Resource::EnvironmentVariable(EnvironmentVariable::Variable(variable)) => {
                 variable.name.to_string()
             }
@@ -138,6 +139,9 @@ impl Resource {
             ],
             Resource::Package(Package::Cargo(_)) => vec![Requirement::Tool(Tool::Cargo)],
             Resource::Package(Package::DotnetTool(_)) => vec![Requirement::Tool(Tool::Dotnet)],
+            Resource::Package(Package::Fvm(_)) => {
+                vec![Requirement::Tool(Tool::Fvm), Requirement::Tool(Tool::Git)]
+            }
             Resource::EnvironmentVariable(_) | Resource::Symlink(_) => Vec::new(),
             Resource::Registration(_) => vec![Requirement::Tool(Tool::Claude)],
             Resource::Command(command) => {
@@ -613,6 +617,8 @@ pub enum Package {
     UvTool(UvToolPackage),
     Dart(DartPackage),
     DotnetTool(DotnetToolPackage),
+    // ADR 0061
+    Fvm(FlutterSdkPackage),
 }
 
 impl Display for Package {
@@ -623,6 +629,7 @@ impl Display for Package {
             Package::UvTool(package) => write!(formatter, "uv tool {}", package.name),
             Package::Dart(package) => write!(formatter, "dart {}", package.name),
             Package::DotnetTool(package) => write!(formatter, "dotnet tool {}", package.id),
+            Package::Fvm(_) => write!(formatter, "fvm {FLUTTER_SDK}"),
         }
     }
 }
@@ -672,6 +679,23 @@ pub struct DotnetToolPackage {
                        publishes."
     )]
     pub version: PackageCurrency<DotnetToolVersion>,
+}
+
+const FLUTTER_SDK: &str = "Flutter SDK";
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[schemars(
+    description = "The Flutter SDK this machine uses, installed by fvm and made its global \
+                   version, and kept\n\
+                   at the newest stable release unless it declares one version."
+)]
+pub struct FlutterSdkPackage {
+    #[serde(default, skip_serializing_if = "PackageCurrency::is_latest")]
+    #[schemars(
+        description = "The one release fvm keeps in use, newer and older releases alike being \
+                       drift. Absent, the newest stable release fvm lists is kept in use."
+    )]
+    pub version: PackageCurrency<FlutterVersion>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

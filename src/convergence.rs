@@ -8,7 +8,7 @@ use {
         desired_state::{
             ChangeSetResource, DesiredState, Precedence, ResolvedResource, ResolvedWorkspace,
         },
-        machine::{clone_reading::BranchDrift, dart_reading::DartDrift},
+        machine::{clone_reading::BranchDrift, dart_reading::DartDrift, fvm_reading::FlutterDrift},
         reporting::RunReport,
         version::Version,
     },
@@ -155,6 +155,7 @@ pub enum DriftReason {
     },
     CargoInstalledFrom(InstalledFrom),
     Dart(DartDrift),
+    Flutter(FlutterDrift),
     VariableSetTo(VariableValue),
     VariableUnset,
     NotOnSearchPath {
@@ -273,6 +274,7 @@ impl Display for DriftReason {
                 write!(formatter, "installed from {installed_from}")
             }
             DriftReason::Dart(drift) => Display::fmt(drift, formatter),
+            DriftReason::Flutter(drift) => Display::fmt(drift, formatter),
             DriftReason::VariableSetTo(value) => write!(formatter, "is set to {value}"),
             DriftReason::VariableUnset => formatter.write_str("is not set"),
             DriftReason::NotOnSearchPath { directory } => {

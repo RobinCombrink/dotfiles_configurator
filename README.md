@@ -9,7 +9,7 @@ Reads declarative JSON configuration files (from a local directory, or from path
 Resource kinds:
 - **Repository** — cloned from GitHub, and kept at the tip of a branch where it declares one
 - **Application** — installed by downloading and running an installer, from a URL or a GitHub release asset
-- **Package** — installed by a package manager (winget, cargo, uv as a tool kept at the newest version that resolves, or dotnet as a global tool)
+- **Package** — installed by a package manager (winget, cargo, uv as a tool kept at the newest version that resolves, dotnet as a global tool, dart from a git repository, or fvm for the Flutter SDK, kept at the newest stable release or at one version)
 - **Symlink** — a file or directory in the dotfiles repository, or in a repository the same configuration declares, linked into place
 - **Registration** — a record this machine holds in another tool's configuration
 - **Command** — an arbitrary shell invocation (Bash, PowerShell, Command Prompt, WSL), the escape hatch
