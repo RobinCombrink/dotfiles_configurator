@@ -57,7 +57,7 @@ fn an_estate_keying(checkout: &Path, owners: &str) {
 fn a_readable_set(personal: String) -> Vec<(&'static str, String)> {
     let everywhere = format!(
         r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {{}},
-           "github_account": "Alice", "resources": [] }}"#
+           "resources": [] }}"#
     );
     vec![
         ("everywhere.dotconfig.json", everywhere),

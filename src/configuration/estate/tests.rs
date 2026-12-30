@@ -1,8 +1,8 @@
 use {
     super::*,
     crate::configuration::{
-        BUILD_GENERATION, CargoWorkspace, GitHubAccount, GitHubRepository, RepositoryClone,
-        RepositoryName, Resource, Selector,
+        BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryClone, RepositoryName,
+        Resource, Selector,
     },
     std::collections::BTreeSet,
 };
@@ -11,7 +11,6 @@ fn configuration() -> Configuration {
     Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),

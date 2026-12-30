@@ -51,14 +51,6 @@ name!(
 );
 
 name!(
-    #[schemars(
-        description = "The account a configuration acts as, inherited by every resource it \
-                       declares."
-    )]
-    GitHubAccount
-);
-
-name!(
     /// The document a configuration was read out of, as a person is told it when two of them
     /// disagree.
     ///

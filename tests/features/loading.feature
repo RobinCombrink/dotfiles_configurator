@@ -108,12 +108,6 @@ Feature: Loading a configuration
     Then loading is refused
     And no desired state is loaded
 
-  Scenario: A refusal names the setting at fault, not only the configuration
-    Given Alice has a configuration naming no account to act as
-    When Alice loads her configurations for a personal machine
-    Then loading is refused
-    And the refusal mentions "github_account"
-
   Scenario: A configuration declaring no machines it is for is refused
     Given Alice has a configuration that declares no machines it is for
     When Alice loads her configurations for a personal machine
@@ -241,7 +235,7 @@ Feature: Loading a configuration
   Scenario: One owner in two estates is refused, however it is capitalised
     Given Alice has a configuration for every machine declaring the estate "personal"
     And the estate "personal" keys the owners "Alice"
-    And Alice has a configuration for personal machines acting as "AliceHobbies", declaring the estate "hobby"
+    And Alice has a configuration for personal machines declaring the estate "hobby"
     And the estate "hobby" keys the owners "AliceHobbies, alice"
     When Alice loads her configurations for a personal machine
     Then loading is refused
@@ -250,7 +244,7 @@ Feature: Loading a configuration
   Scenario: Two estates with no owner in common are both placed
     Given Alice has a configuration for every machine declaring the estate "personal"
     And the estate "personal" keys the owners "Alice"
-    And Alice has a configuration for personal machines acting as "AliceHobbies", declaring the estate "hobby"
+    And Alice has a configuration for personal machines declaring the estate "hobby"
     And the estate "hobby" keys the owners "AliceHobbies, Bob"
     When Alice loads her configurations for a personal machine
     Then the machine's manifest names the estate "personal"

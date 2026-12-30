@@ -11,10 +11,9 @@ use {
         configuration::{
             ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
             CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration,
-            EstateName, GitHubAccount, GitHubRepository, Host, Labels, MachineClass,
-            MachineManifest, Package, PackageCurrency, RecordedSource, ReleasedBinary,
-            RenderedManifest, RepositoryName, Resource, Selector, SlotsPerBank, VersionWord,
-            WingetPackage, WithinTheRepository,
+            EstateName, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
+            PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
+            Resource, Selector, SlotsPerBank, VersionWord, WingetPackage, WithinTheRepository,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
@@ -303,7 +302,6 @@ fn read_with_the_work_estate(
     let everywhere = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),
@@ -313,7 +311,6 @@ fn read_with_the_work_estate(
     let work = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::of_class(MachineClass::Work),
-        github_account: GitHubAccount::from("Employer"),
         estate: declared,
         slots_per_bank: None,
         workspaces: Vec::new(),
@@ -353,7 +350,6 @@ fn read_from(
     let everywhere = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces,
@@ -363,7 +359,6 @@ fn read_from(
     let personal = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::of_class(MachineClass::Personal),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),

@@ -3,7 +3,6 @@ use {
         Configuration,
         estate::EstateDeclaration,
         generation::{BUILD_GENERATION, Generation},
-        names::GitHubAccount,
         resource::Resource,
         selector::Selector,
         workspace::CargoWorkspace,
@@ -24,7 +23,6 @@ use {
 pub struct OutgoingConfiguration {
     version: Generation,
     applies_to: Selector,
-    github_account: GitHubAccount,
     #[serde(default)]
     estate: Option<EstateDeclaration>,
     #[serde(default)]
@@ -43,7 +41,6 @@ impl OutgoingConfiguration {
             Configuration {
                 version: BUILD_GENERATION,
                 applies_to: self.applies_to,
-                github_account: self.github_account,
                 estate: self.estate,
                 slots_per_bank: self.slots_per_bank,
                 workspaces: self.workspaces,

@@ -2,10 +2,9 @@ use {
     crate::{
         configuration::{
             Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
-            GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
-            ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName,
-            SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
-            resolve_slots_per_bank,
+            GitCommit, GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate,
+            Reading, RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled,
+            Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
         },
         desired_state::{
             DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, SourceLocation,
@@ -518,22 +517,6 @@ impl Display for LoadFailure {
 
 impl std::error::Error for LoadFailure {}
 
-// ADR 0020
-fn refuse_an_account_other_than_the_sources_owner(
-    source: &ConfigurationName,
-    declared: &GitHubAccount,
-    owner: &Owner,
-) -> Result<(), Unreadable> {
-    match declared.as_ref() == owner.as_declared() {
-        true => Ok(()),
-        false => Err(Unreadable::Malformed(anyhow!(
-            "{source} declares the account {declared}, and it was read from a repository owned by \
-             {owner}. A source is read as the account that owns it, so either the declaration \
-             names {owner}, or the configuration belongs in a repository {declared} owns."
-        ))),
-    }
-}
-
 #[derive(Debug)]
 pub struct Refusal(Vec<Unreadable>);
 
@@ -737,11 +720,6 @@ impl PinnedSource<'_> {
                 Ok(documents) => loaded.extend(documents.into_iter().map(|decoded| {
                     let contents = decoded.map_err(Unreadable::Malformed)?;
                     let reading = parse_configuration(&contents, &source)?;
-                    refuse_an_account_other_than_the_sources_owner(
-                        &source,
-                        &reading.configuration.github_account,
-                        &repository.owner,
-                    )?;
                     Ok(ParsedConfiguration {
                         name: source.clone(),
                         reading,

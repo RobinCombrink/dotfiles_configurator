@@ -45,10 +45,9 @@ pub use {
     migration::Migration,
     names::{
         ApplicationName, BinaryName, ConfigurationName, CrateName, CrateVersion, DartPackageName,
-        DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitHubAccount,
-        GitReferenceName, GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
-        RepositorySubdirectory, UvToolName, UvToolVersion, VariableName, VariableValue,
-        WingetPackageId, WingetVersion,
+        DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
+        McpServerName, PythonInterpreter, RepositoryName, RepositorySubdirectory, UvToolName,
+        UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
     },
     package_currency::PackageCurrency,
     presence_check::{Answer, AnsweringCandidate, Candidates, PresenceCheck},
@@ -91,12 +90,6 @@ pub struct Configuration {
                        machine."
     )]
     pub applies_to: Selector,
-    #[schemars(
-        description = "The GitHub account every resource this configuration declares acts as. \
-                       Not a repository's owner — a public repository is read by any account at \
-                       all."
-    )]
-    pub github_account: GitHubAccount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estate: Option<EstateDeclaration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

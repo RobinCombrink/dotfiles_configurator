@@ -20,13 +20,12 @@ use {
             BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
             ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
             DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-            GitHubAccount, Host, Installer, Labels, LinkSource, MachineClass, MachineManifest,
-            McpScope, McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package,
-            PackageCurrency, PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource,
-            Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
-            SearchPathEntry, Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage,
-            UvToolVersion, Variable, VariableName, VariableValue, WingetVersion,
-            WithinTheRepository,
+            Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
+            McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
+            PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource, Registration,
+            RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector,
+            Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
+            VariableName, VariableValue, WingetVersion, WithinTheRepository,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
@@ -1604,14 +1603,7 @@ fn application_is_installed_as(world: &mut MachineWorld, name: String, account: 
 #[given(expr = "Alice has a configuration that declares no machines it is for")]
 fn configuration_without_a_context(world: &mut MachineWorld) {
     world.documents.push(format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "github_account": "Alice", "resources": [] }}"#
-    ));
-}
-
-#[given(expr = "Alice has a configuration naming no account to act as")]
-fn configuration_without_an_account(world: &mut MachineWorld) {
-    world.documents.push(format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {{}}, "resources": [] }}"#
+        r#"{{ "version": "{BUILD_GENERATION}", "resources": [] }}"#
     ));
 }
 
@@ -1718,7 +1710,6 @@ fn document(version: &str, applies_to: &str, resources: &str) -> String {
         r#"{{
             "version": "{version}",
             "applies_to": {applies_to},
-            "github_account": "Alice",
             "resources": {resources}
         }}"#
     )
@@ -1730,22 +1721,11 @@ fn document_declaring_an_estate(
     workspaces: &str,
     resources: &str,
 ) -> String {
-    document_acting_as_declaring_an_estate("Alice", applies_to, estate, workspaces, resources)
-}
-
-fn document_acting_as_declaring_an_estate(
-    account: &str,
-    applies_to: &str,
-    estate: &str,
-    workspaces: &str,
-    resources: &str,
-) -> String {
     let applies_to = selector_written(applies_to);
     format!(
         r#"{{
             "version": "{BUILD_GENERATION}",
             "applies_to": {applies_to},
-            "github_account": "{account}",
             "estate": {estate},
             "workspaces": {workspaces},
             "resources": {resources}
@@ -1831,24 +1811,6 @@ fn personal_declaring_an_estate(world: &mut MachineWorld, estate: String) {
     ));
 }
 
-#[given(
-    expr = "Alice has a configuration for personal machines acting as {string}, declaring the \
-            estate {string}"
-)]
-fn personal_acting_as_declaring_an_estate(
-    world: &mut MachineWorld,
-    account: String,
-    estate: String,
-) {
-    world.documents.push(document_acting_as_declaring_an_estate(
-        &account,
-        "personal",
-        &estate_in_its_folder(&estate),
-        "[]",
-        "[]",
-    ));
-}
-
 impl MachineWorld {
     fn loaded_manifest(&self) -> MachineManifest {
         let loaded = self.loaded.as_ref().expect("a desired state was loaded");
@@ -1913,7 +1875,6 @@ fn document_giving_each_bank(applies_to: &str, slots: u64) -> String {
         r#"{{
             "version": "{BUILD_GENERATION}",
             "applies_to": {applies_to},
-            "github_account": "Alice",
             "slots_per_bank": {slots},
             "resources": []
         }}"#
@@ -3861,7 +3822,6 @@ fn a_configuration_a_generation_behind() -> Migration {
     let configuration = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),

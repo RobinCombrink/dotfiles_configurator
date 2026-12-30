@@ -155,46 +155,6 @@ fn a_local_source_named_relative_to_a_drive_is_refused() {
     assert!(refusal.contains("name it in full"), "{refusal}");
 }
 
-#[test]
-fn a_configuration_declaring_the_account_that_owns_its_source_is_read() {
-    let checked = refuse_an_account_other_than_the_sources_owner(
-        &ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json"),
-        &GitHubAccount::from("Alice"),
-        &Owner::try_from("Alice").expect("an owner"),
-    );
-
-    assert!(checked.is_ok(), "{:?}", checked.unwrap_err());
-}
-
-#[test]
-fn a_configuration_declaring_an_account_other_than_its_sources_owner_names_both_in_the_refusal() {
-    let refusal = refuse_an_account_other_than_the_sources_owner(
-        &ConfigurationName::from("Employer/dotfiles/config/work.dotconfig.json"),
-        &GitHubAccount::from("Alice"),
-        &Owner::try_from("Employer").expect("an owner"),
-    )
-    .unwrap_err()
-    .to_string();
-
-    assert!(
-        refusal.contains("Employer/dotfiles/config/work.dotconfig.json")
-            && refusal.contains("Alice")
-            && refusal.contains("Employer"),
-        "{refusal}"
-    );
-}
-
-#[test]
-fn an_account_matching_its_sources_owner_in_every_letter_but_case_is_refused() {
-    let checked = refuse_an_account_other_than_the_sources_owner(
-        &ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json"),
-        &GitHubAccount::from("alice"),
-        &Owner::try_from("Alice").expect("an owner"),
-    );
-
-    assert!(checked.is_err());
-}
-
 fn refusing(unreadable: Vec<Unreadable>) -> LoadFailure {
     LoadFailure::Unreadable(
         Refusal::of(unreadable).expect("at least one configuration could not be read"),
@@ -426,7 +386,6 @@ fn write_configuration_declaring(
         r#"{{
                 "version": "{BUILD_GENERATION}",
                 "applies_to": {applies_to},
-                "github_account": "Alice",
                 {slots}
                 "resources": [{resources}]
             }}"#

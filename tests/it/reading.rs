@@ -613,7 +613,6 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
         serde_json::json!({
             "version": BUILD_GENERATION.stepped_by(1).to_string(),
             "applies_to": "everywhere",
-            "github_account": "Alice",
             "resources": [],
         })
         .to_string(),

@@ -55,15 +55,9 @@ fn dotfiles() -> GitHubRepository {
 }
 
 fn document(applies_to: &str, body: &str) -> Configuration {
-    document_acting_as("Alice", applies_to, body)
-}
-
-fn document_acting_as(account: &str, applies_to: &str, body: &str) -> Configuration {
     let applies_to = selector_written(applies_to);
-    let written = format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {applies_to},
-               "github_account": "{account}", {body} }}"#
-    );
+    let written =
+        format!(r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {applies_to}, {body} }}"#);
     crate::configuration::parse_configuration(
         &written,
         &ConfigurationName::from("the test configuration"),
@@ -73,15 +67,15 @@ fn document_acting_as(account: &str, applies_to: &str, body: &str) -> Configurat
 }
 
 fn read_from_the_repository_of(
-    account: &str,
+    owned_by: &str,
     applies_to: &str,
     body: &str,
 ) -> ResolvedConfiguration {
     ResolvedConfiguration::read(
         ConfigurationName::from(applies_to),
-        document_acting_as(account, applies_to, body),
+        document(applies_to, body),
         SourceLocation::Repository(GitHubRepository {
-            owner: owner(account),
+            owner: owner(owned_by),
             repository: RepositoryName::from("dotfiles"),
         }),
         &roots(),
@@ -399,7 +393,7 @@ fn a_configuration_declaring_no_estate_is_refused_for_a_repository_whose_owner_i
 fn a_configuration_read_from_a_repository_whose_owner_is_in_no_estate_is_refused() {
     let refusal = ResolvedConfiguration::read(
         ConfigurationName::from("everywhere"),
-        document_acting_as("Stranger", "everywhere", EMPTY),
+        document("everywhere", EMPTY),
         SourceLocation::Repository(GitHubRepository {
             owner: owner("Stranger"),
             repository: RepositoryName::from("dotfiles"),

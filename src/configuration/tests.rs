@@ -3,7 +3,7 @@ use super::*;
 fn configuration_json(version: &str, body: &str) -> String {
     format!(
         r#"{{ "version": "{version}", "applies_to": {{}},
-               "github_account": "Alice", {body} }}"#
+               {body} }}"#
     )
 }
 
@@ -44,7 +44,7 @@ fn a_configuration_stating_a_generation_beyond_this_build_is_a_fault_in_the_buil
 fn a_version_written_as_a_bare_number_is_refused_as_unquoted_rather_than_absent() {
     let unquoted = format!(
         r#"{{ "version": {BUILD_GENERATION}, "applies_to": {{}},
-               "github_account": "Alice", "resources": [] }}"#
+               "resources": [] }}"#
     );
 
     let error = parse_configuration(
@@ -62,7 +62,7 @@ fn a_version_written_as_a_bare_number_is_refused_as_unquoted_rather_than_absent(
 
 #[test]
 fn a_configuration_declaring_no_version_at_all_is_rejected() {
-    let versionless = r#"{ "applies_to": {}, "github_account": "Alice", "resources": [] }"#;
+    let versionless = r#"{ "applies_to": {}, "resources": [] }"#;
 
     let error = parse_configuration(
         versionless,
@@ -74,23 +74,23 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
 }
 
 #[test]
-fn a_configuration_naming_no_account_to_act_as_is_refused_by_field() {
-    let accountless = format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {{}},
-               "resources": [] }}"#
-    );
+fn a_configuration_still_naming_an_account_reads_at_its_generation_as_one_naming_none() {
+    for generation in [OLDEST_READABLE_GENERATION, BUILD_GENERATION] {
+        let read = |body: &str| {
+            let reading = parse_configuration(
+                &configuration_json(&generation.to_string(), body),
+                &ConfigurationName::from("personal.dotconfig.json"),
+            )
+            .unwrap_or_else(|refusal| panic!("generation {generation}: {refusal}"));
+            (reading.configuration, reading.migrated_from)
+        };
+        let migrated_from = (generation != BUILD_GENERATION).then_some(generation);
 
-    let error = parse_configuration(
-        &accountless,
-        &ConfigurationName::from("personal.dotconfig.json"),
-    )
-    .unwrap_err();
+        let naming_an_account = read(r#""github_account": "Alice", "resources": []"#);
 
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("github_account"),
-        "expected the message to name the missing field, got: {message}"
-    );
+        assert_eq!(naming_an_account, read(r#""resources": []"#));
+        assert_eq!(naming_an_account.1, migrated_from);
+    }
 }
 
 #[test]
@@ -279,14 +279,6 @@ fn a_uv_tool_naming_no_interpreter_leaves_the_choice_of_one_to_uv() {
             version: PackageCurrency::Latest,
         }))
     );
-}
-
-#[test]
-fn the_only_setting_a_configuration_still_declares_is_the_account_it_acts_as() {
-    let configuration = parse(r#""resources": []"#).unwrap();
-
-    assert_eq!(configuration.github_account, GitHubAccount::from("Alice"));
-    assert_eq!(configuration.applies_to, Selector::default());
 }
 
 #[test]

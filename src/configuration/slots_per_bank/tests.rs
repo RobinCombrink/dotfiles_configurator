@@ -1,13 +1,12 @@
 use {
     super::*,
-    crate::configuration::{BUILD_GENERATION, GitHubAccount, Selector},
+    crate::configuration::{BUILD_GENERATION, Selector},
 };
 
 fn configuration(slots_per_bank: Option<SlotsPerBank>) -> Configuration {
     Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::default(),
-        github_account: GitHubAccount::from("Alice"),
         estate: None,
         slots_per_bank,
         workspaces: Vec::new(),
