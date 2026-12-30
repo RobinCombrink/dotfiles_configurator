@@ -1,5 +1,6 @@
 use {
     dotfiles_configurator::configuration::Configuration,
+    persisted_file::rendered_schema,
     std::{env, fs, path::PathBuf},
 };
 
@@ -11,18 +12,10 @@ fn committed_schema_path(file: &str) -> PathBuf {
         .join(file)
 }
 
-fn rendered<Schema: schemars::JsonSchema>() -> String {
-    let schema = schemars::schema_for!(Schema);
-    let mut rendered =
-        serde_json::to_string_pretty(&schema).expect("a schema always renders as JSON");
-    rendered.push('\n');
-    rendered
-}
-
 #[test]
 fn the_committed_schema_is_the_one_the_configuration_types_render() {
     let path = committed_schema_path("configuration_schema.json");
-    let rendered = rendered::<Configuration>();
+    let rendered = rendered_schema::<Configuration>();
 
     if env::var_os(UPDATE_SCHEMA).is_some_and(|value| value == "1") {
         if let Some(schema_directory) = path.parent() {
@@ -49,7 +42,7 @@ fn the_committed_machine_schema_is_the_one_the_manifest_it_writes_renders() {
     let committed = fs::read_to_string(&path).expect("the committed machine schema is readable");
 
     assert!(
-        committed == rendered::<machine_manifest_document::v1::Document>(),
+        committed == rendered_schema::<machine_manifest_document::v1::Document>(),
         "{} differs from what the machine manifest renders",
         path.display()
     );
