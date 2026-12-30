@@ -154,7 +154,7 @@ fn a_configuration_declaring_the_account_that_owns_its_source_is_read() {
     let checked = refuse_an_account_other_than_the_sources_owner(
         &ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json"),
         &GitHubAccount::from("Alice"),
-        &RepositoryOwner::from("Alice"),
+        &Owner::try_from("Alice").expect("an owner"),
     );
 
     assert!(checked.is_ok(), "{:?}", checked.unwrap_err());
@@ -165,7 +165,7 @@ fn a_configuration_declaring_an_account_other_than_its_sources_owner_names_both_
     let refusal = refuse_an_account_other_than_the_sources_owner(
         &ConfigurationName::from("Employer/dotfiles/config/work.dotconfig.json"),
         &GitHubAccount::from("Alice"),
-        &RepositoryOwner::from("Employer"),
+        &Owner::try_from("Employer").expect("an owner"),
     )
     .unwrap_err()
     .to_string();
@@ -183,7 +183,7 @@ fn an_account_matching_its_sources_owner_in_every_letter_but_case_is_refused() {
     let checked = refuse_an_account_other_than_the_sources_owner(
         &ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json"),
         &GitHubAccount::from("alice"),
-        &RepositoryOwner::from("Alice"),
+        &Owner::try_from("Alice").expect("an owner"),
     );
 
     assert!(checked.is_err());
@@ -698,7 +698,7 @@ fn keyed_owners(estate: &ReadEstate) -> Vec<&str> {
 
 fn alices_dotfiles() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from("Alice"),
+        owner: Owner::try_from("Alice").expect("an owner"),
         repository: RepositoryName::from("dotfiles"),
     }
 }

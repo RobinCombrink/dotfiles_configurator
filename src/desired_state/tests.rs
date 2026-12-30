@@ -2,7 +2,7 @@ use {
     super::*,
     crate::configuration::{
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
-        RepositoryName, RepositoryOwner, SlotsPerBank, Unreadable, selector::selector_written,
+        RepositoryName, SlotsPerBank, Unreadable, selector::selector_written,
     },
     estates::Account,
     machine_manifest_document::RepositoriesRoot,
@@ -44,7 +44,7 @@ const HOME_DIRECTORY: &str = HOME_DIRECTORY_IN_TESTS;
 
 fn dotfiles() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from("Alice"),
+        owner: owner("Alice"),
         repository: RepositoryName::from("dotfiles"),
     }
 }
@@ -76,7 +76,7 @@ fn read_from_the_repository_of(
         ConfigurationName::from(applies_to),
         document_acting_as(account, applies_to, body),
         SourceLocation::Repository(GitHubRepository {
-            owner: RepositoryOwner::from(account),
+            owner: owner(account),
             repository: RepositoryName::from("dotfiles"),
         }),
         &roots(),
@@ -299,7 +299,7 @@ fn a_symlink_sourced_in_a_declared_repository_waits_for_that_repositorys_clone()
         symlink.requirements(),
         vec![Requirement::ClonedRepository {
             repository: GitHubRepository {
-                owner: RepositoryOwner::from("Alice"),
+                owner: owner("Alice"),
                 repository: RepositoryName::from("notes"),
             },
             clone_directory: Path::new(REPOSITORIES_ROOT).join("personal").join("notes"),
@@ -399,7 +399,7 @@ fn a_configuration_read_from_a_repository_whose_owner_is_in_no_estate_is_refused
         ConfigurationName::from("everywhere"),
         document_acting_as("Stranger", "everywhere", EMPTY),
         SourceLocation::Repository(GitHubRepository {
-            owner: RepositoryOwner::from("Stranger"),
+            owner: owner("Stranger"),
             repository: RepositoryName::from("dotfiles"),
         }),
         &roots(),
@@ -408,7 +408,7 @@ fn a_configuration_read_from_a_repository_whose_owner_is_in_no_estate_is_refused
     .expect("the source has no estate root");
 
     assert!(
-        matches!(&refusal, Unplaced::Source { repository, .. } if repository.owner.as_ref() == "Stranger"),
+        matches!(&refusal, Unplaced::Source { repository, .. } if repository.owner == owner("Stranger")),
         "{refusal}"
     );
 }

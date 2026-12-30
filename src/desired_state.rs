@@ -78,11 +78,8 @@ impl EstateRoots {
         Arc::new(Self(estates))
     }
 
-    fn estate_holding(&self, owner: &crate::configuration::RepositoryOwner) -> Option<&EstateName> {
-        match Owner::try_from(owner.as_ref()) {
-            Ok(owner) => self.0.estate_of(&owner),
-            Err(_) => None,
-        }
+    fn estate_holding(&self, owner: &Owner) -> Option<&EstateName> {
+        self.0.estate_of(owner)
     }
 
     fn clone_directory_in(&self, estate: &EstateName, repository: &GitHubRepository) -> PathBuf {

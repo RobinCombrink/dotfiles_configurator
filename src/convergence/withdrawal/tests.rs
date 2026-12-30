@@ -1,7 +1,4 @@
-use {
-    super::*,
-    crate::configuration::{RepositoryName, RepositoryOwner},
-};
+use {super::*, crate::configuration::RepositoryName, github_owner::Owner};
 
 const EARLIER: &str = "0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66";
 const LATER: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";
@@ -80,7 +77,7 @@ fn a_record_is_specified_by_its_whole_source_so_that_two_of_one_package_are_told
 
 fn repository(owner: &str, name: &str) -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from(owner),
+        owner: Owner::try_from(owner).expect("an owner"),
         repository: RepositoryName::from(name),
     }
 }

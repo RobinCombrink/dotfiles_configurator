@@ -13,7 +13,7 @@ use {
             CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, GitHubAccount,
             GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
             PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
-            RepositoryOwner, Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
+            Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
         },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
@@ -184,7 +184,7 @@ pub fn named_repository(owner_and_name: &str) -> GitHubRepository {
         .split_once('/')
         .expect("a repository is written owner/name");
     GitHubRepository {
-        owner: RepositoryOwner::from(owner),
+        owner: github_owner::Owner::try_from(owner).expect("an owner login"),
         repository: RepositoryName::from(repository),
     }
 }
@@ -287,7 +287,7 @@ pub fn read_as_two_accounts(
     let work = Configuration {
         version: BUILD_GENERATION,
         applies_to: Selector::of_class(MachineClass::Work),
-        github_account: GitHubAccount::from(employers_repository().owner.as_ref()),
+        github_account: GitHubAccount::from("Employer"),
         estate: None,
         slots_per_bank: None,
         workspaces: Vec::new(),

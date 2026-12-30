@@ -6,8 +6,8 @@ use {
                 ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName,
                 DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitHubAccount,
                 GitReferenceName, GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
-                RepositoryOwner, RepositorySubdirectory, UvToolName, UvToolVersion, VariableName,
-                VariableValue, WingetPackageId, WingetVersion,
+                RepositorySubdirectory, UvToolName, UvToolVersion, VariableName, VariableValue,
+                WingetPackageId, WingetVersion,
             },
             package_currency::PackageCurrency,
             presence_check::PresenceCheck,
@@ -15,6 +15,7 @@ use {
         },
         version::Version,
     },
+    github_owner::Owner,
     machine_manifest_document::{MachineManifest, RepositoriesRoot},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
@@ -199,7 +200,7 @@ impl Display for Resource {
     description = "A repository on GitHub, named by the owner it belongs to and its own name."
 )]
 pub struct GitHubRepository {
-    pub owner: RepositoryOwner,
+    pub owner: Owner,
     pub repository: RepositoryName,
 }
 
@@ -209,9 +210,10 @@ impl GitHubRepository {
     ///
     /// ```
     /// # use dotfiles_configurator::configuration::{GitHubAccount, GitHubRepository,
-    /// #     RepositoryName, RepositoryOwner};
+    /// #     RepositoryName};
+    /// # use github_owner::Owner;
     /// let repository = GitHubRepository {
-    ///     owner: RepositoryOwner::from("Employer"),
+    ///     owner: Owner::try_from("Employer").expect("an owner"),
     ///     repository: RepositoryName::from("dotfiles"),
     /// };
     ///
@@ -228,10 +230,10 @@ impl GitHubRepository {
     }
 
     /// ```
-    /// # use dotfiles_configurator::configuration::{GitHubRepository, RepositoryName,
-    /// #     RepositoryOwner};
+    /// # use dotfiles_configurator::configuration::{GitHubRepository, RepositoryName};
+    /// # use github_owner::Owner;
     /// let repository = GitHubRepository {
-    ///     owner: RepositoryOwner::from("Alice"),
+    ///     owner: Owner::try_from("Alice").expect("an owner"),
     ///     repository: RepositoryName::from("dotfiles"),
     /// };
     ///
@@ -553,7 +555,7 @@ pub enum ApplicationSource {
         description = "An installer downloaded from the latest release of a GitHub repository."
     )]
     GitHubRelease {
-        owner: RepositoryOwner,
+        owner: Owner,
         repository: RepositoryName,
         asset: AssetPattern,
     },

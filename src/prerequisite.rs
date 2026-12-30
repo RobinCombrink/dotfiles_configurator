@@ -6,10 +6,11 @@ use std::{
 };
 
 use estates::{Account, EstateFile, Reached, Read, SignInRefused};
+use github_owner::Owner;
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
 use crate::{
-    configuration::{AssetPattern, GitHubRepository, RepositoryName, RepositoryOwner},
+    configuration::{AssetPattern, GitHubRepository, RepositoryName},
     confirmation::Asking,
     convergence::ChangeSet,
     machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
@@ -23,7 +24,7 @@ pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
 pub fn gh_repository() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from(GH_OWNER),
+        owner: Owner::try_from(GH_OWNER).expect("the GitHub CLI's owner is a GitHub login"),
         repository: RepositoryName::from(GH_REPOSITORY),
     }
 }

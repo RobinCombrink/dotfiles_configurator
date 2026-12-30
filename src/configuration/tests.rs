@@ -203,7 +203,7 @@ fn a_search_path_entry_in_a_repository_is_read_as_a_path_under_that_repositorys_
         entry.directory,
         SearchPathDirectory::Repository {
             repository: GitHubRepository {
-                owner: RepositoryOwner::from("flutter"),
+                owner: github_owner::Owner::try_from("flutter").expect("an owner"),
                 repository: RepositoryName::from("flutter"),
             },
             path: std::path::PathBuf::from("bin"),
@@ -352,7 +352,7 @@ fn a_symlink_sourced_in_a_repository_the_configuration_does_not_declare_is_refus
 
 fn alices_notes() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from("Alice"),
+        owner: github_owner::Owner::try_from("Alice").expect("an owner"),
         repository: RepositoryName::from("notes"),
     }
 }

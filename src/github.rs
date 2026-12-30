@@ -146,7 +146,10 @@ pub async fn get_file_contents(
     octocrab: &Arc<Octocrab>,
 ) -> Result<Vec<Result<String>>, EnvironmentFailure> {
     let contents = octocrab
-        .repos(repository.owner.as_ref(), repository.repository.as_ref())
+        .repos(
+            repository.owner.as_declared(),
+            repository.repository.as_ref(),
+        )
         .get_content()
         .path(file_path.to_owned())
         .r#ref(at.as_str())
@@ -181,7 +184,10 @@ pub async fn list_directory_files(
     octocrab: &Arc<Octocrab>,
 ) -> Result<Vec<String>, EnvironmentFailure> {
     let contents = octocrab
-        .repos(repository.owner.as_ref(), repository.repository.as_ref())
+        .repos(
+            repository.owner.as_declared(),
+            repository.repository.as_ref(),
+        )
         .get_content()
         .path(directory.to_owned())
         .r#ref(at.as_str())

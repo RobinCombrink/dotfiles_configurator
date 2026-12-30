@@ -131,7 +131,7 @@
               "$ref": "#/$defs/AssetPattern"
             },
             "owner": {
-              "$ref": "#/$defs/RepositoryOwner"
+              "$ref": "#/$defs/Owner"
             },
             "repository": {
               "$ref": "#/$defs/RepositoryName"
@@ -531,7 +531,7 @@
       "type": "object",
       "properties": {
         "owner": {
-          "$ref": "#/$defs/RepositoryOwner"
+          "$ref": "#/$defs/Owner"
         },
         "repository": {
           "$ref": "#/$defs/RepositoryName"
@@ -592,6 +592,11 @@
     "McpServerName": {
       "description": "The name Claude Code holds an MCP server under.",
       "type": "string"
+    },
+    "Owner": {
+      "description": "An account or organisation that owns repositories on GitHub, compared without regard to case.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$"
     },
     "Package": {
       "description": "A resource whose installation is owned by a package manager, which is consequently also what\ncan be asked whether it is installed. Which manager owns it is part of what the resource is,\nso it is the variant rather than a field.",
@@ -830,7 +835,7 @@
           "minimum": 1
         },
         "owner": {
-          "$ref": "#/$defs/RepositoryOwner"
+          "$ref": "#/$defs/Owner"
         },
         "repository": {
           "$ref": "#/$defs/RepositoryName"
@@ -843,10 +848,6 @@
     },
     "RepositoryName": {
       "description": "A repository's own name, which is also the name of the directory it is cloned into.",
-      "type": "string"
-    },
-    "RepositoryOwner": {
-      "description": "The account a repository belongs to on GitHub.",
       "type": "string"
     },
     "RepositorySubdirectory": {

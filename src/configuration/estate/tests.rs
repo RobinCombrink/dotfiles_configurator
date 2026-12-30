@@ -47,9 +47,9 @@ fn keying(named: &str, keys: &[&str]) -> Option<ReadEstate> {
     })
 }
 
-fn repository(owner: &str, name: &str) -> GitHubRepository {
+fn repository(owned_by: &str, name: &str) -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from(owner),
+        owner: owner(owned_by),
         repository: RepositoryName::from(name),
     }
 }
@@ -141,7 +141,7 @@ fn a_configuration_declaring_no_estate_places_no_owner_anywhere() {
 #[test]
 fn a_configuration_declaring_no_estate_is_not_checked_for_its_owners() {
     assert!(
-        resolved(&[(building("Robin Combrink", "Robin Tools"), None)])
+        resolved(&[(building("Alice", "AliceTools"), None)])
             .unwrap()
             .is_empty()
     );

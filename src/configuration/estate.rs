@@ -1,7 +1,7 @@
 use {
     crate::configuration::{
         Configuration,
-        names::{ConfigurationName, GitHubAccount, RepositoryOwner},
+        names::{ConfigurationName, GitHubAccount},
         resource::{LinkSource, Symlink},
     },
     estates::{Account, Estates, EstatesRefused},
@@ -309,11 +309,14 @@ impl Configuration {
     }
 
     fn owners_its_estate_keys(&self) -> Result<Vec<Owner>, NotAnOwner> {
-        std::iter::once(Owner::try_from(GitHubAccount::as_ref(&self.github_account)))
-            .chain(self.workspaces.iter().map(|workspace| {
-                Owner::try_from(RepositoryOwner::as_ref(&workspace.repository.owner))
-            }))
-            .collect()
+        let account = Owner::try_from(GitHubAccount::as_ref(&self.github_account))?;
+        Ok(std::iter::once(account)
+            .chain(
+                self.workspaces
+                    .iter()
+                    .map(|workspace| workspace.repository.owner.clone()),
+            )
+            .collect())
     }
 }
 

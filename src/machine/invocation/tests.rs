@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    configuration::{McpScope, RepositoryName, RepositoryOwner},
+    configuration::{McpScope, RepositoryName},
     machine::{
         Exited,
         workspace_reading::{Fingerprint, MemberReading, ObjectHash},
@@ -77,7 +77,7 @@ fn installing_from_revision(revision: &str) -> MemberInstall {
     MemberInstall {
         crate_name: CrateName::from("stop-gate"),
         repository: GitHubRepository {
-            owner: RepositoryOwner::from("Alice"),
+            owner: github_owner::Owner::try_from("Alice").expect("an owner"),
             repository: RepositoryName::from("dotfiles"),
         },
         account: GitHubAccount::from("Alice"),

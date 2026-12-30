@@ -2,7 +2,7 @@ use super::*;
 
 fn dotfiles() -> GitHubRepository {
     GitHubRepository {
-        owner: crate::configuration::RepositoryOwner::from("Alice"),
+        owner: github_owner::Owner::try_from("Alice").expect("an owner"),
         repository: crate::configuration::RepositoryName::from("dotfiles"),
     }
 }

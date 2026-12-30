@@ -10,7 +10,7 @@ use {
         configuration::BUILD_GENERATION,
         configuration::{
             Application, BinaryName, CargoWorkspace, CrateName, GitHubAccount, GitHubRepository,
-            Package, PackageCurrency, RepositoryName, RepositoryOwner, Resource, UvToolPackage,
+            Package, PackageCurrency, RepositoryName, Resource, UvToolPackage,
         },
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         confirmation::Operator,
@@ -191,7 +191,7 @@ async fn every_crate_in_one_workspace_opens_its_repository_once() {
         Vec::new(),
         vec![CargoWorkspace {
             repository: GitHubRepository {
-                owner: RepositoryOwner::from("Alice"),
+                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
                 repository: RepositoryName::from("dotfiles"),
             },
         }],
@@ -301,7 +301,7 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
         Vec::new(),
         vec![CargoWorkspace {
             repository: GitHubRepository {
-                owner: RepositoryOwner::from("Alice"),
+                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
                 repository: RepositoryName::from("dotfiles"),
             },
         }],
@@ -352,7 +352,7 @@ async fn a_member_is_judged_by_its_binaries_while_cargo_cannot_list_what_it_has_
         Vec::new(),
         vec![CargoWorkspace {
             repository: GitHubRepository {
-                owner: RepositoryOwner::from("Alice"),
+                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
                 repository: RepositoryName::from("dotfiles"),
             },
         }],

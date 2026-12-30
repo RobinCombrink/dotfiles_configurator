@@ -3,7 +3,7 @@ use {
         configuration::{
             Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFile,
             GitCommit, GitHubAccount, GitHubRepository, Labels, MachineManifest, Migration, Notice,
-            ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName, RepositoryOwner,
+            ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName,
             SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
             resolve_slots_per_bank,
         },
@@ -16,6 +16,7 @@ use {
     },
     anyhow::{Result, anyhow},
     github_authentication::cli,
+    github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
     octocrab::Octocrab,
     std::{
@@ -125,10 +126,13 @@ impl ConfigurationSource {
                 else {
                     return Err(format!("{value:?} names no directory; {EXPECTED_SOURCE}"));
                 };
+                let owner = Owner::try_from(owner).map_err(|refused| {
+                    format!("{value:?} names no owner: {refused}; {EXPECTED_SOURCE}")
+                })?;
 
                 Ok(ConfigurationSource::GitHubRepository {
                     repository: GitHubRepository {
-                        owner: RepositoryOwner::from(owner),
+                        owner,
                         repository: RepositoryName::from(repository),
                     },
                     directory: directory.to_owned(),
@@ -534,9 +538,9 @@ impl std::error::Error for LoadFailure {}
 fn refuse_an_account_other_than_the_sources_owner(
     source: &ConfigurationName,
     declared: &GitHubAccount,
-    owner: &RepositoryOwner,
+    owner: &Owner,
 ) -> Result<(), Unreadable> {
-    match declared.as_ref() == owner.as_ref() {
+    match declared.as_ref() == owner.as_declared() {
         true => Ok(()),
         false => Err(Unreadable::Malformed(anyhow!(
             "{source} declares the account {declared}, and it was read from a repository owned by \

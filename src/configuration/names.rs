@@ -43,11 +43,6 @@ macro_rules! name {
 }
 
 name!(
-    #[schemars(description = "The account a repository belongs to on GitHub.")]
-    RepositoryOwner
-);
-
-name!(
     #[schemars(
         description = "A repository's own name, which is also the name of the directory it is \
                        cloned into."

@@ -132,16 +132,10 @@ fn estate_owning(
     machine: &impl WriteMachine,
     repository: &GitHubRepository,
 ) -> Result<Option<(EstateName, Account)>, SourceReaderUnmet> {
-    let owner = repository.owner.as_ref();
     Ok(prerequisite::installed_estate_files(machine)
         .map_err(SourceReaderUnmet::EstatesUnread)?
         .into_iter()
-        .find(|(_, declared)| {
-            declared
-                .owners()
-                .iter()
-                .any(|declared_owner| declared_owner.to_string().eq_ignore_ascii_case(owner))
-        })
+        .find(|(_, declared)| declared.owners().contains(&repository.owner))
         .map(|(estate, declared)| (estate, declared.account().clone())))
 }
 

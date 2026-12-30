@@ -1,9 +1,7 @@
 use {
     super::*,
-    crate::{
-        configuration::{RepositoryName, RepositoryOwner},
-        convergence::member_currency::UnreadableStamp,
-    },
+    crate::{configuration::RepositoryName, convergence::member_currency::UnreadableStamp},
+    github_owner::Owner,
     std::sync::Arc,
 };
 
@@ -11,7 +9,7 @@ const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
 
 fn repository(name: &str) -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from("Alice"),
+        owner: Owner::try_from("Alice").expect("an owner"),
         repository: RepositoryName::from(name),
     }
 }

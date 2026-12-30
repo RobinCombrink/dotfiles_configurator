@@ -2,10 +2,11 @@ use {
     crate::{
         configuration::{
             ArchiveEntry, AssetPattern, GitHubRepository, ReleasedBinary, RepositoryName,
-            RepositoryOwner, VersionWord,
+            VersionWord,
         },
         version::Version,
     },
+    github_owner::Owner,
     std::num::NonZeroUsize,
 };
 
@@ -24,7 +25,7 @@ pub fn own_release_asset_name() -> &'static str {
 
 pub fn own_release_repository() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from(RELEASE_OWNER),
+        owner: Owner::try_from(RELEASE_OWNER).expect("the release owner is a GitHub login"),
         repository: RepositoryName::from(env!("CARGO_PKG_NAME")),
     }
 }

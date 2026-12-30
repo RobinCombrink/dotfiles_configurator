@@ -84,7 +84,7 @@ fn sources_are_read_in_the_order_they_were_named() {
         vec![
             ConfigurationSource::GitHubRepository {
                 repository: GitHubRepository {
-                    owner: "Alice".into(),
+                    owner: github_owner::Owner::try_from("Alice").expect("an owner"),
                     repository: "dotfiles".into(),
                 },
                 directory: "config".to_owned(),
@@ -92,6 +92,15 @@ fn sources_are_read_in_the_order_they_were_named() {
             under_the_working_directory("config"),
         ]
     );
+}
+
+#[test]
+fn a_source_whose_owner_github_would_not_name_is_refused() {
+    let refusal =
+        ConfigurationSource::named("github:Not An Owner/dotfiles/config", &working_directory())
+            .unwrap_err();
+
+    assert!(refusal.contains("\"Not An Owner\""), "{refusal}");
 }
 
 #[test]

@@ -1239,7 +1239,7 @@ impl WriteMachine for LocalMachine<'_, '_> {
     ) -> Result<()> {
         let repository = &clone.repository;
         let authenticated = self.github.account(account)?;
-        let owner = repository.owner.as_ref();
+        let owner = repository.owner.as_declared();
         let name = repository.repository.as_ref();
         let details = authenticated
             .client()
@@ -1671,7 +1671,7 @@ async fn latest_release_through(
     client: &octocrab::Octocrab,
     repository: &GitHubRepository,
 ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-    let owner = repository.owner.as_ref();
+    let owner = repository.owner.as_declared();
     let name = repository.repository.as_ref();
     let asked = client.repos(owner, name).releases().get_latest().await;
 

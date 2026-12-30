@@ -250,7 +250,7 @@ fn sourced_in_notes(path: &str) -> String {
 
 fn notes() -> GitHubRepository {
     GitHubRepository {
-        owner: RepositoryOwner::from("Alice"),
+        owner: Owner::try_from("Alice").expect("an owner"),
         repository: RepositoryName::from("notes"),
     }
 }
