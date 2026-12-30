@@ -20,7 +20,8 @@ resolves them, is judged on two separate facts, and the two are matched as a pai
 The member installs when any binary's own copy is absent or stale, and the reason names each such
 binary with its verdict. A shadowed binary is reported as a finding and never as drift, since no
 apply can change what another file earlier on the search path does; one whose own copy is also
-stale is still installed. A member is unassessable while cargo's bin directory is missing from
+stale is still installed. A member that installs for one binary carries the findings about its
+others beside that reason. A member is unassessable while cargo's bin directory is missing from
 the search path, a requirement observed under ADR 0004 like any other.
 
 Cargo's install record is a record of past runs, which the configurator's actual state is never

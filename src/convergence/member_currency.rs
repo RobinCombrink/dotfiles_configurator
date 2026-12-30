@@ -333,7 +333,10 @@ pub fn judged(binaries: impl IntoIterator<Item = (BinaryName, OwnCopy, Resolutio
     }
 
     if !installs.is_empty() {
-        return Assessment::Drifted(DriftReason::OwnCopies(installs));
+        return Assessment::Drifted(DriftReason::OwnCopies {
+            installs,
+            on_search_path: findings,
+        });
     }
     if !findings.is_empty() {
         return Assessment::Found(Finding::OnSearchPath(findings));

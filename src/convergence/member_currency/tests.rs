@@ -91,10 +91,50 @@ fn judging(own_copy: OwnCopy, resolution: Resolution) -> Assessment {
 }
 
 fn binary_drifts(assessment: Assessment) -> Vec<BinaryDrift> {
-    let Assessment::Drifted(DriftReason::OwnCopies(drifts)) = assessment else {
+    let Assessment::Drifted(DriftReason::OwnCopies { installs, .. }) = assessment else {
         panic!("{assessment:?}");
     };
-    drifts
+    installs
+}
+
+#[test]
+fn a_member_installing_one_binary_still_names_what_the_search_path_resolves_for_the_others() {
+    let named = |name: &str| BinaryName::try_from(name).expect("a binary name");
+    let shadowing = PathBuf::from("C:\\tools\\reach.exe");
+
+    let assessment = judged([
+        (
+            named("sweep"),
+            OwnCopy::Stale(Staleness::Unrecorded),
+            Resolution::Ours,
+        ),
+        (
+            named("reach"),
+            OwnCopy::Current,
+            Resolution::Another(shadowing.clone()),
+        ),
+        (
+            named("session-census"),
+            OwnCopy::Current,
+            Resolution::Nothing,
+        ),
+    ]);
+
+    let Assessment::Drifted(DriftReason::OwnCopies { on_search_path, .. }) = assessment else {
+        panic!("{assessment:?}");
+    };
+    assert_eq!(
+        on_search_path,
+        vec![
+            SearchPathFinding::Shadowed {
+                binary: named("reach"),
+                by: shadowing,
+            },
+            SearchPathFinding::Unresolved {
+                binary: named("session-census"),
+            },
+        ]
+    );
 }
 
 #[test]

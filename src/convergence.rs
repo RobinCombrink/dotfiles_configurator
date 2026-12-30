@@ -177,7 +177,10 @@ pub enum DriftReason {
     ManifestDiffers,
     NoSuchServer,
     Server(ServerDifference),
-    OwnCopies(Vec<BinaryDrift>),
+    OwnCopies {
+        installs: Vec<BinaryDrift>,
+        on_search_path: Vec<SearchPathFinding>,
+    },
 }
 
 impl Display for DriftReason {
@@ -301,7 +304,16 @@ impl Display for DriftReason {
             DriftReason::ManifestDiffers => formatter.write_str("the manifest says something else"),
             DriftReason::NoSuchServer => formatter.write_str("claude holds no such server"),
             DriftReason::Server(difference) => Display::fmt(difference, formatter),
-            DriftReason::OwnCopies(binaries) => write_joined(formatter, binaries),
+            DriftReason::OwnCopies {
+                installs,
+                on_search_path,
+            } => {
+                write_joined(formatter, installs)?;
+                if !on_search_path.is_empty() {
+                    formatter.write_str("; ")?;
+                }
+                write_joined(formatter, on_search_path)
+            }
         }
     }
 }

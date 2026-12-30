@@ -3373,14 +3373,14 @@ fn binary_drift<'world>(
     name: &str,
     binary: &str,
 ) -> &'world BinaryDrift {
-    let DriftReason::OwnCopies(binaries) = world.drift_of(name) else {
+    let DriftReason::OwnCopies { installs, .. } = world.drift_of(name) else {
         panic!("{:?}", world.drift_of(name));
     };
 
-    binaries
+    installs
         .iter()
         .find(|drift| drift.binary == BinaryName::try_from(binary).expect("a binary name"))
-        .unwrap_or_else(|| panic!("{binary} is not among {binaries:?}"))
+        .unwrap_or_else(|| panic!("{binary} is not among {installs:?}"))
 }
 
 #[then(expr = "the change set reports the binary {string} of {string} as absent")]
