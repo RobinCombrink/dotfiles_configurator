@@ -38,6 +38,7 @@ pub mod environment_reading;
 pub mod fvm_reading;
 pub mod invocation;
 pub mod local;
+pub mod placing;
 pub mod release_reading;
 pub mod workspace_reading;
 

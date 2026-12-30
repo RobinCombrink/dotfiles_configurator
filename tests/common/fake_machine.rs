@@ -30,6 +30,7 @@ use {
             environment_reading::{
                 MachineSearchPath, RegistryReadFailure, SearchPathPlace, SearchPathReading,
             },
+            placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
@@ -595,12 +596,20 @@ impl FakeMachine {
     }
 
     async fn working<Output>(&self, work: String, act: impl FnOnce() -> Output) -> Output {
+        self.working_through(work, async || act()).await
+    }
+
+    async fn working_through<Output>(
+        &self,
+        work: String,
+        act: impl AsyncFnOnce() -> Output,
+    ) -> Output {
         self.state
             .borrow_mut()
             .journal
             .push(Step::Began(work.clone()));
         tokio::task::yield_now().await;
-        let output = act();
+        let output = act().await;
         tokio::task::yield_now().await;
         self.state.borrow_mut().journal.push(Step::Ended(work));
         output
@@ -2753,27 +2762,11 @@ impl WriteMachine for FakeMachine {
         let output = self
             .working(work_of(invocation), || self.run_write(invocation))
             .await?;
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-        if let Some(reason) = invocation.held_by(&output) {
-            return Ok(Placement::Held(reason));
-        }
-
-        let Some(copy) = invocation.refused_copy(&output) else {
-            bail!("{} failed: {}", invocation.tool(), output.standard_error);
-        };
-        let identical = self
-            .state
-            .borrow()
-            .uv_running_launchers
-            .get(&copy.destination)
-            == Some(&LauncherCopy::Identical);
-
-        match identical {
-            true => Ok(Placement::Placed),
-            false => Ok(Placement::Held(HeldReason::BeingExecuted(copy.destination))),
-        }
+        invocation.placement(&output, |copy| {
+            let state = self.state.borrow();
+            let running = state.uv_running_launchers.get(&copy.destination);
+            Ok(running == Some(&LauncherCopy::Identical))
+        })
     }
 
     async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
@@ -2802,8 +2795,10 @@ impl WriteMachine for FakeMachine {
 
     async fn write_displacing(&self, invocation: &DisplacingInvocation) -> Result<Placement> {
         let DisplacingInvocation::InstallCargoCrate { crate_name, .. } = invocation;
-        self.working(format!("cargo install {crate_name}"), || {
-            self.writing_displacing(invocation)
+        self.working_through(format!("cargo install {crate_name}"), async || {
+            invocation
+                .placement_over(self, async || Ok(self.run_cargo(invocation)))
+                .await
         })
         .await
     }
@@ -2998,32 +2993,28 @@ impl FakeMachine {
             .insert(installed_path, reported);
         Ok(Placement::Placed)
     }
+}
 
-    fn writing_displacing(&self, invocation: &DisplacingInvocation) -> Result<Placement> {
-        let output = self.run_cargo(invocation);
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-
-        let Some(destination) = invocation.refused_destination(&output) else {
-            bail!("{} failed", invocation.tool());
-        };
-
+impl RunningImages for FakeMachine {
+    fn displace(&self, destination: &Path) -> Result<PathBuf> {
         let mut state = self.state.borrow_mut();
-        if state.executing_binaries.get(&destination) == Some(&Displacement::Refused) {
-            return Ok(Placement::Held(HeldReason::BeingExecuted(destination)));
+        if state.executing_binaries.get(destination) == Some(&Displacement::Refused) {
+            bail!("{} cannot be moved aside", destination.display());
         }
 
-        state.executing_binaries.remove(&destination);
+        let superseded = superseded_name(destination);
+        state.executing_binaries.remove(destination);
+        state.superseded_images.insert(superseded.clone());
+        Ok(superseded)
+    }
+
+    fn restore(&self, superseded: &Path, destination: &Path) -> Result<()> {
+        let mut state = self.state.borrow_mut();
+        state.superseded_images.remove(superseded);
         state
-            .superseded_images
-            .insert(superseded_name(&destination));
-        drop(state);
-
-        match self.run_cargo(invocation).exited.succeeded() {
-            true => Ok(Placement::Placed),
-            false => bail!("cargo failed once the image in its way had been displaced"),
-        }
+            .executing_binaries
+            .insert(destination.to_path_buf(), Displacement::Succeeds);
+        Ok(())
     }
 }
 

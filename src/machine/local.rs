@@ -22,6 +22,7 @@ use {
             incoming_name,
             invocation::without_terminal_prompts,
             partial_download_path,
+            placing::{RunningImages, failure_after, refused},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
             workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
@@ -534,7 +535,7 @@ fn swapped_in(
     fs::rename(&incoming, destination)
         .map(|()| Placement::Placed)
         .with_context(moved_onto_the_name)
-        .map_err(|failure| restoring(&superseded, destination, failure))
+        .map_err(|failure| failure_after(restore(&superseded, destination), failure))
 }
 
 fn removed_or_displaced(path: &Path) -> Result<Option<PathBuf>> {
@@ -666,85 +667,21 @@ fn restore(superseded: &Path, destination: &Path) -> Result<()> {
     })
 }
 
-fn restoring(superseded: &Path, destination: &Path, failure: anyhow::Error) -> anyhow::Error {
-    match restore(superseded, destination) {
-        Ok(()) => failure,
-        Err(unrestored) => failure.context(format!("{unrestored:#}")),
-    }
+struct ImagesOnDisk<'report> {
+    report: &'report RunReport,
 }
 
-#[derive(Debug, Default)]
-struct Displaced(Vec<DisplacedImage>);
-
-#[derive(Debug)]
-struct DisplacedImage {
-    destination: PathBuf,
-    superseded: PathBuf,
-}
-
-impl Displaced {
-    fn restored(self) -> Result<()> {
-        let restored: Vec<Result<()>> = self
-            .0
-            .iter()
-            .map(|image| restore(&image.superseded, &image.destination))
-            .collect();
-        restored.into_iter().collect()
+impl RunningImages for ImagesOnDisk<'_> {
+    fn displace(&self, destination: &Path) -> Result<PathBuf> {
+        let superseded = displace(destination)?;
+        self.report
+            .note(&format!("displaced {}", destination.display()));
+        Ok(superseded)
     }
 
-    fn restoring(self, failure: anyhow::Error) -> anyhow::Error {
-        self.0.iter().fold(failure, |failure, image| {
-            restoring(&image.superseded, &image.destination, failure)
-        })
+    fn restore(&self, superseded: &Path, destination: &Path) -> Result<()> {
+        restore(superseded, destination)
     }
-}
-
-// ADR 0022
-// 2026-12-30: with two programs of one crate running, `cargo install --force` names only the first
-// it could not replace and exits 101. Programs it had replaced by then stay replaced, and those it
-// had put at a free name are removed again. cargo 1.99.1 on Windows 11.
-async fn written_over_running_programs(
-    invocation: &DisplacingInvocation,
-    report: &RunReport,
-    mut attempt: impl AsyncFnMut() -> Result<CommandOutput>,
-) -> Result<Placement> {
-    let mut displaced = Displaced::default();
-    loop {
-        let output = match attempt().await {
-            Ok(output) => output,
-            Err(failure) => return Err(displaced.restoring(failure)),
-        };
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-
-        let Some(destination) = invocation.refused_destination(&output) else {
-            return Err(displaced.restoring(refused(
-                invocation.tool(),
-                &invocation.arguments(),
-                &output,
-            )));
-        };
-        let Ok(superseded) = displace(&destination) else {
-            displaced.restored()?;
-            return Ok(Placement::Held(HeldReason::BeingExecuted(destination)));
-        };
-        report.note(&format!("displaced {}", destination.display()));
-        displaced.0.push(DisplacedImage {
-            destination,
-            superseded,
-        });
-    }
-}
-
-fn refused(tool: Tool, arguments: &[String], output: &CommandOutput) -> anyhow::Error {
-    anyhow!(
-        "{tool} {} failed, {}:\n{}\n{}",
-        arguments.join(" "),
-        output.exited,
-        output.standard_output.trim(),
-        output.standard_error.trim()
-    )
 }
 
 async fn run_installer_at(installer_path: &Path, report: &RunReport) -> Result<()> {
@@ -1444,29 +1381,19 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     async fn write_over_running_images(&self, invocation: &WriteInvocation) -> Result<Placement> {
-        let arguments = invocation.arguments();
-        let output = self.run(invocation.tool(), &arguments, &[]).await?;
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-        if let Some(reason) = invocation.held_by(&output) {
-            return Ok(Placement::Held(reason));
-        }
-
-        let Some(copy) = invocation.refused_copy(&output) else {
-            return Err(refused(invocation.tool(), &arguments, &output));
-        };
-
-        match holds_the_same_bytes(&copy.source, &copy.destination)? {
-            true => {
+        let output = self
+            .run(invocation.tool(), &invocation.arguments(), &[])
+            .await?;
+        invocation.placement(&output, |copy| {
+            let identical = holds_the_same_bytes(&copy.source, &copy.destination)?;
+            if identical {
                 self.report.note(&format!(
                     "{} is running and already holds what would have been copied over it",
                     copy.destination.display()
                 ));
-                Ok(Placement::Placed)
             }
-            false => Ok(Placement::Held(HeldReason::BeingExecuted(copy.destination))),
-        }
+            Ok(identical)
+        })
     }
 
     async fn write_displacing(&self, invocation: &DisplacingInvocation) -> Result<Placement> {
@@ -1474,10 +1401,14 @@ impl WriteMachine for LocalMachine<'_> {
         let arguments = invocation.arguments();
         let environment = invocation.environment();
 
-        written_over_running_programs(invocation, self.report, async || {
-            self.run(tool, &arguments, &environment).await
-        })
-        .await
+        let images = ImagesOnDisk {
+            report: self.report,
+        };
+        invocation
+            .placement_over(&images, async || {
+                self.run(tool, &arguments, &environment).await
+            })
+            .await
     }
 
     async fn install_workspace_member(&self, install: &MemberInstall) -> Result<Placement> {
