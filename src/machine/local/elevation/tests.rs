@@ -56,14 +56,19 @@ async fn a_results_file_already_in_place_is_refused_and_left_as_it_was() {
 }
 
 #[cfg(target_family = "windows")]
+fn the_settled_link() -> ElevatedWork {
+    ElevatedWork::Link {
+        link_path: PathBuf::from(r"C:\Users\Alice\.gitconfig"),
+        target_path: PathBuf::from(r"C:\Repositories\dotfiles\gitconfig"),
+    }
+}
+
+#[cfg(target_family = "windows")]
 fn a_results_file_settling_in(directory: &Path) -> PathBuf {
     let results = directory.join("results.json");
     let settled = ElevatedBatch {
         entries: vec![Batched {
-            work: ElevatedWork::Link {
-                link_path: PathBuf::from(r"C:\Users\Alice\.gitconfig"),
-                target_path: PathBuf::from(r"C:\Repositories\dotfiles\gitconfig"),
-            },
+            work: the_settled_link(),
             outcome: ElevatedOutcome::Converged,
         }],
     };
@@ -86,7 +91,12 @@ fn a_batch_that_exited_zero_is_read_from_its_results_file() {
     let directory = tempfile::tempdir().unwrap();
     let results = a_results_file_settling_in(directory.path());
 
-    assert!(settled_by(Exited::Code(0), &results).is_ok());
+    let settled = settled_by(Exited::Code(0), &results).unwrap();
+
+    assert_eq!(
+        settled.outcome_of(&the_settled_link()),
+        Some(&ElevatedOutcome::Converged)
+    );
 }
 
 fn an_installer_collected_in(directory: &Path) -> (PathBuf, ContentDigest) {
