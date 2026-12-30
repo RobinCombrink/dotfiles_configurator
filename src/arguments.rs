@@ -7,7 +7,8 @@ use {
         version::Version,
     },
     clap::{Args, CommandFactory, Parser, Subcommand, error::ErrorKind},
-    std::{ffi::OsString, path::PathBuf},
+    std::{ffi::OsString, fmt::Display, path::PathBuf},
+    strum::VariantArray,
 };
 
 fn source_named_in_the_working_directory(value: &str) -> Result<ConfigurationSource, String> {
@@ -19,26 +20,38 @@ fn source_named_in_the_working_directory(value: &str) -> Result<ConfigurationSou
     ConfigurationSource::named(value, &working_directory)
 }
 
+fn every_spelling_of<Label: VariantArray + Display>() -> String {
+    Label::VARIANTS
+        .iter()
+        .map(|label| format!("`{label}`"))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
 #[derive(Args, Debug, Clone, PartialEq, Eq)]
 pub struct RunArguments {
     #[arg(
         short = 'm',
         long = "machine",
         value_name = "MACHINE",
-        help = "Which class of machine this is — `personal` or `work`. Named together with \
-                --host or not at all; named nowhere, the labels the machine manifest records are \
-                used. A configuration applies when its selector names this class or no class at \
-                all."
+        help = format!(
+            "Which class of machine this is — {}. Named together with --host or not at all; \
+             named nowhere, the labels the machine manifest records are used. A configuration \
+             applies when its selector names this class or no class at all.",
+            every_spelling_of::<MachineClass>()
+        )
     )]
     pub machine: Option<MachineClass>,
     #[arg(
         long = "host",
         value_name = "HOST",
         requires = "machine",
-        help = "Where this machine runs — `workstation` or `cloud`. Named together with \
-                --machine or not at all; named nowhere, the labels the machine manifest records \
-                are used. A configuration applies when its selector names this host or no host \
-                at all."
+        help = format!(
+            "Where this machine runs — {}. Named together with --machine or not at all; named \
+             nowhere, the labels the machine manifest records are used. A configuration applies \
+             when its selector names this host or no host at all.",
+            every_spelling_of::<Host>()
+        )
     )]
     pub host: Option<Host>,
     #[arg(

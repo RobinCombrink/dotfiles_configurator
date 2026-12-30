@@ -5,6 +5,7 @@ use child_answer::ask_feeding;
 use child_answer::git_environment::git_command;
 use git_seeding::{DEFAULT_BRANCH, a_clone_of, a_commit, a_repository, file_url_of, git, head_of};
 use seeding::Seeding;
+use strum::VariantArray;
 use tempfile::TempDir;
 
 use super::*;
@@ -59,7 +60,7 @@ fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
 
     assert_eq!(comparison.commits(), 5);
     assert_eq!(
-        comparison.verdicts(),
+        comparison.verdicts().collect::<Vec<_>>(),
         [
             (ReadKind::RevisionResolution, 10),
             (ReadKind::Blob, 6),
@@ -116,7 +117,11 @@ fn a_difference_planted_in_each_kind_of_read_is_reported_under_that_kind() {
 
     let comparison = compared_between(read.path(), &asked);
 
-    assert_eq!(kinds_differing(&comparison), ReadKind::ALL, "{comparison}");
+    assert_eq!(
+        kinds_differing(&comparison),
+        ReadKind::VARIANTS,
+        "{comparison}"
+    );
 }
 
 #[test]

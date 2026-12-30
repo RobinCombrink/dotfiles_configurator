@@ -1,8 +1,13 @@
-use {super::*, strum::IntoEnumIterator};
+use {super::*, strum::VariantArray};
 
 fn every_label() -> Vec<Labels> {
-    MachineClass::iter()
-        .flat_map(|class| Host::iter().map(move |host| Labels { class, host }))
+    MachineClass::VARIANTS
+        .iter()
+        .flat_map(|&class| {
+            Host::VARIANTS
+                .iter()
+                .map(move |&host| Labels { class, host })
+        })
         .collect()
 }
 
@@ -26,7 +31,7 @@ fn a_selector_naming_no_axis_selects_every_machine() {
 fn an_omitted_axis_matches_a_machine_of_any_value_on_it() {
     let selector = read(r#"{ "class": "work" }"#).unwrap();
 
-    for host in Host::iter() {
+    for &host in Host::VARIANTS {
         assert!(selector.selects(Labels {
             class: MachineClass::Work,
             host

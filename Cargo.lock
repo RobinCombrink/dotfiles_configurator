@@ -1177,6 +1177,7 @@ dependencies = [
  "seeding",
  "serde",
  "serde_json",
+ "strum",
  "tempfile",
 ]
 

@@ -37,7 +37,7 @@ fn a_count_written_as_text_is_refused() {
 
 #[test]
 fn every_slots_per_bank_is_written_as_the_count_it_reads_back_as() {
-    for slots in SlotsPerBank::iter() {
+    for slots in SlotsPerBank::VARIANTS.iter().copied() {
         let written = serde_json::to_value(slots).expect("a count serialises");
 
         assert_eq!(written, json!(slots.count()));

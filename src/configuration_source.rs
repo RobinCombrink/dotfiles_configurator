@@ -494,9 +494,8 @@ impl Display for LoadFailure {
             ),
             LoadFailure::NoneAppliesTo(labels) => write!(
                 formatter,
-                "No configuration in any of the sources given applies to {} on a {} host",
-                labels.class.described(),
-                labels.host
+                "No configuration in any of the sources given applies to a {} machine on a {} host",
+                labels.class, labels.host
             ),
             LoadFailure::SourceOutsideACheckout(directory) => write!(
                 formatter,

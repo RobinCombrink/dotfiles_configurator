@@ -5,13 +5,14 @@ use std::num::NonZeroUsize;
 use std::str::Utf8Error;
 
 use git_names::Commit;
+use strum::VariantArray;
 
 use super::{Answers, path_named};
 use crate::Unreadable;
 
 const SHOWN_BYTES: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, VariantArray)]
 pub enum ReadKind {
     RevisionResolution,
     Blob,
@@ -19,17 +20,6 @@ pub enum ReadKind {
     Reference,
     MergeBase,
     TreeDiff,
-}
-
-impl ReadKind {
-    pub const ALL: [ReadKind; 6] = [
-        ReadKind::RevisionResolution,
-        ReadKind::Blob,
-        ReadKind::TreeListing,
-        ReadKind::Reference,
-        ReadKind::MergeBase,
-        ReadKind::TreeDiff,
-    ];
 }
 
 impl fmt::Display for ReadKind {
@@ -191,13 +181,13 @@ impl Comparison {
         self.commits
     }
 
-    pub fn verdicts(&self) -> [(ReadKind, Verdict); 6] {
-        ReadKind::ALL.map(|kind| {
+    pub fn verdicts(&self) -> impl Iterator<Item = (ReadKind, Verdict)> {
+        ReadKind::VARIANTS.iter().map(|kind| {
             let verdict = self
                 .reads
-                .get(&kind)
+                .get(kind)
                 .map_or(Verdict::NotRead, Reads::verdict);
-            (kind, verdict)
+            (*kind, verdict)
         })
     }
 

@@ -74,7 +74,7 @@ fn each_kind_of_read_is_judged_by_its_own_reads() {
     }
 
     assert_eq!(
-        comparison.verdicts(),
+        comparison.verdicts().collect::<Vec<_>>(),
         [
             (ReadKind::RevisionResolution, Verdict::NotRead),
             (

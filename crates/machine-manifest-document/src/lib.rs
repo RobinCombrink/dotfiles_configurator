@@ -3,6 +3,7 @@
 mod estate_name;
 mod generation;
 mod host;
+mod label_spelling;
 mod machine_class;
 mod repositories_root;
 mod slots_per_bank;

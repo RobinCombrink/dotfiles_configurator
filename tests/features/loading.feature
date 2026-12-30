@@ -280,7 +280,7 @@ Feature: Loading a configuration
     And Alice has a configuration for personal machines giving each bank 4 slots
     When Alice loads her configurations for a personal machine
     Then loading is refused
-    And the refusal mentions "two or three"
+    And the refusal mentions "2 or 3"
 
   Scenario: A symlink sourced in a repository its configuration declares is read
     Given Alice has a configuration for every machine declaring the estate "personal"
