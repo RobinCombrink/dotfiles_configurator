@@ -608,6 +608,12 @@ async fn a_directory_holding_a_configuration_for_another_machine_contributes_non
         "personal",
         &command("for a personal machine"),
     );
+    write_configuration(
+        &checkout,
+        "work.dotconfig.json",
+        "work",
+        &command("for a work machine"),
+    );
 
     let desired_state = load_from(&checkout, MachineClass::Personal).await.unwrap();
 
