@@ -43,6 +43,11 @@
             "repository": "notes"
         },
         {
+            "kind": "repository",
+            "owner": "flutter",
+            "repository": "flutter"
+        },
+        {
             "kind": "application",
             "shape": "installer",
             "name": "Docker Desktop",

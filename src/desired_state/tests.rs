@@ -514,14 +514,17 @@ fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
 
 #[test]
 fn a_search_path_entry_resolving_to_two_directories_is_refused() {
-    let entry = r#""resources": [{
-            "kind": "environment_variable", "shape": "search_path_entry",
-            "directory": {
-                "in": "repository",
-                "repository": { "owner": "Stranger", "repository": "tools" },
-                "path": "bin"
+    let entry = r#""resources": [
+            { "kind": "repository", "owner": "Stranger", "repository": "tools" },
+            {
+                "kind": "environment_variable", "shape": "search_path_entry",
+                "directory": {
+                    "in": "repository",
+                    "repository": { "owner": "Stranger", "repository": "tools" },
+                    "path": "bin"
+                }
             }
-        }]"#;
+        ]"#;
     let declaring = |estate_name: &str| {
         let mut declaring = document(estate_name, entry);
         declaring.estate = Some(EstateDeclaration {
@@ -542,9 +545,12 @@ fn a_search_path_entry_resolving_to_two_directories_is_refused() {
 
     let refused = merged(vec![declaring("personal"), declaring("work")]);
 
+    let Err(Irreconcilable::ConflictingClaims { identity, .. }) = refused else {
+        panic!("expected two directories to conflict, got {refused:?}");
+    };
     assert!(
-        matches!(refused, Err(Irreconcilable::ConflictingClaims { .. })),
-        "{refused:?}"
+        matches!(identity, Identity::SearchPathEntry(_)),
+        "{identity:?}"
     );
 }
 

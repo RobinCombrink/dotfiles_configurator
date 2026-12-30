@@ -296,41 +296,34 @@ pub fn parse_configuration(
 
     reading
         .configuration
-        .links_only_into_declared_repositories()
+        .names_only_declared_repositories()
         .map_err(|refusal| anyhow!("{source}: {refusal}"))?;
     Ok(reading)
 }
 
 // ADR 0048
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UndeclaredLinkSource {
-    pub link_path: std::path::PathBuf,
+pub struct UndeclaredRepository {
+    pub kind: ResourceKind,
+    pub name: String,
     pub repository: GitHubRepository,
 }
 
-impl Display for UndeclaredLinkSource {
+impl Display for UndeclaredRepository {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "the link at {} is sourced in {}, which the configuration does not declare as a \
-             repository. Declare it, so that its clone is made before the link.",
-            self.link_path.display(),
-            self.repository
+            "the {} {} needs a clone of {}, which the configuration does not declare as a \
+             repository. Declare it, so that its clone is made first.",
+            self.kind, self.name, self.repository
         )
     }
 }
 
-impl std::error::Error for UndeclaredLinkSource {}
+impl std::error::Error for UndeclaredRepository {}
 
 impl Configuration {
-    fn symlinks(&self) -> impl Iterator<Item = &Symlink> {
-        self.resources.iter().filter_map(|resource| match resource {
-            Resource::Symlink(symlink) => Some(symlink),
-            _ => None,
-        })
-    }
-
-    pub fn links_only_into_declared_repositories(&self) -> Result<(), UndeclaredLinkSource> {
+    pub fn names_only_declared_repositories(&self) -> Result<(), UndeclaredRepository> {
         let declared: std::collections::BTreeSet<&GitHubRepository> = self
             .resources
             .iter()
@@ -340,16 +333,16 @@ impl Configuration {
             })
             .collect();
 
-        match self.symlinks().find_map(|symlink| {
-            symlink
-                .source
-                .declared_repository()
+        match self.resources.iter().find_map(|resource| {
+            resource
+                .repository_named()
                 .filter(|repository| !declared.contains(repository))
-                .map(|repository| (symlink, repository))
+                .map(|repository| (resource, repository))
         }) {
             None => Ok(()),
-            Some((symlink, repository)) => Err(UndeclaredLinkSource {
-                link_path: symlink.link_path.clone(),
+            Some((resource, repository)) => Err(UndeclaredRepository {
+                kind: resource.kind(),
+                name: resource.name(),
                 repository: repository.clone(),
             }),
         }

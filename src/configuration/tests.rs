@@ -168,14 +168,17 @@ fn a_configuration_cannot_claim_the_directory_this_program_installs_binaries_int
 #[test]
 fn a_search_path_entry_in_a_repository_is_read_as_a_path_under_that_repositorys_clone() {
     let configuration = parse(
-        r#""resources": [{
-                "kind": "environment_variable", "shape": "search_path_entry",
-                "directory": {
-                    "in": "repository",
-                    "repository": { "owner": "flutter", "repository": "flutter" },
-                    "path": "bin"
-                }
-            }]"#,
+        r#""resources": [
+                {
+                    "kind": "environment_variable", "shape": "search_path_entry",
+                    "directory": {
+                        "in": "repository",
+                        "repository": { "owner": "flutter", "repository": "flutter" },
+                        "path": "bin"
+                    }
+                },
+                { "kind": "repository", "owner": "flutter", "repository": "flutter" }
+            ]"#,
     )
     .unwrap();
 
@@ -315,22 +318,48 @@ const LINK_INTO_NOTES: &str = r#"{
 fn a_symlink_sourced_in_a_repository_the_configuration_declares_is_read() {
     let configuration = parse(&format!(r#""resources": [{NOTES}, {LINK_INTO_NOTES}]"#)).unwrap();
 
-    assert_eq!(
-        configuration.links_only_into_declared_repositories(),
-        Ok(())
-    );
+    assert_eq!(configuration.names_only_declared_repositories(), Ok(()));
 }
 
 #[test]
 fn a_symlink_sourced_in_a_repository_the_configuration_does_not_declare_is_refused() {
     let refusal = parse(&format!(r#""resources": [{LINK_INTO_NOTES}]"#)).unwrap_err();
 
-    let expected = UndeclaredLinkSource {
-        link_path: std::path::PathBuf::from(".claude/skills/common"),
-        repository: GitHubRepository {
-            owner: RepositoryOwner::from("Alice"),
-            repository: RepositoryName::from("notes"),
-        },
+    let expected = UndeclaredRepository {
+        kind: ResourceKind::Symlink,
+        name: ".claude/skills/common".to_owned(),
+        repository: alices_notes(),
+    };
+    assert_eq!(
+        refusal.to_string(),
+        format!("the test configuration: {expected}")
+    );
+}
+
+fn alices_notes() -> GitHubRepository {
+    GitHubRepository {
+        owner: RepositoryOwner::from("Alice"),
+        repository: RepositoryName::from("notes"),
+    }
+}
+
+const NOTES_BIN_ON_THE_SEARCH_PATH: &str = r#"{
+        "kind": "environment_variable", "shape": "search_path_entry",
+        "directory": {
+            "in": "repository",
+            "repository": { "owner": "Alice", "repository": "notes" },
+            "path": "bin"
+        }
+    }"#;
+
+#[test]
+fn a_search_path_entry_in_a_repository_the_configuration_does_not_declare_is_refused() {
+    let refusal = parse(&format!(r#""resources": [{NOTES_BIN_ON_THE_SEARCH_PATH}]"#)).unwrap_err();
+
+    let expected = UndeclaredRepository {
+        kind: ResourceKind::EnvironmentVariable,
+        name: "bin in Alice/notes".to_owned(),
+        repository: alices_notes(),
     };
     assert_eq!(
         refusal.to_string(),

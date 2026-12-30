@@ -19,6 +19,9 @@ is blocked until the clone holds `.git`, so the clone and the link arrive in one
 path within that repository, refused when the configuration is read if it is rooted or climbs out
 through `..`, by the type that already holds an estate's folder to the same rule.
 
+A search path entry in a repository is refused by the same check, for the same reason: without the
+clone, a folder that does not exist would go on the search path and count as converged.
+
 Once resolved, such a link is assessed and converged exactly as one into the dotfiles repository,
 and the withdrawal of dangling links beside a declared one covers the clone of every repository a
 link is sourced in, as it covers the dotfiles repository.
