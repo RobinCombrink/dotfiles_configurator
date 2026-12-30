@@ -164,12 +164,7 @@ fn check_requirements(check: Option<&PresenceCheck>) -> Vec<Requirement> {
 }
 
 fn shell_requirement(shell: Shell) -> Option<Requirement> {
-    match shell {
-        Shell::Bash => Some(Requirement::Tool(Tool::Bash)),
-        Shell::PowerShell => Some(Requirement::Tool(Tool::PowerShell)),
-        Shell::Wsl => Some(Requirement::Tool(Tool::Wsl)),
-        Shell::CommandPrompt => None,
-    }
+    shell.tool().map(Requirement::Tool)
 }
 
 impl Display for Resource {
@@ -1187,6 +1182,19 @@ impl Command {
     pub fn rendered(&self) -> String {
         self.args.join(" ")
     }
+
+    pub fn shell_command(&self) -> ShellCommand<'_> {
+        ShellCommand {
+            shell: self.shell,
+            arguments: &self.args,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellCommand<'declared> {
+    pub shell: Shell,
+    pub arguments: &'declared [String],
 }
 
 // `PowerShell` shares the enum's ending because that is the shell's name; shortening it to
@@ -1199,6 +1207,21 @@ pub enum Shell {
     CommandPrompt,
     PowerShell,
     Wsl,
+}
+
+impl Shell {
+    pub fn tool(self) -> Option<Tool> {
+        match self {
+            Shell::Bash => Some(Tool::Bash),
+            Shell::PowerShell => Some(Tool::PowerShell),
+            Shell::Wsl => Some(Tool::Wsl),
+            Shell::CommandPrompt => None,
+        }
+    }
+
+    pub fn program(self) -> &'static str {
+        self.tool().map_or("cmd", |tool| tool.program())
+    }
 }
 
 #[cfg(test)]

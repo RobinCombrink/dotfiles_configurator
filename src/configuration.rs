@@ -58,7 +58,7 @@ pub use {
         DotnetToolPackage, EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer,
         LinkSource, McpScope, Package, PathInRepository, Registration, ReleasedBinary,
         RenderedManifest, RepositoryClone, Resource, ResourceKind, SearchPathDirectory,
-        SearchPathEntry, Shell, Symlink, UnreportedVersion, UvToolPackage, Variable,
+        SearchPathEntry, Shell, ShellCommand, Symlink, UnreportedVersion, UvToolPackage, Variable,
         VersionInvocation, VersionWord, WingetPackage,
     },
     selector::Selector,

@@ -652,6 +652,15 @@ Feature: Applying a change set
     And the run reports a failure mentioning "claude now holds no server under that name"
     And the machine is not reported as converged
 
+  Scenario: A registration claude fails to remove is left as it was, and the run says so
+    Given Alice declares the claude mcp server "serena"
+    And claude holds "serena" started with "start-mcp-server --context ide" on Alice's machine
+    And claude fails to remove "serena" on Alice's machine
+    When Alice applies
+    Then claude still holds "serena" started with "start-mcp-server --context ide"
+    And the run reports a failure mentioning "claude could not remove serena"
+    And the machine is not reported as converged
+
   Scenario: A registration claude will not add where it held none is not reported as losing one
     Given Alice declares the claude mcp server "serena"
     And claude refuses to add "serena" on Alice's machine

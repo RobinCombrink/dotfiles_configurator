@@ -1,8 +1,8 @@
 use {
     crate::{
         configuration::{
-            Answer, CrateName, CrateVersion, DartPackage, GitHubRepository, McpServerName,
-            PresenceCheck, Shell, Tool, VariableName, VariableValue, path_folding,
+            Answer, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, GitHubRepository,
+            PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
         },
         machine::{
             build_cache::KeptBuilds,
@@ -32,6 +32,7 @@ use {
 
 pub mod build_cache;
 pub mod build_reading;
+pub mod claude_mcp;
 pub mod clone_reading;
 mod command_line;
 pub mod crate_index_reading;
@@ -47,14 +48,15 @@ pub mod release_reading;
 pub mod workspace_reading;
 
 pub use {
+    claude_mcp::Removal,
     command_line::CommandLine,
     elevation::{
         Batched, ContentDigest, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, OsError,
         PrivilegeRefusal,
     },
     invocation::{
-        DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, ReplacementCommands,
-        ReplacingInvocation, ResolvedCargoSource, WorkspaceBuild, WorkspaceSource,
+        DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, ResolvedCargoSource,
+        WorkspaceBuild, WorkspaceSource,
     },
     package_commands::{
         DartBundleInUse, DartInstall, DotnetToolUpdate, FvmCommand, PackageCommand, UvCommand,
@@ -370,15 +372,6 @@ impl Display for UnmovedPrograms {
             .iter()
             .try_for_each(|program| write!(formatter, "; {program}"))
     }
-}
-
-#[derive(Debug)]
-pub enum Replacement {
-    Replaced,
-    RemovedButCouldNotAdd {
-        name: McpServerName,
-        cause: anyhow::Error,
-    },
 }
 
 // ADR 0006
@@ -706,36 +699,22 @@ pub trait WriteMachine: ReadMachine {
     // ADR 0060
     fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>>;
 
-    /// Runs both commands of one replacement, in the order the invocation gives them. A refusal
-    /// of the second after the first has taken the name away is a `Replacement` rather than an
-    /// error, because the machine has been changed and the caller has to say so.
-    ///
-    /// ```no_run
-    /// # use dotfiles_configurator::machine::{Replacement, ReplacingInvocation, WriteMachine};
-    /// # async fn register(
-    /// #     machine: &impl WriteMachine,
-    /// #     invocation: &ReplacingInvocation,
-    /// # ) -> anyhow::Result<()> {
-    /// match machine.replace(invocation).await? {
-    ///     Replacement::Replaced => Ok(()),
-    ///     Replacement::RemovedButCouldNotAdd { name, cause } => {
-    ///         Err(cause.context(format!("nothing holds the name {name} now")))
-    ///     }
-    /// }
-    /// # }
-    /// ```
-    fn replace(
+    fn remove_claude_mcp_server(
         &self,
-        invocation: &ReplacingInvocation,
-    ) -> impl std::future::Future<Output = Result<Replacement>>;
+        server: &ClaudeMcpServer,
+    ) -> impl std::future::Future<Output = Result<Removal>>;
+
+    fn add_claude_mcp_server(
+        &self,
+        server: &ClaudeMcpServer,
+    ) -> impl std::future::Future<Output = Result<()>>;
 
     fn sweep_superseded_images(&self);
 
     fn run_declared_command(
         &self,
-        shell: Shell,
-        args: &[String],
-    ) -> impl std::future::Future<Output = Result<CommandOutput>>;
+        command: ShellCommand<'_>,
+    ) -> impl std::future::Future<Output = Result<()>>;
 }
 
 #[cfg(test)]

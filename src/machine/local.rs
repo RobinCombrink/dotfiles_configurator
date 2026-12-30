@@ -1,9 +1,9 @@
 use {
     crate::{
         configuration::{
-            Answer, ApplicationSource, ArchiveEntry, CloneDepth, CrateName, CrateVersion,
-            DartPackage, GitHubRepository, Installer, Migration, PresenceCheck, ReleasedBinary,
-            RepositoryClone, Shell, VariableName, VariableValue,
+            Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateName,
+            CrateVersion, DartPackage, GitHubRepository, Installer, Migration, PresenceCheck,
+            ReleasedBinary, RepositoryClone, ShellCommand, VariableName, VariableValue,
         },
         configuration_source::WriteSource,
         machine::{
@@ -11,11 +11,12 @@ use {
             DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
             ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, MemberInstall, OsError,
             PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
-            ReadMachine, RecordUntracking, Replacement, ReplacingInvocation, SUPERSEDED_SUFFIX,
-            Tool, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE,
-            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            ReadMachine, RecordUntracking, SUPERSEDED_SUFFIX, Tool, UnmovedProgram,
+            UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE, VersionReportFailure,
+            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
+            claude_mcp::{self, Removal},
             clone_reading::CloneReadFailure,
             crate_index_reading::{self, CrateIndexReadFailure},
             dart_reading::{DartMirrors, DartReadFailure, DartReading},
@@ -106,6 +107,14 @@ impl<'report> LocalMachine<'report> {
 
     async fn run(&self, command_line: &CommandLine) -> Result<CommandOutput> {
         stream_command_line(command_line, None, StandardOutput::Shown, self.report).await
+    }
+
+    async fn run_to_success(&self, command_line: &CommandLine) -> Result<()> {
+        let output = self.run(command_line).await?;
+        match output.exited.succeeded() {
+            true => Ok(()),
+            false => Err(command_line.failure(&output)),
+        }
     }
 
     async fn run_package_command<C: PackageCommand>(
@@ -994,8 +1003,15 @@ impl ReadMachine for LocalMachine<'_> {
                 args,
                 contains,
             } => {
-                let (program, arguments) = shell_invocation(*shell, args);
-                let output = capture(Path::new(&program), &arguments, self.report)?;
+                let command_line = CommandLine::from(ShellCommand {
+                    shell: *shell,
+                    arguments: args,
+                });
+                let output = capture(
+                    Path::new(command_line.program),
+                    &command_line.arguments,
+                    self.report,
+                )?;
                 Ok(output
                     .standard_output
                     .contains(contains)
@@ -1411,12 +1427,7 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     async fn update_winget_sources(&self) -> Result<()> {
-        let command_line = updating_winget_sources();
-        let output = self.run(&command_line).await?;
-        match output.exited.succeeded() {
-            true => Ok(()),
-            false => Err(command_line.failure(&output)),
-        }
+        self.run_to_success(&updating_winget_sources()).await
     }
 
     async fn run_winget(&self, command: &WingetCommand) -> Result<Placement<WingetObstacle>> {
@@ -1519,19 +1530,14 @@ impl WriteMachine for LocalMachine<'_> {
         member_build::place(built, &self.cargo_binaries_directory)
     }
 
-    async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
-        let commands = invocation.commands();
+    async fn remove_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<Removal> {
+        let command_line = claude_mcp::removing(server);
+        let output = self.run(&command_line).await?;
+        Removal::read(&output).ok_or_else(|| command_line.failure(&output))
+    }
 
-        let the_name_was_freed = self.run(&commands.free_the_name).await?.exited.succeeded();
-        let claimed = self.run(&commands.claim_the_name).await?;
-        if claimed.exited.succeeded() {
-            return Ok(Replacement::Replaced);
-        }
-
-        invocation.refused_claim(
-            the_name_was_freed,
-            commands.claim_the_name.failure(&claimed),
-        )
+    async fn add_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<()> {
+        self.run_to_success(&claude_mcp::adding(server)).await
     }
 
     fn sweep_superseded_images(&self) {
@@ -1542,17 +1548,8 @@ impl WriteMachine for LocalMachine<'_> {
         }
     }
 
-    async fn run_declared_command(&self, shell: Shell, args: &[String]) -> Result<CommandOutput> {
-        let (program, arguments) = shell_invocation(shell, args);
-        stream(
-            Path::new(&program),
-            &arguments,
-            &[],
-            None,
-            StandardOutput::Shown,
-            self.report,
-        )
-        .await
+    async fn run_declared_command(&self, command: ShellCommand<'_>) -> Result<()> {
+        self.run_to_success(&CommandLine::from(command)).await
     }
 }
 
@@ -1568,25 +1565,6 @@ pub fn rewrite_unless_edited(migration: &Migration) -> Result<()> {
         .with_context(|| format!("Could not read {} before rewriting it", path.display()))?;
     persisted_file::write_atomically(path, migration.over(&held)?)
         .with_context(|| format!("Could not rewrite {}", path.display()))
-}
-
-fn shell_invocation(shell: Shell, args: &[String]) -> (String, Vec<String>) {
-    let command = args.join(" ");
-    match shell {
-        Shell::Bash => (
-            Tool::Bash.program().to_owned(),
-            vec!["-c".to_owned(), command],
-        ),
-        Shell::CommandPrompt => ("cmd".to_owned(), vec!["/C".to_owned(), command]),
-        Shell::PowerShell => (
-            Tool::PowerShell.program().to_owned(),
-            vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
-        ),
-        Shell::Wsl => (
-            Tool::Wsl.program().to_owned(),
-            vec!["--".to_owned(), "bash".to_owned(), "-c".to_owned(), command],
-        ),
-    }
 }
 
 // ADR 0005

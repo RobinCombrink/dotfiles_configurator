@@ -1,11 +1,10 @@
 use {
     crate::{
         configuration::{
-            BinaryName, ClaudeMcpServer, CrateName, CrateVersion, DotnetToolId, McpServerName,
-            Tool, WingetPackageId,
+            BinaryName, CrateName, CrateVersion, DotnetToolId, McpServerName, Tool, WingetPackageId,
         },
         machine::{
-            CommandLine, CommandOutput, Replacement,
+            CommandLine, CommandOutput,
             build_cache::CloneName,
             workspace_reading::{Revision, WorkspaceReading},
         },
@@ -385,78 +384,6 @@ fn cargo_environment(build_directory: Option<&Path>) -> Vec<(String, String)> {
     }
 
     environment
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReplacingInvocation {
-    ClaudeMcpServer { server: Box<ClaudeMcpServer> },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplacementCommands {
-    pub free_the_name: CommandLine,
-    pub claim_the_name: CommandLine,
-}
-
-impl ReplacingInvocation {
-    pub fn name(&self) -> &McpServerName {
-        match self {
-            ReplacingInvocation::ClaudeMcpServer { server } => &server.name,
-        }
-    }
-
-    pub fn refused_claim(
-        &self,
-        the_name_was_freed: bool,
-        cause: anyhow::Error,
-    ) -> anyhow::Result<Replacement> {
-        match the_name_was_freed {
-            true => Ok(Replacement::RemovedButCouldNotAdd {
-                name: self.name().clone(),
-                cause,
-            }),
-            false => Err(cause),
-        }
-    }
-
-    // 2026-09-13: `claude mcp add` refuses a name it already holds, reporting "MCP server <name>
-    // already exists in local config", exiting 1 and leaving the registration unchanged, so the
-    // name has to be freed before it can be claimed. `claude mcp remove` exits 0 when it removed
-    // something and 1 when nothing was held under that name. Claude Code 2.1.270 on Windows 11.
-    pub fn commands(&self) -> ReplacementCommands {
-        match self {
-            ReplacingInvocation::ClaudeMcpServer { server } => {
-                let mut claim_the_name = vec![
-                    "mcp".to_owned(),
-                    "add".to_owned(),
-                    "--scope".to_owned(),
-                    server.scope.as_argument().to_owned(),
-                    server.name.to_string(),
-                ];
-                for (key, value) in &server.environment {
-                    claim_the_name.push("--env".to_owned());
-                    claim_the_name.push(format!("{key}={value}"));
-                }
-                claim_the_name.push("--".to_owned());
-                claim_the_name.push(server.command.clone());
-                claim_the_name.extend(server.args.iter().cloned());
-
-                ReplacementCommands {
-                    free_the_name: CommandLine::of(
-                        Tool::Claude.program(),
-                        vec![
-                            "mcp".to_owned(),
-                            "remove".to_owned(),
-                            "--scope".to_owned(),
-                            server.scope.as_argument().to_owned(),
-                            server.name.to_string(),
-                        ],
-                    ),
-                    claim_the_name: CommandLine::of(Tool::Claude.program(), claim_the_name),
-                }
-            }
-        }
-    }
 }
 
 fn destination_moved_to(text: &str) -> Option<PathBuf> {

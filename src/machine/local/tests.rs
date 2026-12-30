@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::{
-        configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource},
+        configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell},
         convergence::Lane,
         machine::superseded_name,
         reporting::{Entry, RunKind, Screen},
@@ -683,7 +683,12 @@ const A_SHELL_EVERY_MACHINE_HAS: Shell = Shell::CommandPrompt;
 #[cfg(target_family = "unix")]
 const A_SHELL_EVERY_MACHINE_HAS: Shell = Shell::Bash;
 
-fn echoing_two_lines() -> (String, Vec<String>) {
+fn shell_invocation(shell: Shell, arguments: &[String]) -> (&'static str, Vec<String>) {
+    let line = CommandLine::from(ShellCommand { shell, arguments });
+    (line.program, line.arguments)
+}
+
+fn echoing_two_lines() -> (&'static str, Vec<String>) {
     shell_invocation(
         A_SHELL_EVERY_MACHINE_HAS,
         &[
@@ -758,7 +763,7 @@ async fn every_line_a_changing_child_writes_reaches_the_log() {
     );
 }
 
-fn exiting_with(code: &str) -> (String, Vec<String>) {
+fn exiting_with(code: &str) -> (&'static str, Vec<String>) {
     shell_invocation(
         A_SHELL_EVERY_MACHINE_HAS,
         &["exit".to_owned(), code.to_owned()],
@@ -819,7 +824,7 @@ fn a_captured_child_that_fails_has_its_exit_code_written_to_the_log() {
     assert!(written.contains("exited with 3"), "{written}");
 }
 
-fn lingering_for_five_seconds() -> (String, Vec<String>) {
+fn lingering_for_five_seconds() -> (&'static str, Vec<String>) {
     let waiting: &[&str] = match A_SHELL_EVERY_MACHINE_HAS {
         Shell::CommandPrompt => &["ping", "-n", "6", "127.0.0.1"],
         Shell::Bash | Shell::PowerShell | Shell::Wsl => &["sleep", "5"],
@@ -991,7 +996,7 @@ fn the_log_names_the_invocation_a_captured_read_ran() {
     capture(Path::new(&program), &arguments, &report).unwrap();
 
     let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains(&program), "{written}");
+    assert!(written.contains(program), "{written}");
 }
 
 #[test]
@@ -1007,17 +1012,6 @@ fn output_a_program_redirected_as_utf16_is_matchable_once_its_nuls_are_stripped(
 #[test]
 fn output_from_a_program_that_does_not_redirect_as_utf16_is_left_alone() {
     assert_eq!(decode_output(b"committed v1.1.11:"), "committed v1.1.11:");
-}
-
-#[test]
-fn a_declared_command_reaches_its_shell_as_one_string_so_the_shell_does_the_quoting() {
-    let (program, arguments) = shell_invocation(
-        Shell::CommandPrompt,
-        &["echo".to_owned(), "hello world".to_owned()],
-    );
-
-    assert_eq!(program, "cmd");
-    assert_eq!(arguments, vec!["/C", "echo hello world"]);
 }
 
 fn archive_holding(directory: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
@@ -1110,14 +1104,6 @@ fn an_installer_refused_for_want_of_a_privilege_is_not_read_as_wanting_elevation
         refused_for_want_of(&refused_with(1314), Want::Elevation),
         None
     );
-}
-
-#[test]
-fn a_wsl_command_is_run_through_wsl_rather_than_through_the_command_prompt() {
-    let (program, arguments) = shell_invocation(Shell::Wsl, &["ls".to_owned()]);
-
-    assert_eq!(program, "wsl");
-    assert_eq!(arguments, vec!["--", "bash", "-c", "ls"]);
 }
 
 #[cfg(target_family = "windows")]

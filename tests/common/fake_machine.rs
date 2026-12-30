@@ -10,8 +10,8 @@ use {
             CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
             FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest,
             McpServerName, Migration, PresenceCheck, PythonInterpreter, ReleasedBinary,
-            RepositoryClone, Shell, Tool, UvToolName, UvToolVersion, VariableName, VariableValue,
-            WingetPackageId, WingetVersion,
+            RepositoryClone, ShellCommand, Tool, UvToolName, UvToolVersion, VariableName,
+            VariableValue, WingetPackageId, WingetVersion,
         },
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
@@ -20,10 +20,9 @@ use {
             DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
             ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
             HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
-            ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Replacement,
-            ReplacingInvocation, ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand,
-            UvObstacle, VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild,
-            WriteMachine,
+            ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Removal,
+            ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
+            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -149,6 +148,7 @@ struct MachineState {
     environment_variables: BTreeMap<VariableName, VariableValue>,
     claude_mcp_servers: BTreeMap<McpServerName, ClaudeMcpServer>,
     mcp_servers_claude_refuses_to_add: BTreeSet<McpServerName>,
+    mcp_servers_claude_fails_to_remove: BTreeSet<McpServerName>,
     journal: Vec<Step>,
     failing_downloads: BTreeSet<String>,
     winget_sources_fail_to_update: bool,
@@ -1090,6 +1090,13 @@ impl FakeMachine {
             .insert(name.clone());
     }
 
+    pub fn fail_to_remove_claude_mcp_server(&self, name: &McpServerName) {
+        self.state
+            .borrow_mut()
+            .mcp_servers_claude_fails_to_remove
+            .insert(name.clone());
+    }
+
     pub fn claude_mcp_server(&self, name: &McpServerName) -> Option<ClaudeMcpServer> {
         self.state.borrow().claude_mcp_servers.get(name).cloned()
     }
@@ -1603,6 +1610,7 @@ impl FakeMachine {
             environment_variables,
             claude_mcp_servers,
             mcp_servers_claude_refuses_to_add,
+            mcp_servers_claude_fails_to_remove,
             journal: _,
             failing_downloads,
             winget_sources_fail_to_update,
@@ -1643,7 +1651,7 @@ impl FakeMachine {
              {version_output_by_binary_path:?}|{user_search_path:?}|\
              {machine_search_path:?}|{machine_search_path_unreadable:?}|\
              {environment_variables:?}|{claude_mcp_servers:?}|\
-             {mcp_servers_claude_refuses_to_add:?}|{failing_downloads:?}|\
+             {mcp_servers_claude_refuses_to_add:?}|{mcp_servers_claude_fails_to_remove:?}|{failing_downloads:?}|\
              {winget_sources_fail_to_update:?}|{links_refused_for_want_of_a_privilege:?}|\
              {installers_demanding_elevation:?}|{elevated:?}|{elevation_declined:?}|\
              {elevated_batch_unrunnable:?}|{sign_ins:?}"
@@ -1653,12 +1661,7 @@ impl FakeMachine {
 
 fn program_running(check: &PresenceCheck) -> PathBuf {
     match check {
-        PresenceCheck::CommandOutputContains { shell, .. } => PathBuf::from(match shell {
-            Shell::Bash => "bash",
-            Shell::CommandPrompt => "cmd",
-            Shell::PowerShell => "pwsh",
-            Shell::Wsl => "wsl",
-        }),
+        PresenceCheck::CommandOutputContains { shell, .. } => PathBuf::from(shell.program()),
         PresenceCheck::CommandOnPath { command } => PathBuf::from(command),
         PresenceCheck::PathExists { .. } => panic!("a path check runs no program"),
     }
@@ -2846,26 +2849,39 @@ impl WriteMachine for FakeMachine {
         self.placed_by(command, &output)
     }
 
-    async fn replace(&self, invocation: &ReplacingInvocation) -> Result<Replacement> {
-        let ReplacingInvocation::ClaudeMcpServer { server } = invocation;
+    async fn remove_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<Removal> {
+        self.working(format!("unregister {}", server.name), || {
+            let mut state = self.state.borrow_mut();
+            if state
+                .mcp_servers_claude_fails_to_remove
+                .contains(&server.name)
+            {
+                bail!("claude's settings could not be written");
+            }
+            Ok(match state.claude_mcp_servers.remove(&server.name) {
+                Some(_) => Removal::Removed,
+                None => Removal::NothingHeld,
+            })
+        })
+        .await
+    }
+
+    async fn add_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<()> {
         self.working(format!("register {}", server.name), || {
             let mut state = self.state.borrow_mut();
-            let the_name_was_freed = state.claude_mcp_servers.remove(&server.name).is_some();
-
             if state
                 .mcp_servers_claude_refuses_to_add
                 .contains(&server.name)
             {
-                return invocation.refused_claim(
-                    the_name_was_freed,
-                    anyhow!("claude refused to add {}", server.name),
-                );
+                bail!("claude refused to add {}", server.name);
             }
-
+            if state.claude_mcp_servers.contains_key(&server.name) {
+                bail!("MCP server {} already exists in user config", server.name);
+            }
             state
                 .claude_mcp_servers
-                .insert(server.name.clone(), (**server).clone());
-            Ok(Replacement::Replaced)
+                .insert(server.name.clone(), server.clone());
+            Ok(())
         })
         .await
     }
@@ -2968,14 +2984,13 @@ impl WriteMachine for FakeMachine {
             .retain(|image| still_held.contains(image));
     }
 
-    async fn run_declared_command(&self, _shell: Shell, args: &[String]) -> Result<CommandOutput> {
-        self.working(format!("command {}", args.join(" ")), || {
-            self.state.borrow_mut().commands_run.push(args.to_vec());
-            Ok(CommandOutput {
-                exited: Exited::Code(0),
-                standard_output: String::new(),
-                standard_error: String::new(),
-            })
+    async fn run_declared_command(&self, command: ShellCommand<'_>) -> Result<()> {
+        self.working(format!("command {}", command.arguments.join(" ")), || {
+            self.state
+                .borrow_mut()
+                .commands_run
+                .push(command.arguments.to_vec());
+            Ok(())
         })
         .await
     }

@@ -23,6 +23,7 @@ use {
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
             build_cache::CloneName,
+            claude_mcp::says_no_such_server,
             dart_reading::{DartMirrors, DartReading},
             environment_reading::SearchPathReading,
             fvm_reading::{self, FlutterInUse, FvmInstallation, FvmReadFailure, WantedFlutter},
@@ -1387,14 +1388,8 @@ fn assess_claude_mcp_server(server: &ClaudeMcpServer, machine: &impl ReadMachine
     }
 }
 
-// 2026-09-19: `claude mcp get <name>` exits 1 with an empty standard output and a standard
-// error opening with this phrase when it holds no server under that name. Claude Code 2.1.278
-// on Windows 11.
-const NO_SUCH_SERVER: &str = "No MCP server named";
-
 fn claude_refusal(output: &CommandOutput) -> Assessment {
-    let standard_error = &output.standard_error;
-    match standard_error.trim_start().starts_with(NO_SUCH_SERVER) {
+    match says_no_such_server(output) {
         true => Assessment::Drifted(DriftReason::NoSuchServer),
         false => Assessment::Unassessable(Impediment::ActualStateUnreadable(
             UnreadableReason::ToolFailed {

@@ -1,7 +1,7 @@
 use {
     crate::{
         configuration::{
-            Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer, Command,
+            Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer,
             EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer, LinkSource,
             MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
             RepositoryClone, Resource, Symlink, UvToolPackage, WingetPackage,
@@ -10,9 +10,9 @@ use {
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
             DartInstall, DisplacingInvocation, DotnetToolUpdate, Downloaded, FvmCommand,
-            MemberInstall, Placement, PrivilegeRefusal, Replacement, ReplacingInvocation,
-            ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
-            WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
+            MemberInstall, Placement, PrivilegeRefusal, Removal, ResolvedCargoSource,
+            UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, WingetCommand, WingetObstacle,
+            WorkspaceSource, WriteMachine,
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::MemberReading,
         },
@@ -128,7 +128,7 @@ pub async fn converge(
         Resource::Registration(Registration::ClaudeMcpServer(server)) => {
             converge_claude_mcp_server(server, machine).await
         }
-        Resource::Command(command) => converge_command(command, machine).await,
+        Resource::Command(command) => machine.run_declared_command(command.shell_command()).await,
     };
 
     closed.map(|()| Placement::Placed)
@@ -315,19 +315,27 @@ async fn converge_claude_mcp_server(
     server: &ClaudeMcpServer,
     machine: &impl WriteMachine,
 ) -> Result<()> {
-    let replacement = machine
-        .replace(&ReplacingInvocation::ClaudeMcpServer {
-            server: Box::new(server.clone()),
-        })
-        .await?;
+    let removal = machine
+        .remove_claude_mcp_server(server)
+        .await
+        .with_context(|| {
+            format!(
+                "claude could not remove {} to make way for the declared one, which was not added",
+                server.name
+            )
+        })?;
 
-    match replacement {
-        Replacement::Replaced => Ok(()),
-        Replacement::RemovedButCouldNotAdd { name, cause } => Err(cause.context(format!(
-            "The registration claude held for {name} was removed to make way for the declared \
-             one, which could not be added, so claude now holds no server under that name"
-        ))),
-    }
+    machine
+        .add_claude_mcp_server(server)
+        .await
+        .map_err(|cause| match removal {
+            Removal::NothingHeld => cause,
+            Removal::Removed => cause.context(format!(
+                "The registration claude held for {} was removed to make way for the declared \
+                 one, which could not be added, so claude now holds no server under that name",
+                server.name
+            )),
+        })
 }
 
 async fn converge_winget_package(
@@ -496,20 +504,4 @@ fn converge_symlink(
     }
 
     machine.create_link(&link_path, &source_path)
-}
-
-async fn converge_command(command: &Command, machine: &impl WriteMachine) -> Result<()> {
-    let output = machine
-        .run_declared_command(command.shell, &command.args)
-        .await?;
-    match output.exited.succeeded() {
-        true => Ok(()),
-        false => bail!(
-            "`{}` failed, {}:\n{}\n{}",
-            command.rendered(),
-            output.exited,
-            output.standard_output.trim(),
-            output.standard_error.trim()
-        ),
-    }
 }

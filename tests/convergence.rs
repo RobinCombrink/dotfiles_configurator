@@ -833,6 +833,26 @@ fn claude_refuses_to_add(world: &mut MachineWorld, name: String) {
         .refuse_to_add_claude_mcp_server(&McpServerName::from(name.as_str()));
 }
 
+#[given(expr = "claude fails to remove {string} on Alice's machine")]
+fn claude_fails_to_remove(world: &mut MachineWorld, name: String) {
+    world
+        .machine
+        .fail_to_remove_claude_mcp_server(&McpServerName::from(name.as_str()));
+}
+
+#[then(expr = "claude still holds {string} started with {string}")]
+fn claude_still_holds_a_server_started_with(
+    world: &mut MachineWorld,
+    name: String,
+    arguments: String,
+) {
+    let held = world
+        .machine
+        .claude_mcp_server(&McpServerName::from(name.as_str()))
+        .expect("a server under that name");
+    assert_eq!(held.args.join(" "), arguments);
+}
+
 #[then(expr = "claude holds {string} as Alice declared it")]
 fn claude_now_holds_the_declared_server(world: &mut MachineWorld, name: String) {
     assert_eq!(

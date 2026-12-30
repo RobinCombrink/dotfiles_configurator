@@ -1,10 +1,7 @@
 use super::*;
-use crate::{
-    configuration::McpScope,
-    machine::{
-        Exited,
-        workspace_reading::{Fingerprint, MemberReading, ObjectHash},
-    },
+use crate::machine::{
+    Exited,
+    workspace_reading::{Fingerprint, MemberReading, ObjectHash},
 };
 use std::collections::BTreeMap;
 
@@ -342,75 +339,6 @@ fn a_workspace_build_checks_its_revision_out_beside_rather_than_inside_its_build
     let worktree = source.directory(&build_cache());
 
     assert!(!worktree.starts_with(source.build_directory(&build_cache())));
-}
-
-fn registering(server: ClaudeMcpServer) -> ReplacingInvocation {
-    ReplacingInvocation::ClaudeMcpServer {
-        server: Box::new(server),
-    }
-}
-
-fn serena() -> ClaudeMcpServer {
-    let mut environment = BTreeMap::new();
-    environment.insert("SERENA_HOME".to_owned(), "C:\\dotfiles\\serena".to_owned());
-
-    ClaudeMcpServer {
-        name: McpServerName::from("serena"),
-        scope: McpScope::User,
-        command: "serena".to_owned(),
-        args: vec!["start-mcp-server".to_owned()],
-        environment,
-    }
-}
-
-#[test]
-fn registering_a_server_passes_its_environment_before_the_command() {
-    assert_eq!(
-        registering(serena()).commands().claim_the_name.arguments,
-        vec![
-            "mcp",
-            "add",
-            "--scope",
-            "user",
-            "serena",
-            "--env",
-            "SERENA_HOME=C:\\dotfiles\\serena",
-            "--",
-            "serena",
-            "start-mcp-server",
-        ]
-    );
-}
-
-#[test]
-fn registering_a_server_frees_its_name_in_the_scope_the_new_registration_claims() {
-    assert_eq!(
-        registering(serena()).commands().free_the_name.arguments,
-        vec!["mcp", "remove", "--scope", "user", "serena"]
-    );
-}
-
-#[test]
-fn a_refused_claim_on_a_name_something_was_removed_from_leaves_that_name_holding_nothing() {
-    let outcome = registering(serena())
-        .refused_claim(true, anyhow::anyhow!("claude refused"))
-        .expect("a half-applied replacement is an outcome rather than an error");
-
-    match outcome {
-        Replacement::RemovedButCouldNotAdd { name, .. } => {
-            assert_eq!(name, McpServerName::from("serena"));
-        }
-        Replacement::Replaced => panic!("a refused claim did not replace anything"),
-    }
-}
-
-#[test]
-fn a_refused_claim_on_a_name_nothing_was_removed_from_took_nothing_away_to_report() {
-    let error = registering(serena())
-        .refused_claim(false, anyhow::anyhow!("claude refused"))
-        .expect_err("a refusal that changed nothing is an error");
-
-    assert_eq!(error.to_string(), "claude refused");
 }
 
 #[test]
