@@ -268,223 +268,111 @@ impl Error for CrateListingFailure {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum WorkspaceReadFailure {
+    #[error("the repository at {clone} could not be opened: {error}")]
     CloneUnopened {
         clone: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("the HEAD of the clone at {clone} could not be read: {error}")]
     HeadUnreadable {
         clone: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
-    NotABranch {
-        clone: PathBuf,
-    },
+    #[error("the revision checked out in the clone at {clone} is not a branch")]
+    NotABranch { clone: PathBuf },
+    #[error("{branch} is not a local branch of the clone at {clone}: {error}")]
     NoLocalBranch {
         clone: PathBuf,
         branch: String,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("the branch {branch} of the clone at {clone} tracks no remote branch: {error}")]
     TracksNoRemoteBranch {
         clone: PathBuf,
         branch: String,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("what {branch} tracks in the clone at {clone} does not name a commit: {error}")]
     TrackedNamesNoCommit {
         clone: PathBuf,
         branch: String,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("{revision} is not in this clone: {error}")]
     RevisionNotInClone {
         revision: Revision,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("the tree of {revision} could not be read: {error}")]
     TreeUnreadable {
         revision: Revision,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("it holds no {path}: {error}")]
     FileAbsent {
         path: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("{path} is not a file: {error}")]
     NotAFile {
         path: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("{path} is not text: {error}")]
     NotText {
         path: PathBuf,
+        #[source]
         error: Arc<FromUtf8Error>,
     },
-    LockRefused(Arc<LockRefusal>),
-    MembersRefused(Arc<MembersRefusal<CrateListingFailure>>),
-    MemberMissing {
-        member: PathBuf,
-        revision: Revision,
-    },
+    #[error("{0}")]
+    LockRefused(#[source] Arc<LockRefusal>),
+    #[error("{0}")]
+    MembersRefused(#[source] Arc<MembersRefusal<CrateListingFailure>>),
+    #[error("its [workspace] member \"{member}\" is not in the repository at {revision}")]
+    MemberMissing { member: PathBuf, revision: Revision },
+    #[error("\"{directory}\" could not be read against its workspace manifest: {error}")]
     BindingRefused {
         directory: PathBuf,
+        #[source]
         error: Arc<ManifestRefusal>,
     },
+    #[error("the Cargo.toml of \"{member}\" could not be read: {refusal}")]
     MemberManifestRefused {
         member: PathBuf,
+        #[source]
         refusal: MemberManifestRefusal,
     },
+    #[error("the path dependencies of \"{member}\" could not be walked: {error}")]
     PathDependenciesRefused {
         member: PathBuf,
+        #[source]
         error: Arc<PathClosureRefusal>,
     },
-    DependencyMissing {
-        directory: PathBuf,
-        member: PathBuf,
-    },
+    #[error("\"{directory}\", which \"{member}\" depends on, is not in the repository")]
+    DependencyMissing { directory: PathBuf, member: PathBuf },
+    #[error("{directory} could not be read: {error}")]
     BinariesUnreadable {
         directory: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
+    #[error("{directory} is not a directory: {error}")]
     BinariesNotADirectory {
         directory: PathBuf,
+        #[source]
         error: Arc<git2::Error>,
     },
-    ContentUnhashed(Arc<git2::Error>),
-}
-
-impl Display for WorkspaceReadFailure {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            WorkspaceReadFailure::CloneUnopened { clone, error } => write!(
-                formatter,
-                "the repository at {} could not be opened: {error}",
-                clone.display()
-            ),
-            WorkspaceReadFailure::HeadUnreadable { clone, error } => write!(
-                formatter,
-                "the HEAD of the clone at {} could not be read: {error}",
-                clone.display()
-            ),
-            WorkspaceReadFailure::NotABranch { clone } => write!(
-                formatter,
-                "the revision checked out in the clone at {} is not a branch",
-                clone.display()
-            ),
-            WorkspaceReadFailure::NoLocalBranch {
-                clone,
-                branch,
-                error,
-            } => write!(
-                formatter,
-                "{branch} is not a local branch of the clone at {}: {error}",
-                clone.display()
-            ),
-            WorkspaceReadFailure::TracksNoRemoteBranch {
-                clone,
-                branch,
-                error,
-            } => write!(
-                formatter,
-                "the branch {branch} of the clone at {} tracks no remote branch: {error}",
-                clone.display()
-            ),
-            WorkspaceReadFailure::TrackedNamesNoCommit {
-                clone,
-                branch,
-                error,
-            } => write!(
-                formatter,
-                "what {branch} tracks in the clone at {} does not name a commit: {error}",
-                clone.display()
-            ),
-            WorkspaceReadFailure::RevisionNotInClone { revision, error } => {
-                write!(formatter, "{revision} is not in this clone: {error}")
-            }
-            WorkspaceReadFailure::TreeUnreadable { revision, error } => {
-                write!(
-                    formatter,
-                    "the tree of {revision} could not be read: {error}"
-                )
-            }
-            WorkspaceReadFailure::FileAbsent { path, error } => {
-                write!(formatter, "it holds no {}: {error}", path.display())
-            }
-            WorkspaceReadFailure::NotAFile { path, error } => {
-                write!(formatter, "{} is not a file: {error}", path.display())
-            }
-            WorkspaceReadFailure::NotText { path, error } => {
-                write!(formatter, "{} is not text: {error}", path.display())
-            }
-            WorkspaceReadFailure::LockRefused(error) => Display::fmt(error, formatter),
-            WorkspaceReadFailure::MembersRefused(error) => Display::fmt(error, formatter),
-            WorkspaceReadFailure::MemberMissing { member, revision } => write!(
-                formatter,
-                "its [workspace] member \"{}\" is not in the repository at {revision}",
-                member.display()
-            ),
-            WorkspaceReadFailure::BindingRefused { directory, error } => write!(
-                formatter,
-                "\"{}\" could not be read against its workspace manifest: {error}",
-                directory.display()
-            ),
-            WorkspaceReadFailure::MemberManifestRefused { member, refusal } => write!(
-                formatter,
-                "the Cargo.toml of \"{}\" could not be read: {refusal}",
-                member.display()
-            ),
-            WorkspaceReadFailure::PathDependenciesRefused { member, error } => write!(
-                formatter,
-                "the path dependencies of \"{}\" could not be walked: {error}",
-                member.display()
-            ),
-            WorkspaceReadFailure::DependencyMissing { directory, member } => write!(
-                formatter,
-                "\"{}\", which \"{}\" depends on, is not in the repository",
-                directory.display(),
-                member.display()
-            ),
-            WorkspaceReadFailure::BinariesUnreadable { directory, error } => {
-                write!(
-                    formatter,
-                    "{} could not be read: {error}",
-                    directory.display()
-                )
-            }
-            WorkspaceReadFailure::BinariesNotADirectory { directory, error } => {
-                write!(
-                    formatter,
-                    "{} is not a directory: {error}",
-                    directory.display()
-                )
-            }
-            WorkspaceReadFailure::ContentUnhashed(error) => {
-                write!(formatter, "its content could not be hashed: {error}")
-            }
-        }
-    }
-}
-
-impl Error for WorkspaceReadFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            WorkspaceReadFailure::CloneUnopened { error, .. }
-            | WorkspaceReadFailure::HeadUnreadable { error, .. }
-            | WorkspaceReadFailure::NoLocalBranch { error, .. }
-            | WorkspaceReadFailure::TracksNoRemoteBranch { error, .. }
-            | WorkspaceReadFailure::TrackedNamesNoCommit { error, .. }
-            | WorkspaceReadFailure::RevisionNotInClone { error, .. }
-            | WorkspaceReadFailure::TreeUnreadable { error, .. }
-            | WorkspaceReadFailure::FileAbsent { error, .. }
-            | WorkspaceReadFailure::NotAFile { error, .. }
-            | WorkspaceReadFailure::BinariesUnreadable { error, .. }
-            | WorkspaceReadFailure::BinariesNotADirectory { error, .. }
-            | WorkspaceReadFailure::ContentUnhashed(error) => Some(error.as_ref()),
-            WorkspaceReadFailure::NotText { error, .. } => Some(error.as_ref()),
-            WorkspaceReadFailure::LockRefused(error) => Some(error.as_ref()),
-            WorkspaceReadFailure::MembersRefused(error) => Some(error.as_ref()),
-            WorkspaceReadFailure::BindingRefused { error, .. } => Some(error.as_ref()),
-            WorkspaceReadFailure::MemberManifestRefused { refusal, .. } => Some(refusal),
-            WorkspaceReadFailure::PathDependenciesRefused { error, .. } => Some(error.as_ref()),
-            WorkspaceReadFailure::NotABranch { .. }
-            | WorkspaceReadFailure::MemberMissing { .. }
-            | WorkspaceReadFailure::DependencyMissing { .. } => None,
-        }
-    }
+    #[error("its content could not be hashed: {0}")]
+    ContentUnhashed(#[source] Arc<git2::Error>),
 }
