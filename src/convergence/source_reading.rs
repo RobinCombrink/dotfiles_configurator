@@ -328,6 +328,20 @@ impl<T> SourceReading<T> {
             SourceReading::NotRequested(source) => Err(source.was_not_read()),
         }
     }
+
+    pub fn interpreted<Interpreted>(
+        self,
+        interpret: impl FnOnce(T) -> Result<Interpreted, UnreadableReason>,
+    ) -> SourceReading<Interpreted> {
+        match self {
+            SourceReading::Read(value) => match interpret(value) {
+                Ok(interpreted) => SourceReading::Read(interpreted),
+                Err(reason) => SourceReading::Unreadable(reason),
+            },
+            SourceReading::Unreadable(reason) => SourceReading::Unreadable(reason),
+            SourceReading::NotRequested(source) => SourceReading::NotRequested(source),
+        }
+    }
 }
 
 #[cfg(test)]

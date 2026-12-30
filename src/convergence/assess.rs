@@ -465,19 +465,10 @@ fn read_newest_dotnet_tool(
     machine: &impl ReadMachine,
 ) -> SourceReading<DotnetToolVersion> {
     let search = ReadInvocation::DotnetToolSearch { id: id.clone() };
-    let listing = match read_listing(true, search, machine) {
-        SourceReading::Read(listing) => listing,
-        SourceReading::Unreadable(reason) => return SourceReading::Unreadable(reason),
-        SourceReading::NotRequested(source) => return SourceReading::NotRequested(source),
-    };
-
-    match listed_dotnet_tool(&listing, id) {
-        Ok(Some(newest)) => SourceReading::Read(newest),
-        Ok(None) => {
-            SourceReading::Unreadable(UnreadableReason::DotnetSearchFindsNoTool { id: id.clone() })
-        }
-        Err(reason) => SourceReading::Unreadable(reason),
-    }
+    read_listing(true, search, machine).interpreted(|listing| {
+        listed_dotnet_tool(&listing, id)?
+            .ok_or_else(|| UnreadableReason::DotnetSearchFindsNoTool { id: id.clone() })
+    })
 }
 
 fn listed_dotnet_tool(
