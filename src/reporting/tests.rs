@@ -327,7 +327,7 @@ async fn output_captured_once_an_entry_resumes_reaches_the_log_prefixed_with_it(
 #[test]
 fn a_reported_silence_is_written_down_rather_than_only_shown() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
 
     report_a_silence(
         &report.shared,

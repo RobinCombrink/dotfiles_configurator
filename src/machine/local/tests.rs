@@ -661,10 +661,19 @@ fn a_batch_file_on_the_search_path_is_launched_by_its_bare_name_with_its_argumen
     assert_eq!(output.standard_output.trim(), argument);
 }
 
+fn silent_report(directory: &Path) -> RunReport {
+    RunReport::open_showing(
+        directory,
+        RunKind::Apply,
+        Screen::Lines(Box::new(std::io::sink())),
+    )
+    .unwrap()
+}
+
 #[tokio::test]
 async fn every_line_a_changing_child_writes_reaches_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = echoing_two_lines();
 
     let output = stream(
@@ -696,7 +705,7 @@ fn exiting_with(code: &str) -> (String, Vec<String>) {
 #[tokio::test]
 async fn a_streamed_child_that_fails_has_its_exit_code_written_to_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = exiting_with("3");
 
     stream(
@@ -717,7 +726,7 @@ async fn a_streamed_child_that_fails_has_its_exit_code_written_to_the_log() {
 #[tokio::test]
 async fn a_streamed_child_that_succeeds_has_its_exit_code_written_to_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = exiting_with("0");
 
     stream(
@@ -815,7 +824,7 @@ fn a_captured_child_that_succeeds_has_its_exit_code_written_to_the_log() {
 #[tokio::test]
 async fn the_refusal_of_a_streamed_child_names_the_code_it_exited_with() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = exiting_with("3");
 
     let output = stream(
@@ -848,12 +857,7 @@ fn the_refusal_of_a_captured_child_names_the_code_it_exited_with() {
 #[tokio::test]
 async fn every_line_a_child_writes_while_converging_an_entry_reaches_the_log_prefixed_with_it() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_showing(
-        directory.path(),
-        RunKind::Apply,
-        Screen::Lines(Box::new(std::io::sink())),
-    )
-    .unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = echoing_two_lines();
     let stop_gate = Entry::new(
         Lane::Cargo,
@@ -891,7 +895,7 @@ async fn every_line_a_child_writes_while_converging_an_entry_reaches_the_log_pre
 #[tokio::test]
 async fn a_streamed_child_still_hands_back_its_output_for_a_failure_message_to_quote() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = echoing_two_lines();
 
     let output = stream(
@@ -1055,7 +1059,7 @@ const AN_ECHO_OF_CARGO_TARGET_DIR: &str = "echo $CARGO_TARGET_DIR";
 #[tokio::test]
 async fn the_environment_a_changing_invocation_asks_for_reaches_the_child_that_runs_it() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let (program, arguments) = shell_invocation(
         A_SHELL_EVERY_MACHINE_HAS,
         &[AN_ECHO_OF_CARGO_TARGET_DIR.to_owned()],
@@ -1080,7 +1084,7 @@ async fn the_environment_a_changing_invocation_asks_for_reaches_the_child_that_r
 #[tokio::test]
 async fn output_the_caller_reads_is_handed_back_whole_and_kept_out_of_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let report = silent_report(directory.path());
     let asked = "the-build-cache-of-a-revision";
     let (program, arguments) = shell_invocation(
         A_SHELL_EVERY_MACHINE_HAS,

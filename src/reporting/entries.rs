@@ -495,7 +495,7 @@ impl Screen {
     pub fn of_this_process() -> Self {
         match io::IsTerminal::is_terminal(&io::stderr()) {
             true => Screen::Terminal,
-            false => Screen::Lines(Box::new(StandardError)),
+            false => Screen::Lines(Box::new(io::stderr())),
         }
     }
 
@@ -504,19 +504,6 @@ impl Screen {
             Screen::Terminal => ProgressDrawTarget::stderr(),
             Screen::Lines(_) => ProgressDrawTarget::hidden(),
         }
-    }
-}
-
-struct StandardError;
-
-impl Write for StandardError {
-    fn write(&mut self, written: &[u8]) -> io::Result<usize> {
-        eprint!("{}", String::from_utf8_lossy(written));
-        Ok(written.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
