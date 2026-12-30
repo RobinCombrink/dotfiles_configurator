@@ -74,7 +74,7 @@ fn build_cache() -> PathBuf {
 }
 
 fn clone_directory() -> PathBuf {
-    PathBuf::from("C:\\Repositories\\Alice\\dotfiles")
+    PathBuf::from("C:/Repositories/Alice/dotfiles")
 }
 
 fn workspace_source() -> WorkspaceSource {
