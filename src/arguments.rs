@@ -139,7 +139,12 @@ pub enum Task {
 }
 
 #[derive(Parser, Debug)]
-#[command(version, about, long_about = None)]
+#[command(
+    version,
+    about = "Bring this machine into the state its configurations declare, changing only what \
+             has drifted",
+    long_about = None
+)]
 pub struct Arguments {
     #[command(subcommand)]
     pub task: Task,
