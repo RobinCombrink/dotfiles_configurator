@@ -166,25 +166,27 @@ fn members_at(
         };
 
         let binaries = member.binaries(&member_tree);
-        if !binaries.is_empty() {
-            let mut closure = path_dependency_closure(repository, &tree, &path, &manifest)?;
-            closure.workspace_bindings.insert(path, workspace_binding);
-            let lock_closure = lock
-                .closure_of(member.name.as_ref())
-                .map_err(|error| WorkspaceReadFailure::LockRefused(Arc::new(error)))?;
-            members.insert(
-                member.name,
-                MemberAtRevision {
-                    fingerprint: Fingerprint {
-                        crate_subtree,
-                        workspace_bindings: closure.workspace_bindings,
-                        lock_closure: content_hash(lock_closure.as_str())?,
-                        dependency_subtrees: closure.subtrees,
-                    },
-                    binaries,
-                },
-            );
+        if binaries.is_empty() {
+            continue;
         }
+
+        let mut closure = path_dependency_closure(repository, &tree, &path, &manifest)?;
+        closure.workspace_bindings.insert(path, workspace_binding);
+        let lock_closure = lock
+            .closure_of(member.name.as_ref())
+            .map_err(|error| WorkspaceReadFailure::LockRefused(Arc::new(error)))?;
+        members.insert(
+            member.name,
+            MemberAtRevision {
+                fingerprint: Fingerprint {
+                    crate_subtree,
+                    workspace_bindings: closure.workspace_bindings,
+                    lock_closure: content_hash(lock_closure.as_str())?,
+                    dependency_subtrees: closure.subtrees,
+                },
+                binaries,
+            },
+        );
     }
 
     Ok(members)
