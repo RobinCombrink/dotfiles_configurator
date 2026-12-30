@@ -673,6 +673,70 @@ fn restoring(superseded: &Path, destination: &Path, failure: anyhow::Error) -> a
     }
 }
 
+#[derive(Debug, Default)]
+struct Displaced(Vec<DisplacedImage>);
+
+#[derive(Debug)]
+struct DisplacedImage {
+    destination: PathBuf,
+    superseded: PathBuf,
+}
+
+impl Displaced {
+    fn restored(self) -> Result<()> {
+        let restored: Vec<Result<()>> = self
+            .0
+            .iter()
+            .map(|image| restore(&image.superseded, &image.destination))
+            .collect();
+        restored.into_iter().collect()
+    }
+
+    fn restoring(self, failure: anyhow::Error) -> anyhow::Error {
+        self.0.iter().fold(failure, |failure, image| {
+            restoring(&image.superseded, &image.destination, failure)
+        })
+    }
+}
+
+// ADR 0022
+// 2026-12-30: with two programs of one crate running, `cargo install --force` names only the first
+// it could not replace and exits 101. Programs it had replaced by then stay replaced, and those it
+// had put at a free name are removed again. cargo 1.99.1 on Windows 11.
+async fn written_over_running_programs(
+    invocation: &DisplacingInvocation,
+    report: &RunReport,
+    mut attempt: impl AsyncFnMut() -> Result<CommandOutput>,
+) -> Result<Placement> {
+    let mut displaced = Displaced::default();
+    loop {
+        let output = match attempt().await {
+            Ok(output) => output,
+            Err(failure) => return Err(displaced.restoring(failure)),
+        };
+        if output.exited.succeeded() {
+            return Ok(Placement::Placed);
+        }
+
+        let Some(destination) = invocation.refused_destination(&output) else {
+            return Err(displaced.restoring(refused(
+                invocation.tool(),
+                &invocation.arguments(),
+                &output,
+            )));
+        };
+        let Ok(superseded) = displace(&destination) else {
+            displaced.restored()?;
+            return Ok(Placement::Held(HeldReason::BeingExecuted(destination)));
+        };
+        report.note(&format!("displaced {}", destination.display()));
+        displaced.0.push(DisplacedImage {
+            destination,
+            superseded,
+        });
+    }
+}
+
 fn refused(tool: Tool, arguments: &[String], output: &CommandOutput) -> anyhow::Error {
     anyhow!(
         "{tool} {} failed, {}:\n{}\n{}",
@@ -1487,30 +1551,10 @@ impl WriteMachine for LocalMachine<'_, '_> {
         let arguments = invocation.arguments();
         let environment = invocation.environment();
 
-        let output = self.run(tool, &arguments, &environment).await?;
-        if output.exited.succeeded() {
-            return Ok(Placement::Placed);
-        }
-
-        let Some(destination) = invocation.refused_destination(&output) else {
-            return Err(refused(tool, &arguments, &output));
-        };
-
-        let Ok(superseded) = displace(&destination) else {
-            return Ok(Placement::Held(HeldReason::BeingExecuted(destination)));
-        };
-        self.report
-            .note(&format!("displaced {}", destination.display()));
-
-        match self.run(tool, &arguments, &environment).await {
-            Ok(retried) if retried.exited.succeeded() => Ok(Placement::Placed),
-            Ok(retried) => Err(restoring(
-                &superseded,
-                &destination,
-                refused(tool, &arguments, &retried),
-            )),
-            Err(error) => Err(restoring(&superseded, &destination, error)),
-        }
+        written_over_running_programs(invocation, self.report, async || {
+            self.run(tool, &arguments, &environment).await
+        })
+        .await
     }
 
     async fn install_workspace_member(&self, install: &MemberInstall) -> Result<Placement> {

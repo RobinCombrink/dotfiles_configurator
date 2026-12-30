@@ -23,9 +23,10 @@ disk.
 
 Displacement happens on denial rather than before it. The tool that was refused names the path it
 could not write, so the narrowest possible act is available at exactly the moment it is needed;
-displacing ahead of every install touches files that were never in the way. Any other failure
-after a displacement restores the moved image to its name, because a run that removes a working
-binary and then stops has left the machine worse than it found it.
+displacing ahead of every install touches files that were never in the way. Cargo names one running
+program per attempt, so an install is attempted again after each displacement until cargo names no
+other. Any other failure after a displacement restores every moved image to its name, because a run
+that removes a working binary and then stops has left the machine worse than it found it.
 
 What is left behind keeps the same stem in the same directory with a suffix appended after the
 extension. The directory cargo installs into is on the search path by construction, so a name
