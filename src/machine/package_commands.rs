@@ -300,6 +300,10 @@ pub struct DartBundleInUse {
 // deleted the package's bin shim. Dart 3.11.1 on Windows 11.
 const DART_BUNDLE_IN_USE: &str = "The application might be in use.";
 
+fn yaml_text(text: &impl std::fmt::Display) -> String {
+    format!("'{}'", text.to_string().replace('\'', "''"))
+}
+
 impl PackageCommand for DartInstall {
     type Obstacle = DartBundleInUse;
 
@@ -312,8 +316,11 @@ impl PackageCommand for DartInstall {
         let arguments = vec![
             "install".to_owned(),
             format!(
-                "{}@{{git: {{url: {url}, path: {path}, ref: {reference}}}}}",
-                self.package.name
+                "{}@{{git: {{url: {}, path: {}, ref: {}}}}}",
+                self.package.name,
+                yaml_text(url),
+                yaml_text(path),
+                yaml_text(reference)
             ),
             "--overwrite".to_owned(),
         ];

@@ -294,11 +294,25 @@ fn a_dart_package_is_installed_from_its_repository_directory_and_reference_over_
             .arguments,
         vec![
             "install",
-            "coderabbit_findings@{git: {url: https://github.com/Alice/dotfiles.git, path: \
-             tools/coderabbit-findings, ref: main}}",
+            "coderabbit_findings@{git: {url: 'https://github.com/Alice/dotfiles.git', path: \
+             'tools/coderabbit-findings', ref: 'main'}}",
             "--overwrite",
         ]
     );
+}
+
+// 2026-12-31: `dart install` refused `ref: 1.0` with "The 'ref' field of the description must be a
+// string." and went on to clone with `ref: '1.0'`. Windows 11.
+#[test]
+fn a_dart_reference_yaml_would_read_as_something_else_is_handed_over_as_text() {
+    for (reference, written) in [("1.0", "ref: '1.0'}"), ("it's", "ref: 'it''s'}")] {
+        let descriptor = installing_coderabbit_findings(reference)
+            .command_line()
+            .arguments
+            .remove(1);
+
+        assert!(descriptor.contains(written), "{descriptor}");
+    }
 }
 
 #[test]
