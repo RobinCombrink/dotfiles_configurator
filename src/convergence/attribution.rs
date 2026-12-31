@@ -5,7 +5,7 @@ use {
             withdrawal::{Withdrawal, claimed_binary_files},
         },
         machine::{
-            INCOMING_SUFFIX, ReadMachine, SUPERSEDED_SUFFIX,
+            INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
             workspace_reading::{Revision, WorkspaceReadFailure},
         },
     },
@@ -132,9 +132,9 @@ pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>)
 }
 
 pub fn binary_named_by(file_name: &str) -> Option<BinaryName> {
-    let left_by_a_write = [SUPERSEDED_SUFFIX, INCOMING_SUFFIX]
-        .iter()
-        .any(|suffix| file_name.ends_with(suffix));
+    let left_by_a_write = Path::new(file_name).extension().is_some_and(|extension| {
+        extension == SUPERSEDED_EXTENSION || extension == INCOMING_EXTENSION
+    });
     if left_by_a_write {
         return None;
     }

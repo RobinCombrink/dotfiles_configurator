@@ -6,7 +6,7 @@ use {
             DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
             ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, MemberInstall, OsError,
             PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
-            ReadMachine, RecordUntracking, SUPERSEDED_SUFFIX, Tool, UnmovedProgram,
+            ReadMachine, RecordUntracking, SUPERSEDED_EXTENSION, Tool, UnmovedProgram,
             UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE, VersionReportFailure,
             WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
@@ -852,7 +852,11 @@ fn superseded_images_in(directory: &Path) -> Vec<PathBuf> {
     entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
-        .filter(|path| path.to_string_lossy().ends_with(SUPERSEDED_SUFFIX) && path.is_file())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == SUPERSEDED_EXTENSION)
+                && path.is_file()
+        })
         .collect()
 }
 

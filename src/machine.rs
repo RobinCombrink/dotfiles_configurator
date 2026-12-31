@@ -171,13 +171,10 @@ impl FileReadFailure {
     }
 }
 
-pub const SUPERSEDED_SUFFIX: &str = ".superseded";
+pub const SUPERSEDED_EXTENSION: &str = "superseded";
 
 pub fn superseded_name(destination: &Path) -> PathBuf {
-    let mut name = destination.file_name().unwrap_or_default().to_os_string();
-    name.push(SUPERSEDED_SUFFIX);
-
-    destination.with_file_name(name)
+    destination.with_added_extension(SUPERSEDED_EXTENSION)
 }
 
 /// ```
@@ -190,22 +187,15 @@ pub fn superseded_name(destination: &Path) -> PathBuf {
 /// );
 /// ```
 pub fn superseded_names(destination: &Path) -> impl Iterator<Item = PathBuf> {
-    let numbered = (2_u64..).map(|number| {
-        let mut name = destination.file_name().unwrap_or_default().to_os_string();
-        name.push(format!(".{number}{SUPERSEDED_SUFFIX}"));
-
-        destination.with_file_name(name)
-    });
+    let numbered = (2_u64..)
+        .map(|number| superseded_name(&destination.with_added_extension(number.to_string())));
     std::iter::once(superseded_name(destination)).chain(numbered)
 }
 
-pub const INCOMING_SUFFIX: &str = ".incoming";
+pub const INCOMING_EXTENSION: &str = "incoming";
 
 pub fn incoming_name(destination: &Path) -> PathBuf {
-    let mut name = destination.file_name().unwrap_or_default().to_os_string();
-    name.push(INCOMING_SUFFIX);
-
-    destination.with_file_name(name)
+    destination.with_added_extension(INCOMING_EXTENSION)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

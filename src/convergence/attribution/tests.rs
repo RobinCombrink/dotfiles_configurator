@@ -233,8 +233,8 @@ fn an_image_a_swap_left_beside_a_binary_is_not_itself_a_binary() {
         .expect("a binary name")
         .file_name();
     let named: Vec<Option<BinaryName>> = [
-        format!("{installed}{SUPERSEDED_SUFFIX}"),
-        format!("{installed}{INCOMING_SUFFIX}"),
+        format!("{installed}.superseded"),
+        format!("{installed}.incoming"),
         installed.clone(),
     ]
     .iter()
