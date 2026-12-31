@@ -51,6 +51,18 @@ fn the_crate_version_pattern_refuses_what_only_resembles_a_semantic_version() {
 }
 
 #[test]
+fn a_dotnet_tool_named_in_another_case_is_the_same_tool() {
+    let named = ["dotnet-stryker", "Dotnet-Stryker", "csharp-ls"].map(DotnetToolId::from);
+
+    assert_eq!(
+        std::collections::BTreeSet::from(named),
+        ["dotnet-stryker", "csharp-ls"]
+            .map(DotnetToolId::from)
+            .into()
+    );
+}
+
+#[test]
 fn the_crate_version_pattern_admits_a_pre_release_and_build_metadata() {
     let pattern = pattern_of::<CrateVersion>();
 

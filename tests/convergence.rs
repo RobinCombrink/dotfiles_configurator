@@ -1373,6 +1373,18 @@ fn configuration_with_version(world: &mut MachineWorld, version: String) {
     world.documents.push(document(&version, "everywhere", "[]"));
 }
 
+#[given(expr = "Alice has a configuration setting the variable {string} to {string}")]
+fn configuration_setting_a_variable(world: &mut MachineWorld, name: String, value: String) {
+    world.documents.push(document(
+        &BUILD_GENERATION.to_string(),
+        "everywhere",
+        &format!(
+            r#"[{{ "kind": "environment_variable", "shape": "variable",
+                   "name": "{name}", "value": "{value}" }}]"#
+        ),
+    ));
+}
+
 #[given(expr = "Alice has a configuration declaring a variable named {string}")]
 fn configuration_declaring_a_variable_named(world: &mut MachineWorld, name: String) {
     world.documents.push(document(

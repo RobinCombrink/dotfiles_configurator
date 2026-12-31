@@ -6,11 +6,49 @@ use {
     std::fmt::Display,
 };
 
+macro_rules! compared_without_case {
+    ($name:ident) => {
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool {
+                self.0.to_lowercase() == other.0.to_lowercase()
+            }
+        }
+
+        impl Eq for $name {}
+
+        impl PartialOrd for $name {
+            fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+
+        impl Ord for $name {
+            fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+                self.0.to_lowercase().cmp(&other.0.to_lowercase())
+            }
+        }
+
+        impl std::hash::Hash for $name {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                self.0.to_lowercase().hash(state);
+            }
+        }
+    };
+}
+
 macro_rules! name {
     ($(#[$documentation:meta])* $name:ident) => {
-        #[derive(
-            Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord, Hash,
-        )]
+        text!(
+            #[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+            $(#[$documentation])*
+            $name
+        );
+    };
+}
+
+macro_rules! text {
+    ($(#[$documentation:meta])* $name:ident) => {
+        #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         $(#[$documentation])*
         #[serde(transparent)]
         #[repr(transparent)]
@@ -214,13 +252,15 @@ fn normalised_package_name(name: &str) -> String {
 
 name!(UvToolVersion);
 
-name!(
+text!(
     #[schemars(
         description = "The NuGet package id a .NET global tool is published under, compared \
                        without regard to case as NuGet compares ids."
     )]
     DotnetToolId
 );
+
+compared_without_case!(DotnetToolId);
 
 impl DotnetToolId {
     /// Whether dotnet names this tool by the id it lists, which it may spell in another case.
@@ -456,9 +496,11 @@ const REFERENCE_MARKER: char = '%';
 /// assert!(VariableName::try_from("Path").is_err());
 /// assert!(VariableName::try_from("pAtH").is_err());
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone)]
 #[repr(transparent)]
 pub struct VariableName(String);
+
+compared_without_case!(VariableName);
 
 const SEARCH_PATH_NAME: &str = "Path";
 
