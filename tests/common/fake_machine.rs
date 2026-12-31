@@ -30,6 +30,7 @@ use {
             dart_reading::{DartDrift, DartMirrors, DartReadFailure, DartReading},
             environment_reading::{
                 MachineSearchPath, RegistryReadFailure, SearchPathPlace, SearchPathReading,
+                SetVariable,
             },
             placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
@@ -144,7 +145,7 @@ struct MachineState {
     user_search_path: Vec<PathBuf>,
     machine_search_path: Vec<PathBuf>,
     machine_search_path_unreadable: bool,
-    environment_variables: BTreeMap<VariableName, VariableValue>,
+    environment_variables: BTreeMap<VariableName, SetVariable>,
     claude_mcp_servers: BTreeMap<McpServerName, ClaudeMcpServer>,
     mcp_servers_claude_refuses_to_add: BTreeSet<McpServerName>,
     mcp_servers_claude_fails_to_remove: BTreeSet<McpServerName>,
@@ -1234,14 +1235,22 @@ impl FakeMachine {
     }
 
     pub fn hold_environment_variable(&self, name: &VariableName, value: &VariableValue) {
+        self.store_environment_variable(name, SetVariable::storing(value.clone()));
+    }
+
+    pub fn store_environment_variable(&self, name: &VariableName, set: SetVariable) {
         self.state
             .borrow_mut()
             .environment_variables
-            .insert(name.clone(), value.clone());
+            .insert(name.clone(), set);
     }
 
     pub fn environment_variable(&self, name: &VariableName) -> Option<VariableValue> {
-        self.state.borrow().environment_variables.get(name).cloned()
+        self.state
+            .borrow()
+            .environment_variables
+            .get(name)
+            .map(|set| set.value().clone())
     }
 
     pub fn remove_tool(&self, tool: Tool) {
@@ -2416,7 +2425,7 @@ impl ReadMachine for FakeMachine {
     fn read_environment_variable(
         &self,
         name: &VariableName,
-    ) -> Result<Option<VariableValue>, RegistryReadFailure> {
+    ) -> Result<Option<SetVariable>, RegistryReadFailure> {
         Ok(self.state.borrow().environment_variables.get(name).cloned())
     }
 
@@ -2773,10 +2782,7 @@ impl WriteMachine for FakeMachine {
 
     fn set_environment_variable(&self, name: &VariableName, value: &VariableValue) -> Result<()> {
         self.worked(format!("set {name}"));
-        self.state
-            .borrow_mut()
-            .environment_variables
-            .insert(name.clone(), value.clone());
+        self.hold_environment_variable(name, value);
         let published = self
             .state
             .borrow_mut()

@@ -15,7 +15,9 @@ use {
             clone_reading::CloneReadFailure,
             crate_index_reading::{self, CrateIndexReadFailure},
             dart_reading::{DartMirrors, DartReadFailure, DartReading},
-            environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
+            environment_reading::{
+                MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
+            },
             incoming_name,
             invocation::without_terminal_prompts,
             package_commands::updating_winget_sources,
@@ -1203,7 +1205,7 @@ impl ReadMachine for LocalMachine<'_> {
     fn read_environment_variable(
         &self,
         name: &VariableName,
-    ) -> Result<Option<VariableValue>, RegistryReadFailure> {
+    ) -> Result<Option<SetVariable>, RegistryReadFailure> {
         environment::read_variable(name)
     }
 

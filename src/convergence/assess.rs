@@ -1284,8 +1284,13 @@ fn paths_are_the_same(one: &Path, other: &Path, machine: &impl ReadMachine) -> b
 
 fn assess_variable(variable: &Variable, machine: &impl ReadMachine) -> Assessment {
     match machine.read_environment_variable(&variable.name) {
-        Ok(Some(set)) if set == variable.value => Assessment::Converged,
-        Ok(Some(set)) => Assessment::Drifted(DriftReason::VariableSetTo(set)),
+        Ok(Some(set)) if *set.value() != variable.value => {
+            Assessment::Drifted(DriftReason::VariableSetTo(set.value().clone()))
+        }
+        Ok(Some(set)) if set.leaves_a_reference_unexpanded() => {
+            Assessment::Drifted(DriftReason::VariableNeverExpanded(set.value().clone()))
+        }
+        Ok(Some(_)) => Assessment::Converged,
         Ok(None) => Assessment::Drifted(DriftReason::VariableUnset),
         Err(failure) => Assessment::Unassessable(Impediment::ActualStateUnreadable(
             UnreadableReason::read_failed(failure),

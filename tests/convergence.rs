@@ -45,6 +45,7 @@ use {
             CommandOutput, ElevatedWork, Exited, FailedExit, OsError, PrivilegeRefusal,
             ReadInvocation, ReadMachine, WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
+            environment_reading::SetVariable,
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{
                 Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
@@ -3650,6 +3651,14 @@ fn machine_already_sets_variable(world: &mut MachineWorld, name: String, value: 
     world.machine.hold_environment_variable(
         &a_variable_named(&name),
         &VariableValue::from(value.as_str()),
+    );
+}
+
+#[given(expr = "{string} is stored as the plain text {string} on Alice's machine")]
+fn machine_stores_a_variable_as_plain_text(world: &mut MachineWorld, name: String, value: String) {
+    world.machine.store_environment_variable(
+        &a_variable_named(&name),
+        SetVariable::AsPlainText(VariableValue::from(value.as_str())),
     );
 }
 

@@ -1,6 +1,6 @@
 use {
     crate::machine::environment_reading::{
-        MachineSearchPath, RegistryReadFailure, SearchPathReading,
+        MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
     },
     anyhow::Result,
     configuration::{VariableName, VariableValue},
@@ -103,12 +103,20 @@ pub fn read_search_path() -> Result<SearchPathReading, RegistryReadFailure> {
 }
 
 #[cfg(target_family = "windows")]
-pub fn read_variable(name: &VariableName) -> Result<Option<VariableValue>, RegistryReadFailure> {
+pub fn read_variable(name: &VariableName) -> Result<Option<SetVariable>, RegistryReadFailure> {
     let key = opened(RegistryKey::UserEnvironment)?;
     let value = RegistryValueName::Variable(name.clone());
 
-    stored_text(&key, RegistryKey::UserEnvironment, value)
-        .map(|stored| stored.map(VariableValue::from))
+    stored_text(&key, RegistryKey::UserEnvironment, value).map(|stored| stored.map(set_as))
+}
+
+#[cfg(target_family = "windows")]
+fn set_as((kind, text): (Type, String)) -> SetVariable {
+    let value = VariableValue::from(text);
+    match kind {
+        Type::ExpandString => SetVariable::ToBeExpanded(value),
+        _ => SetVariable::AsPlainText(value),
+    }
 }
 
 #[cfg(target_family = "windows")]
@@ -137,9 +145,9 @@ pub fn set_variable(name: &VariableName, value: &VariableValue) -> Result<()> {
         .create(USER_ENVIRONMENT)
         .context("Could not open the user's environment key to write")?;
 
-    match value.carries_a_reference() {
-        true => key.set_expand_string(name.as_ref(), value.as_ref()),
-        false => key.set_string(name.as_ref(), value.as_ref()),
+    match SetVariable::storing(value.clone()) {
+        SetVariable::ToBeExpanded(value) => key.set_expand_string(name.as_ref(), value.as_ref()),
+        SetVariable::AsPlainText(value) => key.set_string(name.as_ref(), value.as_ref()),
     }
     .with_context(|| format!("Could not set {name}"))?;
 
@@ -165,7 +173,7 @@ fn stored_text(
     key: &Key,
     opened_at: RegistryKey,
     value: RegistryValueName,
-) -> Result<Option<String>, RegistryReadFailure> {
+) -> Result<Option<(Type, String)>, RegistryReadFailure> {
     let stored = match stored(key, &value.to_string()) {
         Ok(stored) => stored,
         Err(error) => {
@@ -180,8 +188,9 @@ fn stored_text(
         return Ok(None);
     };
 
+    let kind = stored.ty();
     String::try_from(stored)
-        .map(Some)
+        .map(|text| Some((kind, text)))
         .map_err(|error| RegistryReadFailure::ValueNotText {
             key: opened_at,
             value,
@@ -193,7 +202,8 @@ fn stored_text(
 fn stored_search_path(key: RegistryKey) -> Result<String, RegistryReadFailure> {
     let opened_key = opened(key)?;
 
-    stored_text(&opened_key, key, RegistryValueName::SearchPath).map(Option::unwrap_or_default)
+    stored_text(&opened_key, key, RegistryValueName::SearchPath)
+        .map(|stored| stored.map(|(_, text)| text).unwrap_or_default())
 }
 
 #[cfg(target_family = "windows")]
@@ -272,7 +282,7 @@ pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailu
 }
 
 #[cfg(target_family = "unix")]
-pub fn read_variable(_name: &VariableName) -> Result<Option<VariableValue>, RegistryReadFailure> {
+pub fn read_variable(_name: &VariableName) -> Result<Option<SetVariable>, RegistryReadFailure> {
     Err(RegistryReadFailure::NoRegistry)
 }
 
@@ -285,3 +295,6 @@ pub fn put_on_search_path(_directory: &Path) -> Result<()> {
 pub fn set_variable(_name: &VariableName, _value: &VariableValue) -> Result<()> {
     anyhow::bail!("{REFUSAL}")
 }
+
+#[cfg(all(test, target_family = "windows"))]
+mod tests;

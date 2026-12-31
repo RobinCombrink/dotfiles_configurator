@@ -1,7 +1,7 @@
 #[cfg(target_family = "windows")]
 use {configuration::VariableName, std::sync::Arc};
 use {
-    configuration::path_folding,
+    configuration::{VariableValue, path_folding},
     std::{
         fmt::Display,
         path::{Path, PathBuf},
@@ -9,6 +9,41 @@ use {
 };
 
 const SEPARATOR: char = ';';
+
+/// ```
+/// # use {configuration::VariableValue, dotfiles_configurator::machine::environment_reading::SetVariable};
+/// let bin = VariableValue::from("%USERPROFILE%\\bin");
+///
+/// assert!(SetVariable::AsPlainText(bin.clone()).leaves_a_reference_unexpanded());
+/// assert!(!SetVariable::ToBeExpanded(bin).leaves_a_reference_unexpanded());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetVariable {
+    ToBeExpanded(VariableValue),
+    AsPlainText(VariableValue),
+}
+
+impl SetVariable {
+    pub fn storing(value: VariableValue) -> Self {
+        match value.carries_a_reference() {
+            true => SetVariable::ToBeExpanded(value),
+            false => SetVariable::AsPlainText(value),
+        }
+    }
+
+    pub fn value(&self) -> &VariableValue {
+        match self {
+            SetVariable::ToBeExpanded(value) | SetVariable::AsPlainText(value) => value,
+        }
+    }
+
+    pub fn leaves_a_reference_unexpanded(&self) -> bool {
+        match self {
+            SetVariable::ToBeExpanded(_) => false,
+            SetVariable::AsPlainText(value) => value.carries_a_reference(),
+        }
+    }
+}
 
 #[cfg(target_family = "windows")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

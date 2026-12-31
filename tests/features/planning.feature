@@ -745,6 +745,13 @@ Feature: Planning what a machine needs
     Then the change set reports 1 change
     And the change set reports "EDITOR" as set to "notepad"
 
+  Scenario: An environment variable naming another is a change where Windows would never expand it
+    Given Alice declares the environment variable "TOOLS" as "%USERPROFILE%/tools"
+    And "TOOLS" is stored as the plain text "%USERPROFILE%/tools" on Alice's machine
+    When Alice plans
+    Then the change set reports 1 change
+    And the change set mentions "never expands"
+
   Scenario: A directory absent from the search path is reported as a change
     Given Alice declares the search path entry "tools/bin" under her home directory
     When Alice plans

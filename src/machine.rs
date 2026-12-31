@@ -5,7 +5,9 @@ use {
         clone_reading::CloneReadFailure,
         crate_index_reading::CrateIndexReadFailure,
         dart_reading::{DartLocations, DartMirrors, DartReadFailure, DartReading},
-        environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
+        environment_reading::{
+            MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
+        },
         release_reading::{ReleaseReadFailure, ReleaseReading},
         workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
     },
@@ -507,7 +509,7 @@ pub trait ReadMachine {
     fn read_environment_variable(
         &self,
         name: &VariableName,
-    ) -> Result<Option<VariableValue>, RegistryReadFailure>;
+    ) -> Result<Option<SetVariable>, RegistryReadFailure>;
 
     fn resolve_against_home(&self, path: &Path) -> PathBuf {
         path_folding::home_relative_path(self.home_directory(), path)

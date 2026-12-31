@@ -157,6 +157,7 @@ pub enum DriftReason {
     Dart(DartDrift),
     Flutter(FlutterDrift),
     VariableSetTo(VariableValue),
+    VariableNeverExpanded(VariableValue),
     VariableUnset,
     NotOnSearchPath {
         directory: PathBuf,
@@ -275,6 +276,10 @@ impl Display for DriftReason {
             DriftReason::Dart(drift) => Display::fmt(drift, formatter),
             DriftReason::Flutter(drift) => Display::fmt(drift, formatter),
             DriftReason::VariableSetTo(value) => write!(formatter, "is set to {value}"),
+            DriftReason::VariableNeverExpanded(value) => write!(
+                formatter,
+                "is stored as plain text, so Windows never expands {value}"
+            ),
             DriftReason::VariableUnset => formatter.write_str("is not set"),
             DriftReason::NotOnSearchPath { directory } => {
                 write!(formatter, "{} is not on it", directory.display())
