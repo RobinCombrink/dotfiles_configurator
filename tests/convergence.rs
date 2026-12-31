@@ -28,7 +28,7 @@ use {
     dotfiles_configurator::{
         apply_lock::ApplyLock,
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
-        confirmation::{Confirm, Confirmation, Operator},
+        confirmation::{Asking, Confirm, Confirmation, Operator},
         convergence::{
             ApplyOutcome, ChangeSet, DriftReason, Finding, HeldReason, Impediment,
             UnreadableReason,
@@ -3972,7 +3972,7 @@ fn alice_declines(world: &mut MachineWorld) {
 #[given(expr = "Alice has answered in advance")]
 fn alice_answered_in_advance(world: &mut MachineWorld) {
     world.answering = Answering::of(Answer::InAdvance(
-        Operator::of_this_run(true).expect("a run answered in advance is never refused"),
+        Operator::of(true, Asking::Impossible).expect("a run answered in advance is never refused"),
     ));
 }
 

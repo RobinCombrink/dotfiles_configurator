@@ -76,8 +76,8 @@ impl Question for ObtainTheNewerBuild {
 /// or the person themselves at a terminal.
 ///
 /// ```
-/// # use dotfiles_configurator::confirmation::{Confirm, Confirmation, Operator};
-/// let answered_in_advance = Operator::of_this_run(true).unwrap();
+/// # use dotfiles_configurator::confirmation::{Asking, Confirm, Confirmation, Operator};
+/// let answered_in_advance = Operator::of(true, Asking::Impossible).unwrap();
 /// assert_eq!(
 ///     answered_in_advance.confirmation("Enact this change set?"),
 ///     Confirmation::Proceed
@@ -126,11 +126,7 @@ impl Asking {
 }
 
 impl Operator {
-    pub fn of_this_run(answered_in_advance: bool) -> Result<Self, NoOneToAsk> {
-        Self::of(answered_in_advance, Asking::of_this_process())
-    }
-
-    fn of(answered_in_advance: bool, asking: Asking) -> Result<Self, NoOneToAsk> {
+    pub fn of(answered_in_advance: bool, asking: Asking) -> Result<Self, NoOneToAsk> {
         match (answered_in_advance, asking) {
             (true, _) => Ok(Operator::AnsweredInAdvance),
             (false, Asking::Possible) => Ok(Operator::AtATerminal),

@@ -38,7 +38,8 @@ impl Subcommand for Apply {
             }
             Err(Untaken::Unacquirable(unacquirable)) => return Err(unacquirable.into()),
         };
-        let operator = match Operator::of_this_run(arguments.yes) {
+        let asking = Asking::of_this_process();
+        let operator = match Operator::of(arguments.yes, asking) {
             Ok(operator) => operator,
             Err(refusal) => {
                 report.announce(&refusal.to_string());
@@ -57,7 +58,6 @@ impl Subcommand for Apply {
         )?;
         #[cfg(target_family = "windows")]
         machine.note_the_privileges_it_holds();
-        let asking = Asking::of_this_process();
         let sign_ins = match prerequisite::installed(&machine).await {
             Ok(prerequisites) => {
                 report.announce(prerequisites.to_string().trim_end());

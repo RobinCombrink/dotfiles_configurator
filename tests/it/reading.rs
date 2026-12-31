@@ -15,7 +15,7 @@ use {
     },
     dotfiles_configurator::{
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
-        confirmation::Operator,
+        confirmation::{Asking, Operator},
         convergence::plan,
         currency::{SelfReplacement, own_release_repository},
         desired_state::{ChangeSetResource, DesiredState},
@@ -634,7 +634,7 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
         &repositories_root(),
         &SourceReaders::local(),
         reporting.report(),
-        &Operator::of_this_run(true).expect("a run answered in advance"),
+        &Operator::of(true, Asking::Impossible).expect("a run answered in advance"),
     )
     .await
     .expect("the newer build is obtained");
