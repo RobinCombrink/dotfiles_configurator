@@ -42,7 +42,8 @@ const BROADCAST_TIMEOUT: u32 = 5_000; // 5 seconds
 
 #[cfg(target_family = "windows")]
 pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailure> {
-    let raw = stored_search_path(RegistryKey::MachineEnvironment)?;
+    let read_from = RegistryKey::MachineEnvironment;
+    let raw = stored_search_path(&opened(read_from)?, read_from)?;
 
     Ok(MachineSearchPath::of(
         entries_of(&raw)
@@ -53,14 +54,29 @@ pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailu
 
 #[cfg(target_family = "windows")]
 pub fn put_first_on_machine_search_path(directory: &Path) -> Result<()> {
-    fronted_machine_search_path(directory)
+    let fronted = LOCAL_MACHINE
+        .create(MACHINE_ENVIRONMENT)
+        .and_then(|key| fronted_in(&key, directory))
         .map_err(|failure| std::io::Error::from_raw_os_error(os_error_within(failure.code().0)))
         .with_context(|| {
             format!(
                 "Could not put {} first on the Machine PATH",
                 directory.display()
             )
-        })
+        })?;
+
+    match fronted {
+        Fronted::AlreadyFirst => {}
+        Fronted::Written => broadcast_environment_change(),
+    }
+    Ok(())
+}
+
+#[cfg(target_family = "windows")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fronted {
+    AlreadyFirst,
+    Written,
 }
 
 #[cfg(target_family = "windows")]
@@ -72,8 +88,7 @@ fn os_error_within(result: i32) -> i32 {
 }
 
 #[cfg(target_family = "windows")]
-fn fronted_machine_search_path(directory: &Path) -> windows_registry::Result<()> {
-    let key = LOCAL_MACHINE.create(MACHINE_ENVIRONMENT)?;
+fn fronted_in(key: &Key, directory: &Path) -> windows_registry::Result<Fronted> {
     let (kind, raw) = match key.get_value(SEARCH_PATH) {
         Ok(value) => (value.ty(), String::try_from(value)?),
         Err(error) if error.code().0 == VALUE_NOT_FOUND => (Type::ExpandString, String::new()),
@@ -82,31 +97,39 @@ fn fronted_machine_search_path(directory: &Path) -> windows_registry::Result<()>
 
     let fronted = fronting(&raw, directory, |entry| PathBuf::from(expanded(entry)));
     if fronted == raw {
-        return Ok(());
+        return Ok(Fronted::AlreadyFirst);
     }
     let mut written = Value::from(fronted.as_str());
     written.set_ty(kind);
     key.set_value(SEARCH_PATH, &written)?;
-
-    broadcast_environment_change();
-    Ok(())
+    Ok(Fronted::Written)
 }
 
 #[cfg(target_family = "windows")]
 pub fn read_search_path() -> Result<SearchPathReading, RegistryReadFailure> {
     let mut entries: Vec<PathBuf> = Vec::new();
-    entries.extend(hive_search_path(RegistryKey::MachineEnvironment)?);
-    entries.extend(hive_search_path(RegistryKey::UserEnvironment)?);
+    entries.extend(hive_search_path(
+        &opened(RegistryKey::MachineEnvironment)?,
+        RegistryKey::MachineEnvironment,
+    )?);
+    entries.extend(hive_search_path(
+        &opened(RegistryKey::UserEnvironment)?,
+        RegistryKey::UserEnvironment,
+    )?);
 
     Ok(SearchPathReading::of(entries))
 }
 
 #[cfg(target_family = "windows")]
 pub fn read_variable(name: &VariableName) -> Result<Option<SetVariable>, RegistryReadFailure> {
-    let key = opened(RegistryKey::UserEnvironment)?;
+    variable_in(&opened(RegistryKey::UserEnvironment)?, name)
+}
+
+#[cfg(target_family = "windows")]
+fn variable_in(key: &Key, name: &VariableName) -> Result<Option<SetVariable>, RegistryReadFailure> {
     let value = RegistryValueName::Variable(name.clone());
 
-    stored_text(&key, RegistryKey::UserEnvironment, value).map(|stored| stored.map(set_as))
+    stored_text(key, RegistryKey::UserEnvironment, value).map(|stored| stored.map(set_as))
 }
 
 #[cfg(target_family = "windows")]
@@ -123,15 +146,7 @@ pub fn put_on_search_path(directory: &Path) -> Result<()> {
     let key = CURRENT_USER
         .create(USER_ENVIRONMENT)
         .context("Could not open the user's environment key to write")?;
-
-    let (kind, raw) = match stored(&key, SEARCH_PATH)? {
-        Some(value) => (value.ty(), String::try_from(value)?),
-        None => (Type::ExpandString, String::new()),
-    };
-
-    let mut written = Value::from(carrying(&raw, directory).as_str());
-    written.set_ty(kind);
-    key.set_value(SEARCH_PATH, &written)
+    carried_in(&key, directory)
         .with_context(|| format!("Could not put {} on the search path", directory.display()))?;
 
     broadcast_environment_change();
@@ -139,19 +154,34 @@ pub fn put_on_search_path(directory: &Path) -> Result<()> {
 }
 
 #[cfg(target_family = "windows")]
+fn carried_in(key: &Key, directory: &Path) -> windows_registry::Result<()> {
+    let (kind, raw) = match stored(key, SEARCH_PATH)? {
+        Some(value) => (value.ty(), String::try_from(value)?),
+        None => (Type::ExpandString, String::new()),
+    };
+
+    let mut written = Value::from(carrying(&raw, directory).as_str());
+    written.set_ty(kind);
+    key.set_value(SEARCH_PATH, &written)
+}
+
+#[cfg(target_family = "windows")]
 pub fn set_variable(name: &VariableName, value: &VariableValue) -> Result<()> {
     let key = CURRENT_USER
         .create(USER_ENVIRONMENT)
         .context("Could not open the user's environment key to write")?;
+    set_in(&key, name, value).with_context(|| format!("Could not set {name}"))?;
 
+    broadcast_environment_change();
+    Ok(())
+}
+
+#[cfg(target_family = "windows")]
+fn set_in(key: &Key, name: &VariableName, value: &VariableValue) -> windows_registry::Result<()> {
     match SetVariable::storing(value.clone()) {
         SetVariable::ToBeExpanded(value) => key.set_expand_string(name.as_ref(), value.as_ref()),
         SetVariable::AsPlainText(value) => key.set_string(name.as_ref(), value.as_ref()),
     }
-    .with_context(|| format!("Could not set {name}"))?;
-
-    broadcast_environment_change();
-    Ok(())
 }
 
 #[cfg(target_family = "windows")]
@@ -198,16 +228,17 @@ fn stored_text(
 }
 
 #[cfg(target_family = "windows")]
-fn stored_search_path(key: RegistryKey) -> Result<String, RegistryReadFailure> {
-    let opened_key = opened(key)?;
-
-    stored_text(&opened_key, key, RegistryValueName::SearchPath)
+fn stored_search_path(key: &Key, opened_at: RegistryKey) -> Result<String, RegistryReadFailure> {
+    stored_text(key, opened_at, RegistryValueName::SearchPath)
         .map(|stored| stored.map(|(_, text)| text).unwrap_or_default())
 }
 
 #[cfg(target_family = "windows")]
-fn hive_search_path(key: RegistryKey) -> Result<Vec<PathBuf>, RegistryReadFailure> {
-    let raw = stored_search_path(key)?;
+fn hive_search_path(
+    key: &Key,
+    opened_at: RegistryKey,
+) -> Result<Vec<PathBuf>, RegistryReadFailure> {
+    let raw = stored_search_path(key, opened_at)?;
 
     Ok(entries_of(&raw)
         .into_iter()
