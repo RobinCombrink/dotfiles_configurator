@@ -510,6 +510,9 @@ fn planned_withdrawals(
     let Ok(listing) = readings.cargo_listing() else {
         return Decided::default();
     };
+    let Ok(records) = withdrawal::install_records(listing) else {
+        return Decided::default();
+    };
     let mut clones = Vec::new();
     let mut declared = BTreeSet::new();
     for workspace in &desired_state.workspaces {
@@ -542,10 +545,9 @@ fn planned_withdrawals(
         unclaimed_binaries(listing, &clones, &declared, machine),
         &declared,
     );
-    decided.withdrawals.extend(withdrawal::untracked(
-        withdrawal::install_records(listing),
-        &repositories,
-    ));
+    decided
+        .withdrawals
+        .extend(withdrawal::untracked(records, &repositories));
     decided
 }
 

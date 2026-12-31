@@ -10,8 +10,8 @@ use {
         },
     },
     configuration::{
-        DotnetToolId, GitHubRepository, PackageName, Tool, UnreportedVersion, UvToolName,
-        VersionInvocation, WingetPackageId,
+        DotnetToolId, GitHubRepository, McpServerName, PackageName, Tool, UnreportedVersion,
+        UvToolName, VersionInvocation, WingetPackageId,
     },
     std::{fmt::Display, path::PathBuf},
 };
@@ -61,6 +61,11 @@ pub enum UnreadableReason {
     WingetOffersNoVersion {
         id: WingetPackageId,
     },
+    ListsAnUnreadableLine {
+        tool: Tool,
+        line: String,
+    },
+    ClaudeReportsNoServerNamed(McpServerName),
     WingetListsNoOneVersion {
         listed: String,
     },
@@ -140,6 +145,14 @@ impl Display for UnreadableReason {
             UnreadableReason::WingetOffersNoVersion { id } => write!(
                 formatter,
                 "winget lists an upgrade of {id} without the version it offers"
+            ),
+            UnreadableReason::ListsAnUnreadableLine { tool, line } => write!(
+                formatter,
+                "{tool}'s listing holds a line this program cannot read: {line:?}"
+            ),
+            UnreadableReason::ClaudeReportsNoServerNamed(name) => write!(
+                formatter,
+                "claude's report does not name {name}, so it could not be read"
             ),
             UnreadableReason::WingetListsNoOneVersion { listed } => write!(
                 formatter,

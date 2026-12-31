@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
 // 2026-07-31: taken verbatim from `cargo install --list`.
 const LISTING: &str = concat!(
@@ -13,8 +13,10 @@ const LISTING: &str = concat!(
 
 fn source_listed_as(source: &str) -> InstalledFrom {
     let listing = format!("toolbox v0.1.0 ({source}):\n    toolbox.exe\n");
-    let [installed] = <[InstalledCrate; 1]>::try_from(installed_crates(&listing))
-        .expect("the listing names one crate");
+    let [installed] = <[InstalledCrate; 1]>::try_from(
+        installed_crates(&listing).expect("a listing cargo prints"),
+    )
+    .expect("the listing names one crate");
     installed.source
 }
 
@@ -28,7 +30,7 @@ fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_benea
     };
 
     assert_eq!(
-        installed_crates(LISTING),
+        installed_crates(LISTING).expect("a listing cargo prints"),
         vec![
             installed(
                 "ci-checks",
@@ -83,4 +85,28 @@ fn a_folder_whose_name_ends_in_a_bracket_keeps_it() {
         source_listed_as("C:\\code\\tool (fork)"),
         InstalledFrom::Path("C:\\code\\tool (fork)".to_owned())
     );
+}
+
+proptest! {
+    #[test]
+    fn any_text_is_read_or_refused(listing in any::<String>()) {
+        let _answered = installed_crates(&listing);
+    }
+
+    #[test]
+    fn a_listing_with_a_damaged_heading_is_refused_naming_the_line(
+        damaged in any::<prop::sample::Index>(),
+        damage in "[a-z][a-z ]{0,20}",
+    ) {
+        let headings: Vec<&str> = LISTING.lines().filter(|line| !line.starts_with(' ')).collect();
+        let listing = LISTING.replace(damaged.get(&headings), &damage);
+
+        let read = installed_crates(&listing);
+
+        prop_assert!(
+            matches!(&read, Err(UnreadableReason::ListsAnUnreadableLine { line, .. }) if *line == damage),
+            "{:?}",
+            read
+        );
+    }
 }

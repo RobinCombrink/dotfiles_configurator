@@ -1,4 +1,7 @@
-use configuration::PackageName;
+use {
+    crate::convergence::UnreadableReason,
+    configuration::{PackageName, Tool},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledCrate {
@@ -62,17 +65,26 @@ impl std::fmt::Display for InstalledFrom {
 // for one from the registry, `<name> v<version> (<folder>):` for one from a folder and
 // `<name> v<version> (<url>#<short commit>):` for one from git, with each binary file it installed
 // indented beneath. cargo 1.99.0 on Windows 11.
-pub fn installed_crates(listing: &str) -> Vec<InstalledCrate> {
-    let mut lines = listing.lines().peekable();
+pub fn installed_crates(listing: &str) -> Result<Vec<InstalledCrate>, UnreadableReason> {
+    let mut lines = listing
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .peekable();
     let mut crates = Vec::new();
     while let Some(heading) = lines.next() {
         let binary_files =
             std::iter::from_fn(|| lines.next_if(|line| line.starts_with(char::is_whitespace)))
                 .map(|line| line.trim().to_owned())
                 .collect();
-        crates.extend(crate_headed(heading, binary_files));
+        let installed = crate_headed(heading, binary_files).ok_or_else(|| {
+            UnreadableReason::ListsAnUnreadableLine {
+                tool: Tool::Cargo,
+                line: heading.to_owned(),
+            }
+        })?;
+        crates.push(installed);
     }
-    crates
+    Ok(crates)
 }
 
 fn crate_headed(heading: &str, binary_files: Vec<String>) -> Option<InstalledCrate> {

@@ -1,7 +1,7 @@
 use {
     crate::{
         convergence::{
-            Lane,
+            Lane, UnreadableReason,
             cargo_listing::{InstalledFrom, installed_crates},
         },
         machine::{ReadMachine, RecordUntracking, WriteMachine},
@@ -46,8 +46,8 @@ impl InstallRecord {
     }
 }
 
-pub fn install_records(listing: &str) -> Vec<InstallRecord> {
-    installed_crates(listing)
+pub fn install_records(listing: &str) -> Result<Vec<InstallRecord>, UnreadableReason> {
+    let records = installed_crates(listing)?
         .into_iter()
         .filter_map(|installed| match installed.source {
             InstalledFrom::Git(source) => Some(InstallRecord {
@@ -58,7 +58,8 @@ pub fn install_records(listing: &str) -> Vec<InstallRecord> {
             }),
             InstalledFrom::Registry | InstalledFrom::Path(_) => None,
         })
-        .collect()
+        .collect();
+    Ok(records)
 }
 
 pub fn untracked(

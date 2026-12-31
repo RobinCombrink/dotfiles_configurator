@@ -510,21 +510,38 @@ fn read_newest_dotnet_tool(
     })
 }
 
+// 2026-11-23: what `dotnet tool search` prints in place of its table when nothing matches. .NET SDK
+// 10.0.102 on Windows 11.
+const DOTNET_FINDS_NO_PACKAGE: &str = "Could not find any results.";
+
+fn names_a_dotnet_version(row: &str) -> bool {
+    row.split_whitespace()
+        .nth(1)
+        .is_some_and(|version| version.starts_with(|first: char| first.is_ascii_digit()))
+}
+
 fn listed_dotnet_tool(
     listing: &str,
     id: &DotnetToolId,
 ) -> Result<Option<DotnetToolVersion>, UnreadableReason> {
-    let Some(line) = listing
-        .lines()
-        .skip_while(|line| !line.starts_with('-'))
-        .skip(1)
-        .find(|line| {
-            line.split_whitespace()
-                .next()
-                .is_some_and(|listed| id.is_listed_as(listed))
-        })
-    else {
-        return Ok(None);
+    let mut table = listing.lines().skip_while(|line| !line.starts_with('-'));
+    if table.next().is_none() {
+        let heading = listing.lines().next().unwrap_or_default();
+        return absent_unless_unreadable(
+            Tool::Dotnet,
+            (listing.trim() != DOTNET_FINDS_NO_PACKAGE).then_some(heading),
+        );
+    }
+    let rows: Vec<&str> = table.filter(|row| !row.trim().is_empty()).collect();
+    let Some(line) = rows.iter().find(|row| {
+        row.split_whitespace()
+            .next()
+            .is_some_and(|listed| id.is_listed_as(listed))
+    }) else {
+        return absent_unless_unreadable(
+            Tool::Dotnet,
+            rows.into_iter().find(|row| !names_a_dotnet_version(row)),
+        );
     };
 
     match line
@@ -1004,16 +1021,28 @@ impl WingetColumns {
 }
 
 const TRUNCATION_MARKER: char = '…';
+const NARROWEST_HEADING: &str = "Name Id Version";
+
+fn rules_off_a_heading(line: &str) -> bool {
+    let line = line.trim_end();
+    line.len() >= NARROWEST_HEADING.len() && line.bytes().all(|byte| byte == b'-')
+}
 
 // ADR 0010
 fn winget_row(listing: &str, id: &str) -> Result<Option<WingetRow>, UnreadableReason> {
     let mut table = None;
     let mut found = None;
+    let mut below_a_heading = false;
     for line in listing.lines() {
         if let Some(columns) = WingetColumns::headed_by(line) {
             table = Some(columns);
+            below_a_heading = true;
             continue;
         }
+        if rules_off_a_heading(line) && !below_a_heading {
+            return Err(UnreadableReason::WingetListsNoIdColumn);
+        }
+        below_a_heading = false;
         let Some(columns) = table else {
             continue;
         };
@@ -1081,6 +1110,29 @@ fn uv_tool_line<'listing>(listing: &'listing str, name: &UvToolName) -> Option<&
         })
 }
 
+fn is_a_line_of_uvs(line: &str) -> bool {
+    line.trim().is_empty()
+        || line.trim_start().starts_with('-')
+        || line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|word| word.strip_prefix('v'))
+            .is_some_and(|version| !version.is_empty())
+}
+
+fn absent_unless_unreadable<T>(
+    tool: Tool,
+    unreadable: Option<&str>,
+) -> Result<Option<T>, UnreadableReason> {
+    match unreadable {
+        None => Ok(None),
+        Some(line) => Err(UnreadableReason::ListsAnUnreadableLine {
+            tool,
+            line: line.to_owned(),
+        }),
+    }
+}
+
 const PINNED_MARKER: &str = "[required: ==";
 
 fn uv_tool_is_pinned_in(listing: &str, name: &UvToolName) -> bool {
@@ -1095,7 +1147,10 @@ fn listed_uv_tool(
     name: &UvToolName,
 ) -> Result<Option<(UvToolVersion, Option<UvToolVersion>)>, UnreadableReason> {
     let Some(line) = uv_tool_line(listing, name) else {
-        return Ok(None);
+        return absent_unless_unreadable(
+            Tool::Uv,
+            listing.lines().find(|line| !is_a_line_of_uvs(line)),
+        );
     };
 
     let Some(installed) = line
@@ -1163,7 +1218,14 @@ fn assess_declared_cargo_package(
         Err(impediment) => return Assessment::Unassessable(impediment),
     };
 
-    let Some(actual) = installed_crates(installed)
+    let installed = match installed_crates(installed) {
+        Ok(installed) => installed,
+        Err(unreadable) => {
+            return Assessment::Unassessable(Impediment::ActualStateUnreadable(unreadable));
+        }
+    };
+
+    let Some(actual) = installed
         .into_iter()
         .find(|installed| installed.crate_name == package.crate_name)
     else {
@@ -1354,8 +1416,9 @@ fn assess_claude_mcp_server(server: &ClaudeMcpServer, machine: &impl ReadMachine
     }
 
     match first_difference(server, &output.standard_output) {
-        None => Assessment::Converged,
-        Some(difference) => Assessment::Drifted(DriftReason::Server(difference)),
+        Ok(None) => Assessment::Converged,
+        Ok(Some(difference)) => Assessment::Drifted(DriftReason::Server(difference)),
+        Err(unreadable) => Assessment::Unassessable(Impediment::ActualStateUnreadable(unreadable)),
     }
 }
 
@@ -1400,7 +1463,17 @@ impl std::fmt::Display for ServerDifference {
     }
 }
 
-fn first_difference(server: &ClaudeMcpServer, reported: &str) -> Option<ServerDifference> {
+fn first_difference(
+    server: &ClaudeMcpServer,
+    reported: &str,
+) -> Result<Option<ServerDifference>, UnreadableReason> {
+    let heading = format!("{}:", server.name);
+    if !reported.lines().any(|line| line.trim() == heading) {
+        return Err(UnreadableReason::ClaudeReportsNoServerNamed(
+            server.name.clone(),
+        ));
+    }
+
     let field = |label: &str| {
         reported.lines().find_map(|line| {
             line.trim()
@@ -1411,8 +1484,8 @@ fn first_difference(server: &ClaudeMcpServer, reported: &str) -> Option<ServerDi
 
     match field("Command") {
         Some(command) if command == server.command => {}
-        Some(command) => return Some(ServerDifference::RunsAnotherCommand(command)),
-        None => return Some(ServerDifference::ReportsNoCommand),
+        Some(command) => return Ok(Some(ServerDifference::RunsAnotherCommand(command))),
+        None => return Ok(Some(ServerDifference::ReportsNoCommand)),
     }
 
     // 2026-09-19: `claude mcp get` leaves out the line for a field that does not apply rather
@@ -1420,12 +1493,12 @@ fn first_difference(server: &ClaudeMcpServer, reported: &str) -> Option<ServerDi
     // line at all. Claude Code 2.1.278 on Windows 11.
     match field("Args") {
         Some(registered) if registered == server.args.join(" ") => {}
-        Some(registered) => return Some(ServerDifference::OtherArguments(registered)),
+        Some(registered) => return Ok(Some(ServerDifference::OtherArguments(registered))),
         None if server.args.is_empty() => {}
-        None => return Some(ServerDifference::NoArguments),
+        None => return Ok(Some(ServerDifference::NoArguments)),
     }
 
-    server
+    let unset = server
         .environment
         .iter()
         .find(|(key, value)| {
@@ -1433,7 +1506,8 @@ fn first_difference(server: &ClaudeMcpServer, reported: &str) -> Option<ServerDi
                 .lines()
                 .any(|line| line.trim() == format!("{key}={value}"))
         })
-        .map(|(key, _)| ServerDifference::EnvironmentUnset { key: key.clone() })
+        .map(|(key, _)| ServerDifference::EnvironmentUnset { key: key.clone() });
+    Ok(unset)
 }
 
 fn assess_command(command: &Command, machine: &impl ReadMachine) -> Assessment {

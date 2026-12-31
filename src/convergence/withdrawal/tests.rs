@@ -1,4 +1,4 @@
-use {super::*, configuration::RepositoryName, github_owner::Owner};
+use {super::*, configuration::RepositoryName, github_owner::Owner, proptest::prelude::*};
 
 const EARLIER: &str = "0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66";
 const LATER: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";
@@ -44,7 +44,8 @@ fn listing_of_two_disjoint_records_of_one_member() -> String {
 
 #[test]
 fn only_git_records_are_read_each_with_the_binaries_listed_beneath_it() {
-    let records = install_records(&listing_of_two_disjoint_records_of_one_member());
+    let records = install_records(&listing_of_two_disjoint_records_of_one_member())
+        .expect("a listing cargo prints");
 
     let read: Vec<(String, Vec<String>)> = records
         .iter()
@@ -67,7 +68,8 @@ fn only_git_records_are_read_each_with_the_binaries_listed_beneath_it() {
 
 #[test]
 fn a_record_is_specified_by_its_whole_source_so_that_two_of_one_package_are_told_apart() {
-    let records = install_records(&listing_of_two_disjoint_records_of_one_member());
+    let records = install_records(&listing_of_two_disjoint_records_of_one_member())
+        .expect("a listing cargo prints");
 
     assert_eq!(
         records[0].specification(),
@@ -83,15 +85,18 @@ fn repository(owner: &str, name: &str) -> GitHubRepository {
 }
 
 fn untracked_crates(listing: &str, repositories: &[GitHubRepository]) -> Vec<String> {
-    untracked(install_records(listing), repositories)
-        .iter()
-        .map(|withdrawal| match withdrawal {
-            Withdrawal::Untrack { record, workspace } => {
-                format!("{} from {workspace}", record.crate_name)
-            }
-            other => panic!("expected only untracking, got {other:?}"),
-        })
-        .collect()
+    untracked(
+        install_records(listing).expect("a listing cargo prints"),
+        repositories,
+    )
+    .iter()
+    .map(|withdrawal| match withdrawal {
+        Withdrawal::Untrack { record, workspace } => {
+            format!("{} from {workspace}", record.crate_name)
+        }
+        other => panic!("expected only untracking, got {other:?}"),
+    })
+    .collect()
 }
 
 #[test]
@@ -149,4 +154,53 @@ fn every_file_any_record_lists_is_claimed_whatever_the_record_was_installed_from
             file("stop-gate"),
         ])
     );
+}
+
+fn a_source() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(String::new()),
+        "[a-z]{1,8}".prop_map(|folder| format!(" (C:\\code\\{folder})")),
+        "[a-z]{1,8}"
+            .prop_map(|name| format!(" (https://github.com/Alice/{name}?rev=0c532c6#0c532c6)")),
+    ]
+}
+
+fn a_record() -> impl Strategy<Value = String> {
+    (
+        "[a-z][a-z0-9-]{0,8}",
+        a_source(),
+        prop::collection::vec("[a-z][a-z0-9_-]{0,8}", 0..4),
+    )
+        .prop_map(|(name, source, binaries)| {
+            let binaries: Vec<&str> = binaries.iter().map(String::as_str).collect();
+            listed(&format!("{name} v0.1.0{source}:"), &binaries)
+        })
+}
+
+proptest! {
+    #[test]
+    fn the_readers_of_one_listing_agree_on_what_it_holds(
+        records in prop::collection::vec(a_record(), 0..6),
+    ) {
+        let listing = records.concat();
+        let installed = installed_crates(&listing).expect("a listing cargo prints");
+
+        let from_git: Vec<(PackageName, Vec<String>)> = installed
+            .iter()
+            .filter(|installed| matches!(installed.source, InstalledFrom::Git(_)))
+            .map(|installed| (installed.crate_name.clone(), installed.binary_files.clone()))
+            .collect();
+        let recorded: Vec<(PackageName, Vec<String>)> = install_records(&listing)
+            .expect("a listing cargo prints")
+            .into_iter()
+            .map(|record| (record.crate_name, record.binary_files))
+            .collect();
+        let owned: BTreeSet<String> = installed
+            .into_iter()
+            .flat_map(|installed| installed.binary_files)
+            .collect();
+
+        prop_assert_eq!(recorded, from_git);
+        prop_assert_eq!(claimed_binary_files(&listing), owned);
+    }
 }

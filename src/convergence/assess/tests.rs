@@ -2,6 +2,7 @@ use super::*;
 use {
     crate::machine::Exited,
     configuration::{McpScope, McpServerName},
+    proptest::prelude::*,
 };
 
 fn pinned(version: &str) -> WantedVersion {
@@ -272,7 +273,7 @@ fn probe_server() -> ClaudeMcpServer {
 
 #[test]
 fn a_registration_holding_everything_that_was_declared_has_not_drifted() {
-    assert_eq!(first_difference(&probe_server(), REGISTERED), None);
+    assert_eq!(first_difference(&probe_server(), REGISTERED).unwrap(), None);
 }
 
 #[test]
@@ -283,7 +284,7 @@ fn a_registration_running_another_program_drifts_and_names_the_one_it_runs() {
     };
 
     assert_eq!(
-        first_difference(&declared, REGISTERED),
+        first_difference(&declared, REGISTERED).unwrap(),
         Some(ServerDifference::RunsAnotherCommand(
             "my-program".to_owned()
         ))
@@ -298,7 +299,7 @@ fn a_registration_started_with_other_arguments_drifts_and_names_the_ones_it_hold
     };
 
     assert_eq!(
-        first_difference(&declared, REGISTERED),
+        first_difference(&declared, REGISTERED).unwrap(),
         Some(ServerDifference::OtherArguments(
             "start --port 1234".to_owned()
         ))
@@ -315,7 +316,7 @@ fn a_registration_missing_a_declared_environment_entry_drifts_and_names_the_vari
     };
 
     assert_eq!(
-        first_difference(&declared, REGISTERED),
+        first_difference(&declared, REGISTERED).unwrap(),
         Some(ServerDifference::EnvironmentUnset {
             key: "GAMMA".to_owned()
         })
@@ -332,7 +333,7 @@ fn a_registration_holding_a_declared_variable_at_another_value_drifts() {
     };
 
     assert_eq!(
-        first_difference(&declared, REGISTERED),
+        first_difference(&declared, REGISTERED).unwrap(),
         Some(ServerDifference::EnvironmentUnset {
             key: "ALPHA".to_owned()
         })
@@ -345,7 +346,7 @@ fn a_registration_reporting_no_arguments_for_a_server_declaring_some_names_that_
     let reported = "probe-server:\n  Type: stdio\n  Command: my-program\n";
 
     assert_eq!(
-        first_difference(&probe_server(), reported),
+        first_difference(&probe_server(), reported).unwrap(),
         Some(ServerDifference::NoArguments)
     );
 }
@@ -359,7 +360,7 @@ fn a_registration_reporting_no_arguments_for_a_server_declaring_none_has_not_dri
     };
     let reported = "probe-server:\n  Type: stdio\n  Command: my-program\n";
 
-    assert_eq!(first_difference(&declared, reported), None);
+    assert_eq!(first_difference(&declared, reported).unwrap(), None);
 }
 
 #[test]
@@ -367,7 +368,7 @@ fn a_report_naming_no_command_at_all_drifts_rather_than_reading_as_no_command_de
     let reported = "probe-server:\n  Scope: Local config\n  Type: http\n";
 
     assert_eq!(
-        first_difference(&probe_server(), reported),
+        first_difference(&probe_server(), reported).unwrap(),
         Some(ServerDifference::ReportsNoCommand)
     );
 }
@@ -623,5 +624,137 @@ fn a_dotnet_tool_listed_at_a_version_that_does_not_parse_is_unreadable_rather_th
         ),
         "{:?}",
         listed_dotnet_tool(listing, &DotnetToolId::from("csharp-ls"))
+    );
+}
+
+fn a_mutation_of(transcript: &'static str) -> impl Strategy<Value = String> {
+    let length = transcript.chars().count();
+    (0..=length, 0..=length, any::<String>()).prop_map(move |(first, cut, inserted)| {
+        transcript
+            .chars()
+            .take(first)
+            .chain(inserted.chars())
+            .chain(transcript.chars().skip(first + cut))
+            .collect()
+    })
+}
+
+fn any_text_or_a_mutation_of(transcript: &'static str) -> impl Strategy<Value = String> {
+    prop_oneof![any::<String>(), a_mutation_of(transcript)]
+}
+
+fn a_line_naming_no_version() -> impl Strategy<Value = String> {
+    "[a-z]{1,20}"
+}
+
+const BITWARDEN: &str = "Bitwarden.Bitwarden";
+
+proptest! {
+    #[test]
+    fn any_text_from_winget_is_read_or_refused(listing in any_text_or_a_mutation_of(UPGRADES)) {
+        let _answered = winget_row(&listing, "mvdan.shfmt");
+    }
+
+    #[test]
+    fn any_text_from_uv_is_read_or_refused(listing in any_text_or_a_mutation_of(UV_OUTDATED_TOOLS)) {
+        let _answered = listed_uv_tool(&listing, &serena());
+    }
+
+    #[test]
+    fn any_text_from_dotnet_is_read_or_refused(listing in any_text_or_a_mutation_of(DOTNET_TOOLS)) {
+        let _answered = listed_dotnet_tool(&listing, &DotnetToolId::from("csharp-ls"));
+    }
+
+    #[test]
+    fn any_report_from_claude_is_compared(reported in any_text_or_a_mutation_of(REGISTERED)) {
+        let _compared = first_difference(&probe_server(), &reported);
+    }
+
+    #[test]
+    fn a_report_that_lost_the_name_of_its_server_is_refused(damage in "[a-z ]{0,20}") {
+        let reported = REGISTERED.replace("probe-server:", &damage);
+
+        let compared = first_difference(&probe_server(), &reported);
+
+        prop_assert!(
+            matches!(&compared, Err(UnreadableReason::ClaudeReportsNoServerNamed(name)) if *name == probe_server().name),
+            "{:?}",
+            compared
+        );
+    }
+
+    #[test]
+    fn a_winget_listing_with_an_id_cut_short_anywhere_is_refused(
+        kept in 1..BITWARDEN.len(),
+        sought in "[A-Z][a-z]{1,8}\\.[A-Z][a-z]{1,8}",
+    ) {
+        let cut = format!("{}…", &BITWARDEN[..kept]);
+        let listing = PACKAGES.replace(
+            &format!("  {BITWARDEN}"),
+            &format!("  {cut:<width$}", width = BITWARDEN.len()),
+        );
+
+        let read = winget_row(&listing, &sought);
+
+        prop_assert!(matches!(read, Err(UnreadableReason::WingetCutAnIdShort)), "{:?}", read);
+    }
+
+    #[test]
+    fn a_winget_listing_with_either_heading_damaged_is_refused(
+        damaged_table in 0..2_usize,
+        word in prop::sample::select(vec!["Name", "Id", "Version"]),
+        damage in "[a-z]{1,7}",
+    ) {
+        let tables = [UPGRADES, EXPLICITLY_TARGETED_UPGRADES];
+        let listing: String = tables
+            .iter()
+            .enumerate()
+            .map(|(position, table)| match position == damaged_table {
+                true => table.replacen(word, &format!("{damage:<width$}", width = word.len()), 1),
+                false => (*table).to_owned(),
+            })
+            .collect();
+
+        let read = winget_row(&listing, "Google.AndroidStudio");
+
+        prop_assert!(matches!(read, Err(UnreadableReason::WingetListsNoIdColumn)), "{:?}", read);
+    }
+
+    #[test]
+    fn a_uv_listing_whose_tool_lost_its_line_is_refused(damage in a_line_naming_no_version()) {
+        let listing = UV_TOOLS.replace("serena-agent v1.5.3", &damage);
+
+        let read = listed_uv_tool(&listing, &serena());
+
+        prop_assert!(
+            matches!(&read, Err(UnreadableReason::ListsAnUnreadableLine { line, .. }) if *line == damage),
+            "{:?}",
+            read
+        );
+    }
+
+    #[test]
+    fn a_dotnet_listing_whose_tool_lost_its_row_is_refused(damage in a_line_naming_no_version()) {
+        let listing = DOTNET_TOOLS.replace("csharp-ls           0.28.0       csharp-ls     ", &damage);
+
+        let read = listed_dotnet_tool(&listing, &DotnetToolId::from("csharp-ls"));
+
+        prop_assert!(
+            matches!(&read, Err(UnreadableReason::ListsAnUnreadableLine { line, .. }) if *line == damage),
+            "{:?}",
+            read
+        );
+    }
+}
+
+#[test]
+fn a_dotnet_listing_that_lost_the_rule_above_its_rows_is_refused() {
+    let listing = DOTNET_TOOLS.replace('-', " ");
+
+    let read = listed_dotnet_tool(&listing, &DotnetToolId::from("dotnet-ef"));
+
+    assert!(
+        matches!(read, Err(UnreadableReason::ListsAnUnreadableLine { .. })),
+        "{read:?}"
     );
 }
