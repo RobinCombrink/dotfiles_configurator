@@ -8,7 +8,8 @@ A stamped binary's stamp is the newest commit that changed its build closure, `C
 root `Cargo.toml`: `git log -1 --format=%H` over those paths. The closure is the crate's own
 directory and every directory its normal and build path dependencies reach transitively, as
 `cargo-workspace`'s workspace model derives it with `closure::<Build>` from the manifests in the
-working tree being built.
+working tree being built, and the manifest of the workspace that a package reached outside this one
+inherits from.
 The build script asks cargo to re-run only when one of those paths changes, never on `HEAD` or a
 branch ref.
 
@@ -33,9 +34,11 @@ build, since two builds of one closure commit compile the same sources against t
 
 ## Consequences
 
-- **The path set covers this repository's `Fingerprint` by construction.** The lock and the root
-  manifest are in every stamp's paths, and a workspace takes `workspace-lock` through its lock, so a
-  move of that pin changes only `Cargo.lock` and restamps every crate. A member's currency keeps
+- **The path set covers `cargo-workspace`'s `Fingerprint` by construction.** The lock and the root
+  manifest are in every stamp's paths, and so is each manifest `Workspace::inherited_from` answers
+  for a package the closure reaches. A workspace takes `cargo-workspace`, which holds the
+  derivation, through its lock, so a move of that pin changes only `Cargo.lock` and restamps every
+  crate. A member's currency keeps
   comparing its `Fingerprint` at the stamped commit with the checkout's, as
   [ADR 0040](0040-a-workspace-members-currency-is-read-from-the-build-its-binaries-report.md) reads
   it.

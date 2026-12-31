@@ -41,6 +41,28 @@ state could not be read. Distinct from **Unreadable**, which is a configuration'
 _Avoid_: unreadable
 Defined by `ReadFailure`.
 
+**Member currency**:
+Whether a binary a workspace member installed is the one its workspace's tracked commit builds,
+judged from the commit the binary reports. Defined by `member-currency`'s `OwnCopy`.
+_Avoid_: freshness, up to date
+
+**Tracking**:
+Which remote commit the branch checked out in a clone follows, if any. Defined by `Tracking`.
+_Avoid_: upstream status
+
+**Untracked reason**:
+Why a clone's checked-out state follows no remote commit. An answer about the clone, never a failure
+to read it. Defined by `Why`.
+_Avoid_: tracking error
+
+**Presence**:
+What a clone holds under a commit's id. Defined by `Presence`.
+_Avoid_: existence, resolved
+
+**Object kind**:
+What kind of git object an id names where it names no commit. Defined by `ObjectKind`.
+_Avoid_: object type
+
 **Finding**:
 Something an assessment noticed about a converged resource that a person should see, such as which
 candidate answered a path check or which other file shadows an installed binary. Not drift, so

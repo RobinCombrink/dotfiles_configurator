@@ -56,6 +56,10 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   building no binary, uninstalls every binary cargo installed for it from the repository, as ADR
   0041 records. Withdrawing the workspace itself from the configuration uninstalls nothing, per
   ADR 0005.
+- **The derivation lives in `cargo-workspace`**: `Locked::fingerprint_of`, over a workspace read at
+  a commit, answers a member's `Fingerprint`, and `Member::binaries()` answers what it installs. The
+  judgement between the fingerprint a binary was built from and the one desired lives in
+  `member-currency`. Apply reads both, and so does any other program that judges the same binaries.
 - The fingerprint covers the crate's own subtree, the crate's closure in the lockfile, and the
   subtree of every crate it reaches by a path dependency — normal, build and target-specific,
   directly or through another, including one inherited from `[workspace.dependencies]` — along
@@ -65,16 +69,27 @@ kind, and the registry covers the ordinary way to install someone else's crate.
 - **A crate's lock closure is every lockfile entry reached from its own through dependency
   edges**, each entry read as its name, version, source, checksum and resolved dependencies, so a
   transitive dependency counts by construction and a lockfile change reaching only other crates
-  leaves this one converged. The lockfile records edges for every platform and for
-  dev-dependencies without telling them apart, so the closure takes them all: over-reaching
-  rebuilds a crate a narrower reading would have spared, and never misses one it needed. Over the
+  leaves this one converged. The closure starts from the normal and build dependencies the manifests
+  declare, so what only tests use never marks a binary stale. The lockfile records edges for every
+  platform without telling them apart, so the closure takes them all: over-reaching rebuilds a crate
+  a narrower reading would have spared, and never misses one it needed. Over the
   85 lockfile-changing commits of the workspace measured, from 2026-08-29 to 2026-09-29, hashing
-  the whole lockfile would have rebuilt 2,263 crates and the closure rebuilds 268.
+  the whole lockfile would have rebuilt 2,263 crates and the closure rebuilds 268. That closure
+  still took the dev-dependencies, so it is an upper bound on what this one rebuilds.
+- **A package taken from a git source is compared by its content, not by its pinned commit**: its
+  subtree and what it inherits, and those of every crate it reaches by path in its own repository at
+  that commit. Moving a pin then rebuilds only the members whose shared crates changed. That
+  repository's lockfile, profiles, `[patch]`, `[replace]` and resolver are left out, because cargo
+  ignores all of them for a dependency. The repository is the one cargo fetched to build the package,
+  under `git/db` in cargo's home. Where none there holds the commit, or its workspace is refused, the
+  commit itself is compared, which may rebuild a member that did not need it and never misses one
+  that did. A repository there that cannot be read is compared the same way and its fault is written
+  to the run's log, because refusing the run over cargo's cache would cost more than the rebuild.
 - **The workspace manifest is fingerprinted by the part that binds the crate**: what every member
   is bound by without opting in — the resolver cargo applies, profiles, `[patch]` and `[replace]`
   — and only what the crate opts into: each `[workspace.package]` field it marks
-  `.workspace = true`, each `[workspace.dependencies]` entry it inherits in any dependency table,
-  and `[workspace.lints]` where it sets `lints.workspace = true`. The resolver is
+  `.workspace = true`, each `[workspace.dependencies]` entry it inherits in a normal or build
+  dependency table, platform-specific ones included, and `[workspace.lints]` where it sets `lints.workspace = true`. The resolver is
   `workspace.resolver`, else the root package's `resolver`, else the one its edition implies,
   written as that one resolved value whichever spelling yields it. Membership, and whatever only
   another crate inherits, say nothing about how this one is built. The part is read as TOML and
@@ -82,17 +97,25 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   fingerprint. None of that workspace's 21 root-manifest commits in the same month changed more
   than membership.
 - **A workspace that cannot be read refuses the whole run.** Cloned but with no tracked remote
-  branch, an unparseable manifest, a member named by a glob other than a `<dir>/*` member, a
+  branch, an unparseable manifest, a member stating an edition `cargo-workspace` does not support, a
   member inheriting what the manifest does not hold, no lockfile, or a lockfile naming a
   dependency it holds no entry for or holding no entry for a member: each leaves which crates
   exist, or what they are built from, unknown, and a source that decides which resources exist
-  cannot fail softly the way a source that describes one resource can. A `<dir>/*` member
-  resolves to every subdirectory of `<dir>` holding a `Cargo.toml` at the tracked revision, so
-  the membership it names is known. Reporting drift instead
+  cannot fail softly the way a source that describes one resource can. The refusal is
+  `cargo-workspace`'s own, in its own words. A directory a member glob lists that holds no
+  `Cargo.toml` is one of them, as it is for cargo. Reporting drift instead
   would apply a change set built from a membership nobody established, and a closure hashed
   around an entry it could not reach would read as a plausible fingerprint rather than as an
   error. ADR 0009 already refuses to apply any configuration it could not read; this is that rule
   reaching the resolved half of the configuration.
+- **A workspace clone owned by another account is refused, and `safe.directory` is not read.**
+  git-reading does not read it, and loosening that check for a workspace would loosen it for every
+  reader. The refusal says that another user owns the clone.
+- **Where `cargo-workspace` refuses the workspace at an older commit a binary is stamped with, every
+  binary stamped with that commit is stale**, naming the commit and the refusal. A rebuild clears it
+  only once the stamp moves, which any change to `Cargo.lock`, the root manifest or the member's
+  build closure does. A second, more lenient reader for older commits is rejected, because it would
+  be a second set of rules to keep in step with the first.
 - **A workspace whose repository is not cloned contributes no members, and the change set names
   the workspace as uncloned.** Its members cannot be named, so the change set holds the workspace
   itself in a category of its own, its members unknown until the clone, and a change set or an
@@ -102,7 +125,7 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   clone; a workspace still uncloned at apply's last pass is carried into its outcome. The cost is
   that planning alone, on a machine that has not cloned yet, names the workspace without counting
   the work its members will need.
-- **Membership is the members that build a binary**, decided from the manifest's `[[bin]]` sections
-  and from whether the tree holds `src/main.rs` or `src/bin/`. A library-only member cannot be
+- **Membership is the members that build a binary**, the ones for which `Member::binaries()` answers
+  any: the binaries cargo would build, declared or inferred. A library-only member cannot be
   installed at all, so admitting one would fail on every run forever rather than once; adding a
   shared library crate to a workspace is ordinary, and it costs nothing here.
