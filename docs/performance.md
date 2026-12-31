@@ -6,6 +6,28 @@ A journal of what was measured. The summary is kept current; an entry below it i
 | --- | --- | --- | --- |
 | Build every test from nothing, Windows | 66 s | 325 s and 426 s | not measured |
 | Rebuild every test after an edit to `src/lib.rs`, Windows | 8 s | 14 s | not measured |
+| Read the workspace at older commits, in a plan, Windows | 0.7 to 1.6 s | 2 to 94 s | not measured |
+
+## 2026-12-31: reading the workspace at older commits
+
+Machine: Dell Pro Max 16 Plus, Core Ultra 7 265HX, Windows 11.
+Command: `dotfiles_configurator plan`, a release build, against dotfiles. The time is read from the
+run logs under `~/.dotfiles_configurator/logs`: the gap between the last member's answer to
+`--version` and the next line logged, in which the plan reads the workspace once for each commit a
+binary names other than the tracked one. The times are approximate, since each gap in the log is
+counted under the last line logged before it.
+
+| When | Reading through | Plans | Older commits | Reading them |
+| --- | --- | --- | --- | --- |
+| 2026-12-28 and 2026-12-29 | git2, `workspace-lock` | 9 | not recorded | three at 84 to 94 s, six at 2 to 14 s |
+| 2026-12-31, 00:24 to 07:58 | git2, `workspace-lock` | 12 | 3 or 4 | 3.5 to 8.2 s |
+| 2026-12-31, 10:29 | git2, `workspace-lock` | 1 | 3 | 3.9 s |
+| 2026-12-31, 10:26 to 10:28 | git-reading, `cargo-workspace` | 3 | 3 | 0.7, 0.7, 1.6 s |
+
+The three slowest plans of the first row took 223, 278 and 279 s in all. The last two rows ran back
+to back on the same machine state, and both named the same 36 stale members in the same words. The
+slow plans of 2026-12-28 and 2026-12-29 were not reproduced, so what this change does to them is not
+measured.
 
 ## 2026-12-30: build settings
 
