@@ -408,13 +408,11 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
 }
 
 #[test]
-fn a_replacement_is_written_whole_before_the_running_image_leaves_its_name() {
+fn a_replacement_for_a_binary_nothing_runs_takes_its_name_and_moves_nothing_aside() {
     let directory = tempfile::tempdir().unwrap();
     let destination = a_binary_at(directory.path(), "rg.exe", "the old image");
-    let mut named_while_writing = false;
 
     let placed = swapped_in(&destination, |incoming| {
-        named_while_writing = destination.exists();
         fs::write(incoming, "the new image")?;
         Ok(())
     })
@@ -423,17 +421,79 @@ fn a_replacement_is_written_whole_before_the_running_image_leaves_its_name() {
     assert_eq!(
         (
             placed,
-            named_while_writing,
             fs::read_to_string(&destination).unwrap(),
-            fs::read_to_string(superseded_name(&destination)).unwrap(),
+            superseded_name(&destination).exists(),
+            incoming_name(&destination).exists(),
+        ),
+        (Placement::Placed, "the new image".to_owned(), false, false)
+    );
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn a_replacement_is_written_whole_before_the_running_image_leaves_its_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("waiting-fixture.exe");
+    let mut running = a_program_running_from(&destination);
+    let image = fs::read(&destination).unwrap();
+    let mut named_while_writing = false;
+
+    let placed = swapped_in(&destination, |incoming| {
+        named_while_writing = destination.exists();
+        fs::write(incoming, "the new image")?;
+        Ok(())
+    });
+    let ended_early = running.try_wait().unwrap();
+    running.kill().unwrap();
+    running.wait().unwrap();
+
+    assert_eq!(
+        (
+            placed.unwrap(),
+            ended_early,
+            named_while_writing,
+            fs::read(&destination).unwrap(),
+            fs::read(superseded_name(&destination)).unwrap() == image,
             incoming_name(&destination).exists(),
         ),
         (
             Placement::Placed,
+            None,
             true,
-            "the new image".to_owned(),
-            "the old image".to_owned(),
+            b"the new image".to_vec(),
+            true,
             false,
+        )
+    );
+}
+
+#[test]
+fn a_released_binary_whose_replacement_cannot_be_written_stays_installed_as_it_was() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
+    let machine = a_machine_in(directory.path(), &report);
+    let binary = crate::currency::own_currency();
+    let installed_path = binary.path_within(&machine.binaries_directory());
+    fs::create_dir_all(machine.binaries_directory()).unwrap();
+    fs::write(&installed_path, "the old image").unwrap();
+    fs::create_dir(incoming_name(&installed_path)).unwrap();
+    let file = DownloadedFile::in_a_folder_of_its_own("release.zip").unwrap();
+    let folder = file.path().parent().unwrap().to_path_buf();
+    archive_holding(&folder, &[(&binary.entry.to_string(), b"the new image")]);
+
+    let installed = machine.install_released_binary(Downloaded::fetched(binary, file));
+
+    assert_eq!(
+        (
+            installed.unwrap_err().to_string(),
+            fs::read_to_string(&installed_path).unwrap(),
+        ),
+        (
+            format!(
+                "Could not write {}",
+                incoming_name(&installed_path).display()
+            ),
+            "the old image".to_owned(),
         )
     );
 }
@@ -594,13 +654,9 @@ fn a_fixture_that_waits_for_its_input_to_close_only_in_its_role() {
 }
 
 #[cfg(target_family = "windows")]
-#[test]
-fn a_running_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_its_bytes() {
-    let directory = tempfile::tempdir().unwrap();
-    let binary = directory.path().join("waiting-fixture.exe");
-    fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
-    let image = fs::read(&binary).unwrap();
-    let mut running = std::process::Command::new(&binary)
+fn a_program_running_from(binary: &Path) -> std::process::Child {
+    fs::copy(std::env::current_exe().unwrap(), binary).unwrap();
+    let mut running = std::process::Command::new(binary)
         .env(ROLE_VARIABLE, WAITING)
         .args([
             "--exact",
@@ -614,6 +670,16 @@ fn a_running_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_
     let mut printed =
         std::io::BufRead::lines(std::io::BufReader::new(running.stdout.take().unwrap()));
     assert!(printed.any(|line| line.unwrap() == READY));
+    running
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn a_running_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_its_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let binary = directory.path().join("waiting-fixture.exe");
+    let mut running = a_program_running_from(&binary);
+    let image = fs::read(&binary).unwrap();
     let kept = kept_aside(std::slice::from_ref(&binary)).unwrap();
 
     let uninstalled = fs::remove_file(&binary);

@@ -547,19 +547,20 @@ fn swapped_in(
         return Err(unwritten);
     }
     let moved_onto_the_name = || {
-        format!(
-            "Could not move {} onto {}",
-            incoming.display(),
-            destination.display()
-        )
+        fs::rename(&incoming, destination).with_context(|| {
+            format!(
+                "Could not move {} onto {}",
+                incoming.display(),
+                destination.display()
+            )
+        })
+    };
+    let Err(refused) = moved_onto_the_name() else {
+        return Ok(Placement::Placed);
     };
     if destination.symlink_metadata().is_err() {
-        return fs::rename(&incoming, destination)
-            .map(|()| Placement::Placed)
-            .with_context(moved_onto_the_name)
-            .inspect_err(|_| {
-                let _ = fs::remove_file(&incoming);
-            });
+        let _ = fs::remove_file(&incoming);
+        return Err(refused);
     }
 
     let superseded = match displace(destination) {
@@ -569,9 +570,8 @@ fn swapped_in(
             return Ok(Placement::Stopped(unmoved));
         }
     };
-    fs::rename(&incoming, destination)
+    moved_onto_the_name()
         .map(|()| Placement::Placed)
-        .with_context(moved_onto_the_name)
         .map_err(|failure| failure_after(restore(&superseded, destination), failure))
 }
 
@@ -1395,18 +1395,8 @@ impl WriteMachine for LocalMachine<'_> {
             .with_context(|| format!("Could not create {}", self.binaries_directory().display()))?;
 
         // ADR 0022
-        let Err(refused) = place_executable(&installed_path, &contents) else {
-            return Ok(Placement::Placed);
-        };
-
         swapped_in(&installed_path, |incoming| {
             place_executable(incoming, &contents)
-        })
-        .with_context(|| {
-            format!(
-                "{} could not be written: {refused:#}",
-                installed_path.display()
-            )
         })
     }
 

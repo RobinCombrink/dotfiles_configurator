@@ -4,9 +4,10 @@ status: accepted
 
 # A binary is displaced, never the process holding it
 
-Where a file cannot be written because the machine is executing it, the new file is written whole
-beside it first, and then two renames run back to back: the running image aside, and the new file
-onto the name. The process holding it is never stopped, under any flag.
+A new binary is written whole beside the installed one and then renamed onto its name, so a write
+that fails part way leaves the installed binary as it was. Where that rename is refused because the
+machine is executing the installed file, two renames run back to back: the running image aside, and
+the new file onto the name. The process holding it is never stopped, under any flag.
 
 Measured 2026-08-09 on Windows 11 Home 10.0.26200, against a copy of `ping.exe` left running from
 a scratch directory: overwriting the file in place was denied; renaming it aside succeeded; writing
