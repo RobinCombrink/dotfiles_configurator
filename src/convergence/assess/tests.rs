@@ -114,6 +114,27 @@ fn a_package_winget_would_upgrade_is_read_with_the_version_it_offers() {
     );
 }
 
+// 2026-12-28: the second table `winget upgrade` prints, as recorded with `--source winget`.
+const EXPLICITLY_TARGETED_UPGRADES: &str = concat!(
+    "The following packages have an upgrade available, but require explicit targeting for upgrade:\n",
+    "Name           Id                   Version Available\n",
+    "-------------------------------------------------------\n",
+    "Android Studio Google.AndroidStudio 2026.1  2026.2.3.7\n",
+);
+
+#[test]
+fn a_package_winget_upgrades_only_when_named_is_read_from_the_table_of_its_own() {
+    let listing = format!("{UPGRADES}{EXPLICITLY_TARGETED_UPGRADES}");
+
+    assert_eq!(
+        winget_row(&listing, "Google.AndroidStudio").unwrap(),
+        Some(WingetRow {
+            version: "2026.1".to_owned(),
+            available: Some("2026.2.3.7".to_owned()),
+        })
+    );
+}
+
 #[test]
 fn the_lines_closing_an_upgrade_listing_are_not_read_as_packages() {
     assert_eq!(winget_row(UPGRADES, "jqlang.jq").unwrap(), None);

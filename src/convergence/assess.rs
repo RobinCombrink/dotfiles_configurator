@@ -1002,24 +1002,29 @@ struct WingetColumns {
 }
 
 impl WingetColumns {
-    fn located_in(listing: &str) -> Option<Self> {
-        listing.lines().find_map(|line| {
-            let characters_before = |byte: usize| line[..byte].chars().count();
-            let name = line.find("Name")?;
-            let id = line[name..].find("Id").map(|offset| name + offset)?;
-            let version = line[id..].find("Version").map(|offset| id + offset)?;
-            let available = line[version..]
-                .find("Available")
-                .map(|offset| version + offset);
-            let source = line[version..]
-                .find("Source")
-                .map(|offset| version + offset);
-            Some(Self {
-                id: characters_before(id),
-                version: characters_before(version),
-                available: available.map(characters_before),
-                source: source.map(characters_before),
-            })
+    fn headed_by(line: &str) -> Option<Self> {
+        let characters_before = |byte: usize| line[..byte].chars().count();
+        let name = line.find("Name")?;
+        if !line[name..]
+            .split_whitespace()
+            .take(3)
+            .eq(["Name", "Id", "Version"])
+        {
+            return None;
+        }
+        let id = line[name..].find("Id").map(|offset| name + offset)?;
+        let version = line[id..].find("Version").map(|offset| id + offset)?;
+        let available = line[version..]
+            .find("Available")
+            .map(|offset| version + offset);
+        let source = line[version..]
+            .find("Source")
+            .map(|offset| version + offset);
+        Some(Self {
+            id: characters_before(id),
+            version: characters_before(version),
+            available: available.map(characters_before),
+            source: source.map(characters_before),
         })
     }
 
@@ -1037,12 +1042,16 @@ const TRUNCATION_MARKER: char = '…';
 
 // ADR 0010
 fn winget_row(listing: &str, id: &str) -> Result<Option<WingetRow>, UnreadableReason> {
-    let Some(columns) = WingetColumns::located_in(listing) else {
-        return Err(UnreadableReason::WingetListsNoIdColumn);
-    };
-
+    let mut table = None;
     let mut found = None;
     for line in listing.lines() {
+        if let Some(columns) = WingetColumns::headed_by(line) {
+            table = Some(columns);
+            continue;
+        }
+        let Some(columns) = table else {
+            continue;
+        };
         let cell = WingetColumns::cell(line, columns.id, Some(columns.version));
 
         if cell.contains(TRUNCATION_MARKER) {
@@ -1063,7 +1072,10 @@ fn winget_row(listing: &str, id: &str) -> Result<Option<WingetRow>, UnreadableRe
         }
     }
 
-    Ok(found)
+    match table {
+        Some(_) => Ok(found),
+        None => Err(UnreadableReason::WingetListsNoIdColumn),
+    }
 }
 
 fn assess_uv_tool(package: &UvToolPackage, readings: &SourceReadings) -> Assessment {
