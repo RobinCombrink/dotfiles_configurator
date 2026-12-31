@@ -348,12 +348,7 @@ fn write_causes(
     formatter: &mut Formatter<'_>,
     failure: &(dyn std::error::Error + 'static),
 ) -> std::fmt::Result {
-    let mut cause = Some(failure);
-    while let Some(current) = cause {
-        write!(formatter, ": {current}")?;
-        cause = current.source();
-    }
-    Ok(())
+    anyhow::Chain::new(failure).try_for_each(|cause| write!(formatter, ": {cause}"))
 }
 
 impl std::error::Error for EnvironmentFailure {}

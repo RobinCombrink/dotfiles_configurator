@@ -57,14 +57,10 @@ pub fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
 }
 
 fn told_with_causes(failure: &(dyn std::error::Error + 'static)) -> String {
-    let mut told = failure.to_string();
-    let mut cause = failure.source();
-    while let Some(current) = cause {
-        told.push_str(": ");
-        told.push_str(&current.to_string());
-        cause = current.source();
-    }
-    told
+    anyhow::Chain::new(failure)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 fn refuses_the_account(status: u16, message: &str) -> bool {
