@@ -29,6 +29,7 @@ impl Subcommand for FailingWith {
 
 fn surroundings_in(directory: &Path) -> Surroundings {
     Surroundings {
+        home_directory: directory.to_path_buf(),
         tool_directory: directory.join("tool"),
         repositories_root: RepositoriesRoot::try_from(directory.join("Repositories"))
             .expect("an absolute repositories root"),

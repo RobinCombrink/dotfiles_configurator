@@ -46,8 +46,14 @@ pub async fn load_after_updating_if_it_must(
     report: &RunReport,
     operator: &impl Confirm,
 ) -> Result<Loaded> {
-    let loaded =
-        load_desired_state(&applied.sources, applied.labels, repositories_root, readers).await;
+    let loaded = load_desired_state(
+        &applied.sources,
+        applied.labels,
+        repositories_root,
+        machine.home_directory(),
+        readers,
+    )
+    .await;
     let refusal = match loaded {
         Ok(desired_state) => return Ok(Loaded::Read(desired_state)),
         Err(refusal) => refusal,

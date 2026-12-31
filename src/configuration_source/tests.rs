@@ -1,4 +1,5 @@
 use super::*;
+use crate::desired_state::HOME_DIRECTORY_IN_TESTS;
 use configuration::{
     BUILD_GENERATION, Generation, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration,
     Resource, WithinTheRepository,
@@ -315,6 +316,7 @@ async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
         ))],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
+        Path::new(HOME_DIRECTORY_IN_TESTS),
         &SourceReaders::local(),
     )
     .await
@@ -405,6 +407,7 @@ async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredStat
         ))],
         on_a_workstation(machine),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
+        Path::new(HOME_DIRECTORY_IN_TESTS),
         &SourceReaders::local(),
     )
     .await
@@ -427,6 +430,7 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
         ))],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
+        Path::new(HOME_DIRECTORY_IN_TESTS),
         &SourceReaders::local(),
     )
     .await
@@ -464,6 +468,7 @@ async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
         ))],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from("/repositories")),
+        Path::new(HOME_DIRECTORY_IN_TESTS),
         &SourceReaders::local(),
     )
     .await
@@ -487,6 +492,7 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
         ))],
         on_a_workstation(MachineClass::Personal),
         &rooted(a_directory_not_spelled_in_utf8()),
+        Path::new(HOME_DIRECTORY_IN_TESTS),
         &SourceReaders::local(),
     )
     .await
@@ -1054,6 +1060,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
             std::slice::from_ref(&source),
             Labels { class, host },
             &rooted(PathBuf::from(REPOSITORIES_ROOT)),
+            Path::new(HOME_DIRECTORY_IN_TESTS),
             &SourceReaders::local(),
         )
         .await

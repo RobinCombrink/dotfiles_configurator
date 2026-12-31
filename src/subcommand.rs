@@ -21,11 +21,16 @@ pub use {apply::Apply, elevated_batch::ElevatedBatch, plan::Plan};
 const FAILED: i32 = 1;
 
 pub struct Surroundings {
+    pub home_directory: PathBuf,
     pub tool_directory: PathBuf,
     pub repositories_root: RepositoriesRoot,
 }
 
 impl Surroundings {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one read of the home directory, which everything else is handed"
+    )]
     pub fn of_this_process() -> Result<Self> {
         let home_directory =
             std::env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?;
@@ -35,6 +40,7 @@ impl Surroundings {
                 Platform::this_machine(),
                 &home_directory,
             ))?,
+            home_directory,
         })
     }
 }

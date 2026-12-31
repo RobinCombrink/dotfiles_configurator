@@ -2764,6 +2764,7 @@ async fn alice_loads(world: &mut MachineWorld, machine: MachineClass) {
         &sources,
         on_a_workstation(machine),
         &repositories_root(),
+        world.machine.home_directory(),
         &SourceReaders::local(),
     )
     .await

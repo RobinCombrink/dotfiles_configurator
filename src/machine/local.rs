@@ -85,10 +85,11 @@ pub struct LocalMachine<'report> {
 }
 
 impl<'report> LocalMachine<'report> {
-    pub fn new(report: &'report RunReport, tool_directory: PathBuf) -> Result<Self> {
-        let home_directory =
-            env::home_dir().ok_or_else(|| anyhow!("Could not find the home directory"))?;
-
+    pub fn new(
+        report: &'report RunReport,
+        home_directory: PathBuf,
+        tool_directory: PathBuf,
+    ) -> Result<Self> {
         Ok(Self {
             installers: Mutex::default(),
             cargo_binaries_directory: cargo_binaries_directory(&home_directory),

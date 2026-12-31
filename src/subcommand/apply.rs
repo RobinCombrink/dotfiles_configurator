@@ -45,7 +45,11 @@ impl Subcommand for Apply {
                 return Ok(ApplyEnding::DidNothing);
             }
         };
-        let machine = LocalMachine::new(report, surroundings.tool_directory.clone())?;
+        let machine = LocalMachine::new(
+            report,
+            surroundings.home_directory.clone(),
+            surroundings.tool_directory.clone(),
+        )?;
         let applied = PlannedRun::resolved::<Self>(
             arguments.run.labels,
             arguments.run.sources.clone(),

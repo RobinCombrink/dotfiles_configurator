@@ -183,6 +183,7 @@ pub async fn load_desired_state(
     sources: &[ConfigurationSource],
     labels: Labels,
     repositories_root: &RepositoriesRoot,
+    home_directory: &Path,
     readers: &SourceReaders,
 ) -> Result<DesiredState, LoadFailure> {
     let mut per_source: Vec<(
@@ -297,11 +298,7 @@ pub async fn load_desired_state(
         LoadFailure::Irreconcilable(Irreconcilable::UnrenderableManifest(failure))
     })?;
 
-    let home_directory = std::env::home_dir().ok_or_else(|| LoadFailure::Environment {
-        failures: EnvironmentFailures::one(EnvironmentFailure::HomeDirectoryUnknown),
-        unreadable: None,
-    })?;
-    DesiredState::of(resolved, machine_manifest, &home_directory)
+    DesiredState::of(resolved, machine_manifest, home_directory)
         .map(|desired_state| desired_state.also_reporting(migrations, announcements))
         .map_err(LoadFailure::Irreconcilable)
 }
@@ -316,7 +313,6 @@ pub enum EnvironmentFailure {
         path: PathBuf,
         failure: io::Error,
     },
-    HomeDirectoryUnknown,
     NoReader {
         repository: GitHubRepository,
     },
@@ -336,9 +332,6 @@ impl Display for EnvironmentFailure {
             EnvironmentFailure::LocalRead { path, failure } => {
                 write!(formatter, "Could not read {}", path.display())?;
                 write_causes(formatter, failure)
-            }
-            EnvironmentFailure::HomeDirectoryUnknown => {
-                formatter.write_str("Could not find the home directory to resolve symlinks against")
             }
         }
     }
@@ -362,10 +355,6 @@ impl EnvironmentFailures {
             true => None,
             false => Some(Self(failures)),
         }
-    }
-
-    fn one(failure: EnvironmentFailure) -> Self {
-        Self(vec![failure])
     }
 }
 

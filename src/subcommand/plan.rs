@@ -26,7 +26,11 @@ impl Subcommand for Plan {
 
     async fn run(self, surroundings: &Surroundings, report: &RunReport) -> Result<Convergence> {
         let Self(arguments) = self;
-        let machine = LocalMachine::new(report, surroundings.tool_directory.clone())?;
+        let machine = LocalMachine::new(
+            report,
+            surroundings.home_directory.clone(),
+            surroundings.tool_directory.clone(),
+        )?;
         let planned = PlannedRun::resolved::<Self>(arguments.labels, arguments.sources, &machine)?;
         let prerequisites = prerequisite::assessed(&machine)?;
         print!("{prerequisites}");
@@ -48,6 +52,7 @@ impl Subcommand for Plan {
             &planned.sources,
             planned.labels,
             &surroundings.repositories_root,
+            &surroundings.home_directory,
             &readers,
         )
         .await?;

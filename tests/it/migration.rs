@@ -81,6 +81,7 @@ async fn attempt_to_load(checkout: &Path) -> Result<DesiredState, LoadFailure> {
             host: Host::Workstation,
         },
         &crate::fake_machine::repositories_root(),
+        &crate::fake_machine::home_directory_path(),
         &SourceReaders::local(),
     )
     .await
