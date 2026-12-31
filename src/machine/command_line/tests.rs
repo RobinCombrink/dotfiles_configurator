@@ -20,11 +20,11 @@ fn a_declared_command_reaches_its_shell_as_one_string_so_the_shell_does_the_quot
 }
 
 #[test]
-fn a_wsl_command_is_run_through_wsl_rather_than_through_the_command_prompt() {
-    let line = line_running(Shell::Wsl, &["ls"]);
+fn a_wsl_command_reaches_bash_without_a_login_shell_reading_it_first() {
+    let line = line_running(Shell::Wsl, &["echo", "$HOME"]);
 
     assert_eq!(line.program, "wsl");
-    assert_eq!(line.arguments, ["--", "bash", "-c", "ls"]);
+    assert_eq!(line.arguments, ["--exec", "bash", "-c", "echo $HOME"]);
 }
 
 #[test]

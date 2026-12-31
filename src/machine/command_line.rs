@@ -44,7 +44,7 @@ impl From<ShellCommand<'_>> for CommandLine {
             Shell::Bash => &["-c"],
             Shell::CommandPrompt => &["/C"],
             Shell::PowerShell => &["-NoProfile", "-Command"],
-            Shell::Wsl => &["--", "bash", "-c"],
+            Shell::Wsl => &["--exec", "bash", "-c"],
         };
         let arguments = opening
             .iter()
