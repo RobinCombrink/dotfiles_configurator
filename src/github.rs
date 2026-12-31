@@ -133,26 +133,4 @@ pub async fn list_directory(
 }
 
 #[cfg(test)]
-pub(crate) fn content_github_could_send(
-    path: &str,
-    kind: &str,
-    encoded: Option<&str>,
-) -> serde_json::Value {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let mut document = serde_json::json!({
-        "name": name,
-        "path": path,
-        "sha": "8d3dfe1",
-        "size": 7,
-        "url": "https://api.github.invalid/contents",
-        "type": kind,
-        "_links": { "self": "https://api.github.invalid/contents" }
-    });
-    if let Some(encoded) = encoded {
-        document["content"] = serde_json::Value::String(encoded.to_owned());
-    }
-    document
-}
-
-#[cfg(test)]
 mod tests;

@@ -20,6 +20,8 @@ pub mod repositories_root;
 mod seeders;
 pub mod source_reader;
 pub mod subcommand;
+#[cfg(test)]
+mod test_support;
 mod tool_directory;
 
 pub use tool_directory::tool_directory_within;

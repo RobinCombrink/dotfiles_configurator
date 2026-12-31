@@ -702,23 +702,6 @@ pub struct DesiredState {
     pub undeclared: Vec<Identity>,
 }
 
-#[cfg(test)]
-pub(crate) const HOME_DIRECTORY_IN_TESTS: &str = "/home/Alice";
-
-#[cfg(test)]
-impl DesiredState {
-    pub(crate) fn other_than_what_every_change_set_carries(&self) -> Vec<&ResolvedResource> {
-        self.resources
-            .iter()
-            .filter(|resource| {
-                resource
-                    .identity(Path::new(HOME_DIRECTORY_IN_TESTS))
-                    .is_none_or(|identity| !self.undeclared.contains(&identity))
-            })
-            .collect()
-    }
-}
-
 impl DesiredState {
     pub fn also_reporting(
         mut self,

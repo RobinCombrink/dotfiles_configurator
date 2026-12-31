@@ -1,5 +1,6 @@
 use {
     super::*,
+    crate::test_support::{HOME_DIRECTORY, other_than_what_every_change_set_carries},
     configuration::{
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
         RepositoryName, SlotsPerBank, Unreadable,
@@ -45,7 +46,6 @@ fn roots() -> Arc<EstateRoots> {
     )
     .expect("an absolute repositories root")
 }
-const HOME_DIRECTORY: &str = HOME_DIRECTORY_IN_TESTS;
 
 fn dotfiles() -> GitHubRepository {
     GitHubRepository {
@@ -130,8 +130,7 @@ fn a_configuration_read_from_a_repository_contributes_that_repository_as_a_clone
     let desired_state = a_readable_set(EMPTY).unwrap();
 
     assert_eq!(
-        desired_state
-            .other_than_what_every_change_set_carries()
+        other_than_what_every_change_set_carries(&desired_state)
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
@@ -651,10 +650,8 @@ fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
     .map(ChangeSetResource::Member)
     .collect();
 
-    let claims = crate::convergence::resolve::reject_conflicting_claims(
-        &members,
-        Path::new(HOME_DIRECTORY_IN_TESTS),
-    );
+    let claims =
+        crate::convergence::resolve::reject_conflicting_claims(&members, Path::new(HOME_DIRECTORY));
 
     assert!(claims.is_ok(), "{claims:?}");
 }
@@ -687,8 +684,7 @@ fn a_released_binary_claims_the_name_its_entry_carries_rather_than_the_whole_pat
     )
     .unwrap();
 
-    let binary = desired_state
-        .other_than_what_every_change_set_carries()
+    let binary = other_than_what_every_change_set_carries(&desired_state)
         .into_iter()
         .find(|resource| resource.kind() == ResourceKind::Application)
         .expect("the personal configuration declared a released binary");
@@ -735,8 +731,7 @@ impl GitHubRead {
 
 fn read_of_tooling(configuration: ResolvedConfiguration) -> ResolvedResource {
     let desired_state = merged(vec![configuration]).unwrap_or_else(|refusal| panic!("{refusal}"));
-    desired_state
-        .other_than_what_every_change_set_carries()
+    other_than_what_every_change_set_carries(&desired_state)
         .into_iter()
         .find(|resource| match resource.declared() {
             Resource::Repository(clone) => {
@@ -860,8 +855,7 @@ fn a_release_declared_with_and_without_an_estate_is_one_resource() {
     ])
     .unwrap_or_else(|refusal| panic!("{refusal}"));
 
-    let declared_applications = desired_state
-        .other_than_what_every_change_set_carries()
+    let declared_applications = other_than_what_every_change_set_carries(&desired_state)
         .into_iter()
         .filter(|resource| resource.kind() == ResourceKind::Application)
         .count();
@@ -888,7 +882,7 @@ fn a_set_holding_only_a_configuration_for_this_class_loads() {
 #[test]
 fn the_programs_own_resources_take_the_runs_origin_holding_no_files_and_placing_no_clone() {
     let desired_state = merged(vec![read_from_the_dotfiles_repository("personal", EMPTY)]).unwrap();
-    let declared = desired_state.other_than_what_every_change_set_carries();
+    let declared = other_than_what_every_change_set_carries(&desired_state);
 
     let own: Vec<&ResolvedResource> = desired_state
         .resources

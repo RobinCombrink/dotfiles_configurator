@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, crate::test_support::content_github_could_send};
 
 fn dotfiles() -> GitHubRepository {
     GitHubRepository {
