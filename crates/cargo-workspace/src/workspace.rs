@@ -5,9 +5,9 @@ use cargo_names::PackageName;
 
 use crate::MemberDirectory;
 use crate::closure::{Kind, Reached, builds_with};
-use crate::loading::{Loaded, load};
+use crate::loading::{Loaded, Outside, load};
 use crate::lock::{LOCK, Lock, Locked};
-use crate::member::{Dependency, Member};
+use crate::member::Member;
 use crate::refusal::{LoadRefusal, LockRefusal};
 use crate::source::{Readable, Source};
 
@@ -15,7 +15,7 @@ use crate::source::{Readable, Source};
 pub struct Workspace<S: Source> {
     source: S,
     members: BTreeMap<PackageName, Member>,
-    outside: BTreeMap<MemberDirectory, Vec<Dependency>>,
+    pub(crate) outside: BTreeMap<MemberDirectory, Outside>,
     lock: Option<Vec<u8>>,
 }
 
@@ -80,7 +80,7 @@ impl<S: Source> Workspace<S> {
                 None => self
                     .outside
                     .get(directory)
-                    .map(Vec::as_slice)
+                    .map(|outside| outside.dependencies.as_slice())
                     .unwrap_or_default(),
             };
             pending.extend(
@@ -97,6 +97,13 @@ impl<S: Source> Workspace<S> {
                 None => Reached::Outside(directory),
             })
             .collect()
+    }
+
+    pub fn inherited_from(&self, reached: &Reached<'_>) -> Option<MemberDirectory> {
+        match reached {
+            Reached::Member(_) => Some(MemberDirectory::root()),
+            Reached::Outside(directory) => self.outside.get(directory)?.inherits_from.clone(),
+        }
     }
 
     pub fn locked(&self) -> Result<Option<Locked<'_, S>>, LockRefusal> {

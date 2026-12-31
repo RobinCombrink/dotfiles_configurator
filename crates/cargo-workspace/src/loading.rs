@@ -5,6 +5,7 @@ use cargo_names::PackageName;
 use cargo_toml::{AbstractFilesystem, DepsSet, Manifest};
 
 use crate::MemberDirectory;
+use crate::closure::builds_with;
 use crate::directory::MANIFEST;
 use crate::exclusion::{Exclusion, Placement, names_no_workspace, placement, strings_in};
 use crate::files::{Files, Kind};
@@ -15,7 +16,11 @@ use crate::targets::{Package, targets_of};
 
 const GLOB_CHARACTERS: [char; 3] = ['*', '?', '['];
 
-const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+const DEPENDENCY_TABLES: [(&str, DependencyKind); 3] = [
+    ("dependencies", DependencyKind::Normal),
+    ("dev-dependencies", DependencyKind::Development),
+    ("build-dependencies", DependencyKind::Build),
+];
 
 type Spelling = (&'static str, &'static str);
 
@@ -29,8 +34,15 @@ const UNDERSCORED_LIBRARY_KEYS: [Spelling; 2] =
 
 pub(crate) struct Loaded {
     pub members: Vec<Member>,
-    pub outside: BTreeMap<MemberDirectory, Vec<Dependency>>,
+    pub outside: BTreeMap<MemberDirectory, Outside>,
     pub lock: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Outside {
+    pub dependencies: Vec<Dependency>,
+    pub inherits_from: Option<MemberDirectory>,
+    pub binding: Binding,
 }
 
 struct Raw {
@@ -158,6 +170,13 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
         });
     }
     let resolver = resolver_of(&root.table)?;
+    let bound_by = |inherited: &BTreeMap<String, toml::Value>| Binding {
+        profile: root.table.get("profile").cloned(),
+        patch: root.table.get("patch").cloned(),
+        replace: root.table.get("replace").cloned(),
+        resolver,
+        inherited: inherited.clone(),
+    };
     let lock = files
         .read(LOCK)
         .map_err(|fault| LoadRefusal::ManifestUnreadable {
@@ -207,19 +226,12 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
             false => Some(read(files, &directory)?.ok_or_else(|| missing(&directory, origin))?),
         };
         let parsed = Parsed::of(read_here.as_ref().unwrap_or(&root), &directory, workspace)?;
-        let binding = Binding {
-            profile: root.table.get("profile").cloned(),
-            patch: root.table.get("patch").cloned(),
-            replace: root.table.get("replace").cloned(),
-            resolver,
-            inherited: parsed.inherited.clone(),
-        };
         let member = member_of(
             files,
             &directory,
             &parsed,
             workspace.map(|_| (&root, &root_directory)),
-            binding,
+            bound_by(&parsed.inherited),
         )?;
         for dependency in &member.dependencies {
             let Some(path) = &dependency.path else {
@@ -239,14 +251,14 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
         members.insert(directory, member);
     }
 
-    let mut outside: BTreeMap<MemberDirectory, Vec<Dependency>> = BTreeMap::new();
+    let mut outside: BTreeMap<MemberDirectory, Outside> = BTreeMap::new();
     while let Some((directory, origin)) = beyond.pop() {
         if members.contains_key(&directory) || outside.contains_key(&directory) {
             continue;
         }
         let read_there = read(files, &directory)?.ok_or_else(|| missing(&directory, origin))?;
-        let dependencies = outside_dependencies(files, &directory, &read_there)?;
-        for dependency in &dependencies {
+        let package = outside_package(files, &directory, &read_there, bound_by)?;
+        for dependency in &package.dependencies {
             if let Some(path) = &dependency.path {
                 beyond.push((
                     path.clone(),
@@ -257,7 +269,7 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
                 ));
             }
         }
-        outside.insert(directory, dependencies);
+        outside.insert(directory, package);
     }
 
     Ok(Loaded {
@@ -267,12 +279,13 @@ pub(crate) fn load(files: &impl Files) -> Result<Loaded, LoadRefusal> {
     })
 }
 
-fn outside_dependencies(
+fn outside_package(
     files: &impl Files,
     directory: &MemberDirectory,
     raw: &Raw,
-) -> Result<Vec<Dependency>, LoadRefusal> {
-    let held = match wanted_by(&raw.table).keys.is_empty() {
+    bound_by: impl Fn(&BTreeMap<String, toml::Value>) -> Binding,
+) -> Result<Outside, LoadRefusal> {
+    let held = match wanted_by(&raw.table).is_empty() {
         true => None,
         false => own_workspace_of(files, directory)?,
     };
@@ -282,16 +295,24 @@ fn outside_dependencies(
         held.as_ref().and_then(|(_, raw)| raw.workspace()),
     )?;
     let Some((inherited_from, workspace_raw)) = held else {
-        return dependencies_of(
-            &parsed.manifest,
-            directory,
-            Reading::Outside {
-                inherited_from: directory.clone(),
-            },
-        );
+        let reading = Reading::Outside {
+            inherited_from: directory.clone(),
+        };
+        return Ok(Outside {
+            dependencies: dependencies_of(&parsed.manifest, directory, reading)?,
+            inherits_from: None,
+            binding: bound_by(&parsed.inherited),
+        });
     };
     let completed = parsed.completed(files, directory, Some((&workspace_raw, &inherited_from)))?;
-    dependencies_of(&completed, directory, Reading::Outside { inherited_from })
+    let reading = Reading::Outside {
+        inherited_from: inherited_from.clone(),
+    };
+    Ok(Outside {
+        dependencies: dependencies_of(&completed, directory, reading)?,
+        inherits_from: Some(inherited_from),
+        binding: bound_by(&parsed.inherited),
+    })
 }
 
 fn own_workspace_of(
@@ -484,29 +505,44 @@ impl WantedKey {
     }
 }
 
+#[derive(Default)]
 struct Wanted {
-    keys: BTreeSet<WantedKey>,
+    by_the_build: BTreeSet<WantedKey>,
+    by_tests: BTreeSet<WantedKey>,
+}
+
+impl Wanted {
+    fn is_empty(&self) -> bool {
+        self.by_the_build.is_empty() && self.by_tests.is_empty()
+    }
 }
 
 fn wanted_by(member: &toml::Table) -> Wanted {
-    let mut wanted: BTreeSet<WantedKey> = BTreeSet::new();
+    let mut wanted = Wanted::default();
     if let Some(package) = member.get("package").and_then(toml::Value::as_table) {
-        wanted.extend(opted_in_keys(package).map(|key| WantedKey::entry("package", key)));
+        wanted
+            .by_the_build
+            .extend(opted_in_keys(package).map(|key| WantedKey::entry("package", key)));
     }
     for sections in dependency_sections(member) {
-        for table in DEPENDENCY_TABLES {
-            if let Some(dependencies) = sections.get(table).and_then(toml::Value::as_table) {
-                wanted.extend(
-                    opted_in_keys(dependencies).map(|key| WantedKey::entry("dependencies", key)),
-                );
-            }
+        for (table, kind) in DEPENDENCY_TABLES {
+            let Some(dependencies) = sections.get(table).and_then(toml::Value::as_table) else {
+                continue;
+            };
+            let wanting = match builds_with(kind) {
+                true => &mut wanted.by_the_build,
+                false => &mut wanted.by_tests,
+            };
+            wanting.extend(
+                opted_in_keys(dependencies).map(|key| WantedKey::entry("dependencies", key)),
+            );
         }
     }
 
     if member.get("lints").is_some_and(opts_into_the_workspace) {
-        wanted.insert(WantedKey::Lints);
+        wanted.by_the_build.insert(WantedKey::Lints);
     }
-    Wanted { keys: wanted }
+    wanted
 }
 
 fn inherited_by(
@@ -515,19 +551,23 @@ fn inherited_by(
     workspace: Option<&toml::Table>,
     manifest: &str,
 ) -> Result<BTreeMap<String, toml::Value>, LoadRefusal> {
-    let unheld = |key: String| LoadRefusal::InheritsUnheld {
-        manifest: manifest.to_owned(),
-        member: member.clone(),
-        key,
-    };
-    let mut inherited = BTreeMap::new();
-    for key in wanted.keys {
-        let held = workspace
+    let held = |key: &WantedKey| {
+        workspace
             .and_then(|workspace| key.held_in(workspace))
-            .ok_or_else(|| unheld(key.spelled()))?;
-        inherited.insert(key.spelled(), held.clone());
+            .ok_or_else(|| LoadRefusal::InheritsUnheld {
+                manifest: manifest.to_owned(),
+                member: member.clone(),
+                key: key.spelled(),
+            })
+    };
+    for key in &wanted.by_tests {
+        held(key)?;
     }
-    Ok(inherited)
+    wanted
+        .by_the_build
+        .iter()
+        .map(|key| Ok((key.spelled(), held(key)?.clone())))
+        .collect()
 }
 
 fn opts_into_the_workspace(value: &toml::Value) -> bool {

@@ -166,10 +166,18 @@ impl Checkout {
             .ok_or_else(not_a_member)?;
         let workspace_prefix = workspace_prefix(&self.member, &within)?;
         let reached = workspace.closure::<Build>(member);
-        Ok(stamped_paths(
+        let mut stamped = stamped_paths(
             &workspace_prefix,
             std::iter::once(member.directory()).chain(reached.iter().map(Reached::directory)),
-        ))
+        );
+        stamped.extend(
+            reached
+                .iter()
+                .filter_map(|reached| workspace.inherited_from(reached))
+                .filter_map(|inherited_from| workspace_prefix.joined(inherited_from.as_str()))
+                .map(|inherited_from| inherited_from.manifest()),
+        );
+        Ok(stamped)
     }
 
     fn newest_commit_touching(

@@ -183,6 +183,45 @@ fn a_commit_touching_the_workspace_manifest_moves_the_stamp() {
 }
 
 #[test]
+fn a_commit_touching_the_manifest_an_outside_package_inherits_from_moves_the_stamp() {
+    let mut seeding = seeding::seeding!();
+    let (workspace, _) = a_committed_workspace(&mut seeding);
+    let vendored = format!("vendored-{}", word(&mut seeding));
+    let vendored_manifest = |requirement: &str| {
+        format!(
+            "[workspace]\nmembers = [\"inner\"]\n\n\
+             [workspace.dependencies]\nitoa = \"{requirement}\"\n"
+        )
+    };
+    let excluding = workspace.root_manifest.replacen(
+        "[workspace]\n",
+        &format!("[workspace]\nexclude = [\"{vendored}\"]\n"),
+        1,
+    );
+    let depending = a_manifest(
+        "member",
+        &format!("\n[dependencies]\ninner = {{ path = \"../../{vendored}/inner\" }}\n"),
+    );
+    let inheriting = a_manifest("inner", "\n[dependencies]\nitoa.workspace = true\n");
+    for (path, contents) in [
+        ("Cargo.toml".to_owned(), excluding),
+        (format!("{}/Cargo.toml", workspace.member), depending),
+        (format!("{vendored}/Cargo.toml"), vendored_manifest("1")),
+        (format!("{vendored}/inner/Cargo.toml"), inheriting),
+        (format!("{vendored}/inner/src/lib.rs"), String::new()),
+    ] {
+        written(workspace.path(), &path, &contents);
+    }
+    git(workspace.path(), &["add", "--all"]);
+    a_commit(&mut seeding).empty().made_in(workspace.path());
+    let touched = a_commit(&mut seeding)
+        .holding(&format!("{vendored}/Cargo.toml"), &vendored_manifest("1.0"))
+        .made_in(workspace.path());
+
+    assert_eq!(stamp_of(&workspace), touched.to_string());
+}
+
+#[test]
 fn a_crate_is_watched_at_its_closure_the_lock_and_the_workspace_manifest() {
     let mut seeding = seeding::seeding!();
     let (workspace, _) = a_committed_workspace(&mut seeding);

@@ -7,7 +7,7 @@ publish = false
 description = "One typed model of a cargo workspace, read from a commit's tree or from the working tree: its members, their targets, dependencies, bindings and metadata, the closures a build or a test reaches, and the lock."
 
 [features]
-at-commit = ["dep:git-reading"]
+at-commit = ["dep:git-names", "dep:git-reading"]
 oracle = ["dep:child-answer", "dep:serde_json"]
 
 [dependencies]
@@ -15,6 +15,7 @@ cargo-lock.workspace = true
 cargo-names = { path = "../cargo-names" }
 cargo_toml.workspace = true
 child-answer = { path = "../../shared/child-answer", optional = true }
+git-names = { path = "../../shared/git-names", optional = true }
 git-reading = { path = "../../shared/git-reading", optional = true }
 globset.workspace = true
 semver = { workspace = true, features = ["serde"] }
@@ -25,7 +26,6 @@ toml.workspace = true
 
 [dev-dependencies]
 cargo-workspace = { path = ".", features = ["at-commit", "oracle"] }
-git-names = { path = "../../shared/git-names" }
 git-seeding = { path = "../../shared/git-seeding" }
 proptest.workspace = true
 seeding = { path = "../../shared/seeding" }

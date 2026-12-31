@@ -40,14 +40,17 @@ is.
 The newest commit that changed the crate's build closure: `git log -1 --format=%H` over the
 crate's own directory, every directory its normal and build path dependencies reach
 transitively, the workspace's `Cargo.lock` and root `Cargo.toml`. The closure is `cargo-workspace`'s
-`closure::<Build>`, from the workspace model loaded out of the working tree being built. A
+`closure::<Build>`, from the workspace model loaded out of the working tree being built. Where that
+closure reaches a package outside the workspace that inherits from a workspace of its own, that
+workspace's `Cargo.toml` is stamped from too. A
 workspace rooted below the repository's top level is stamped from paths beneath that root. A commit touching
 nothing in that set leaves the stamp where it was, so two builds carrying one stamp were built
 from the same closure.
 
 The path set covers the configurator's `Fingerprint` by construction: the lock and root manifest
 are in it whatever the closure holds, which is why a change to `Cargo.lock` alone, such as a moved
-dependency pin, restamps every crate.
+dependency pin, restamps every crate, and the manifest a reached package inherits from is in it
+with that package.
 
 A closure that cannot be derived fails the build with the model's own load refusal, which names
 the manifest or directory it could not read: no workspace root above the crate, or a manifest that
