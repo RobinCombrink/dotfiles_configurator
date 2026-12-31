@@ -17,6 +17,7 @@ use {
         PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
     },
     git_names::Commit,
+    git_reading::{Presence, Unreadable},
     std::{
         collections::BTreeMap,
         convert::Infallible,
@@ -371,8 +372,8 @@ pub trait ReadMachine {
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Commit,
-    ) -> Result<(), WorkspaceReadFailure>;
+        commit: &Commit,
+    ) -> Result<Presence, Unreadable>;
 
     fn cargo_binaries_directory(&self) -> PathBuf;
 

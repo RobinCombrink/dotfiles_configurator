@@ -1,6 +1,9 @@
 use {
-    super::*, crate::convergence::member_currency::UnreadableStamp, configuration::RepositoryName,
-    github_owner::Owner, std::sync::Arc,
+    super::*,
+    crate::convergence::member_currency::UnreadableStamp,
+    configuration::RepositoryName,
+    git_reading::{ObjectKind, RepositoryFault},
+    github_owner::Owner,
 };
 
 const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
@@ -23,24 +26,13 @@ fn stamped() -> Stamp {
     Stamp::Commit(Commit::try_from(COMMIT).expect("a full commit"))
 }
 
-fn git_error() -> Arc<git2::Error> {
-    Arc::new(git2::Error::from_str("refused"))
-}
-
-fn not_in_this_clone(revision: &Commit) -> WorkspaceReadFailure {
-    WorkspaceReadFailure::RevisionNotInClone {
-        revision: revision.clone(),
-        error: git_error(),
-    }
-}
-
 fn holding_the_commit_only_in(
     name: &str,
-) -> impl Fn(&Path, &Commit) -> Result<(), WorkspaceReadFailure> {
+) -> impl Fn(&Path, &Commit) -> Result<Presence, Unreadable> {
     let holder = PathBuf::from("C:\\Repositories\\Alice").join(name);
-    move |clone, revision| match clone == holder {
-        true => Ok(()),
-        false => Err(not_in_this_clone(revision)),
+    move |clone, _| match clone == holder {
+        true => Ok(Presence::Present),
+        false => Ok(Presence::Absent),
     }
 }
 
@@ -80,13 +72,24 @@ fn a_stamp_whose_commit_no_declared_clone_holds_is_in_no_clone() {
 #[test]
 fn a_clone_that_cannot_be_opened_to_look_the_commit_up_decides_no_attribution() {
     let attribution = attribution_of(&stamped(), &[clone_of("dotfiles")], |clone, _| {
-        Err(WorkspaceReadFailure::CloneUnopened {
-            clone: clone.to_path_buf(),
-            error: git_error(),
+        Err(Unreadable::Repository {
+            holding: clone.to_path_buf(),
+            fault: RepositoryFault::OwnedByAnotherUser,
         })
     });
 
     assert_eq!(attribution, Attribution::CloneUnreadable);
+}
+
+#[test]
+fn a_stamp_naming_an_object_that_is_no_commit_is_in_no_clone() {
+    let attribution = attribution_of(&stamped(), &[clone_of("dotfiles")], |_, _| {
+        Ok(Presence::NotACommit {
+            kind: ObjectKind::Tree,
+        })
+    });
+
+    assert_eq!(attribution, in_no_clone());
 }
 
 #[test]

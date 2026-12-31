@@ -6,7 +6,7 @@ use {
         workspace_reading::WorkspaceReadFailure,
     },
     git_names::Commit,
-    git_reading::Why,
+    git_reading::{Presence, Unreadable, Why},
     git2::{IndexAddOption, Repository, Signature},
     std::{fs, path::Path, sync::Arc},
     workspace_lock::{LockRefusal, ManifestRefusal},
@@ -568,6 +568,40 @@ fn a_clone_holding_its_whole_history_is_not_shallow() {
 }
 
 #[test]
+fn a_clone_cut_to_one_commit_is_shallow() {
+    let origin = TemporaryRepository::create();
+    for word in ["one", "two", "three"] {
+        origin.write("README.md", word);
+        origin.commit(word);
+    }
+    let cut = tempfile::tempdir().unwrap();
+    git_seeding::git(
+        cut.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+            &git_seeding::file_url_of(origin.path()),
+            ".",
+        ],
+    );
+
+    assert!(clone::is_shallow(cut.path()).unwrap());
+}
+
+#[test]
+fn a_directory_beneath_a_clone_is_not_itself_a_clone() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    let beneath = repository.path().join("tools");
+
+    let failure = clone::is_shallow(&beneath).unwrap_err();
+
+    let CloneReadFailure::Unopened { clone, .. } = failure;
+    assert_eq!(clone, beneath);
+}
+
+#[test]
 fn a_directory_holding_no_clone_is_refused_naming_it_rather_than_read_as_whole() {
     let not_a_clone = tempfile::tempdir().unwrap();
 
@@ -734,14 +768,14 @@ fn a_commit_the_clone_holds_resolves_even_where_no_branch_was_pushed() {
     repository.write("README.md", "a commit\n");
     let commit = repository.commit("a commit");
 
-    assert!(matches!(
-        workspace::resolve_commit(repository.path(), &commit),
-        Ok(())
-    ));
+    assert_eq!(
+        workspace::resolve_commit(repository.path(), &commit).unwrap(),
+        Presence::Present
+    );
 }
 
 #[test]
-fn a_commit_the_clone_does_not_hold_is_named_as_not_in_this_clone() {
+fn a_commit_the_clone_does_not_hold_is_absent_from_it() {
     let repository = TemporaryRepository::create();
     repository.write("README.md", "a commit\n");
     repository.commit("a commit");
@@ -750,13 +784,7 @@ fn a_commit_the_clone_does_not_hold_is_named_as_not_in_this_clone() {
 
     let resolved = workspace::resolve_commit(repository.path(), &elsewhere);
 
-    assert!(
-        matches!(
-            &resolved,
-            Err(WorkspaceReadFailure::RevisionNotInClone { revision, .. }) if *revision == elsewhere
-        ),
-        "{resolved:?}"
-    );
+    assert_eq!(resolved.unwrap(), Presence::Absent);
 }
 
 #[test]
@@ -768,7 +796,10 @@ fn a_directory_that_is_not_a_clone_cannot_be_asked_for_a_commit() {
     let resolved = workspace::resolve_commit(directory.path(), &commit);
 
     assert!(
-        matches!(&resolved, Err(WorkspaceReadFailure::CloneUnopened { .. })),
+        matches!(
+            &resolved,
+            Err(Unreadable::Repository { holding, .. }) if holding == directory.path()
+        ),
         "{resolved:?}"
     );
 }

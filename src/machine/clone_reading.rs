@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc};
+use {git_reading::Unreadable, std::path::PathBuf};
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CloneReadFailure {
@@ -6,6 +6,6 @@ pub enum CloneReadFailure {
     Unopened {
         clone: PathBuf,
         #[source]
-        error: Arc<git2::Error>,
+        error: Unreadable,
     },
 }

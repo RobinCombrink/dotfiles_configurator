@@ -1,20 +1,24 @@
 use {
     crate::machine::clone_reading::CloneReadFailure,
-    git2::{FetchOptions, Repository, build::RepoBuilder},
+    git_reading::{Repository, Unreadable},
+    git2::{FetchOptions, build::RepoBuilder},
     std::{
         fs,
         io::ErrorKind,
         path::{Path, PathBuf},
-        sync::Arc,
     },
 };
 
+pub fn opened(clone_directory: &Path) -> Result<Repository, Unreadable> {
+    Repository::open_at(clone_directory)
+}
+
 pub fn is_shallow(clone_directory: &Path) -> Result<bool, CloneReadFailure> {
-    Repository::open(clone_directory)
-        .map(|clone| clone.is_shallow())
+    opened(clone_directory)
+        .and_then(|clone| clone.is_shallow())
         .map_err(|error| CloneReadFailure::Unopened {
             clone: clone_directory.to_path_buf(),
-            error: Arc::new(error),
+            error,
         })
 }
 

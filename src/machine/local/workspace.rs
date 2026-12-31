@@ -1,11 +1,12 @@
 use {
+    crate::machine::local::clone::opened,
     crate::machine::workspace_reading::{
         CrateListingFailure, Fingerprint, InferableBinary, MemberReading, MemberTree, ObjectHash,
         WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
     },
     configuration::{BinaryName, PackageName},
     git_names::Commit,
-    git_reading::{Tracking, Unreadable},
+    git_reading::{Presence, Tracking, Unreadable},
     git2::{ObjectType, Oid, Repository, Tree},
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -65,12 +66,8 @@ fn open(repository_path: &Path) -> Result<Repository, WorkspaceReadFailure> {
     })
 }
 
-fn reading_of(clone: &Path) -> Result<git_reading::Repository, Unreadable> {
-    git_reading::Repository::open_at(clone)
-}
-
 fn tracked_commit_of(clone: &Path) -> Result<Commit, WorkspaceReadFailure> {
-    let tracking = reading_of(clone)
+    let tracking = opened(clone)
         .and_then(|repository| repository.tracked_commit())
         .map_err(|error| WorkspaceReadFailure::CloneUnreadable {
             clone: clone.to_path_buf(),
@@ -85,11 +82,8 @@ fn tracked_commit_of(clone: &Path) -> Result<Commit, WorkspaceReadFailure> {
     }
 }
 
-pub fn resolve_commit(
-    repository_path: &Path,
-    revision: &Commit,
-) -> Result<(), WorkspaceReadFailure> {
-    commit_at(&open(repository_path)?, revision).map(|_| ())
+pub fn resolve_commit(repository_path: &Path, commit: &Commit) -> Result<Presence, Unreadable> {
+    opened(repository_path)?.presence(commit)
 }
 
 fn commit_at<'repository>(

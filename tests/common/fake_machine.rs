@@ -42,6 +42,7 @@ use {
     },
     estates::ReadAnswer,
     git_names::Commit,
+    git_reading::{Presence, RepositoryFault, Unreadable},
     reqwest::StatusCode,
     std::{
         cell::RefCell,
@@ -2258,31 +2259,28 @@ impl ReadMachine for FakeMachine {
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Commit,
-    ) -> Result<(), WorkspaceReadFailure> {
+        commit: &Commit,
+    ) -> Result<Presence, Unreadable> {
         let state = self.state.borrow();
         if state.unopenable_clones.contains(repository_path) {
-            return Err(WorkspaceReadFailure::CloneUnopened {
-                clone: repository_path.to_path_buf(),
-                error: Arc::new(git2::Error::from_str("could not find repository")),
+            return Err(Unreadable::Repository {
+                holding: repository_path.to_path_buf(),
+                fault: RepositoryFault::OwnedByAnotherUser,
             });
         }
         let at_its_head = state
             .cargo_workspaces
             .get(repository_path)
-            .is_some_and(|reading| reading.revision == *revision);
-        let held = (repository_path.to_path_buf(), revision.clone());
+            .is_some_and(|reading| reading.revision == *commit);
+        let held = (repository_path.to_path_buf(), commit.clone());
         if at_its_head
             || state.earlier_cargo_workspaces.contains_key(&held)
             || state.commits_in_clones.contains(&held)
         {
-            return Ok(());
+            return Ok(Presence::Present);
         }
 
-        Err(WorkspaceReadFailure::RevisionNotInClone {
-            revision: revision.clone(),
-            error: Arc::new(git2::Error::from_str("revspec not found")),
-        })
+        Ok(Presence::Absent)
     }
 
     fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure> {

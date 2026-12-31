@@ -39,6 +39,7 @@ use {
     estates::ReadAnswer,
     futures::StreamExt,
     git_names::Commit,
+    git_reading::{Presence, Unreadable},
     git2::{Cred, FetchOptions, RemoteCallbacks},
     platform::Platform,
     reqwest::{Client, header},
@@ -1005,9 +1006,9 @@ impl ReadMachine for LocalMachine<'_> {
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Commit,
-    ) -> Result<(), WorkspaceReadFailure> {
-        workspace::resolve_commit(repository_path, revision)
+        commit: &Commit,
+    ) -> Result<Presence, Unreadable> {
+        workspace::resolve_commit(repository_path, commit)
     }
 
     fn cargo_binaries_directory(&self) -> PathBuf {

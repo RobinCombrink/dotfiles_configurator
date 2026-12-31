@@ -4,13 +4,11 @@ use {
             member_currency::{Stamp, stamp_at},
             withdrawal::{Withdrawal, claimed_binary_files},
         },
-        machine::{
-            INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
-            workspace_reading::WorkspaceReadFailure,
-        },
+        machine::{INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION},
     },
     configuration::{BinaryName, GitHubRepository, Notice},
     git_names::Commit,
+    git_reading::{Presence, Unreadable},
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
@@ -42,7 +40,7 @@ pub enum DeclaredClone {
 pub(crate) fn attribution_of(
     stamp: &Stamp,
     clones: &[DeclaredClone],
-    resolve_commit: impl Fn(&Path, &Commit) -> Result<(), WorkspaceReadFailure>,
+    resolve_commit: impl Fn(&Path, &Commit) -> Result<Presence, Unreadable>,
 ) -> Attribution {
     let Stamp::Commit(commit) = stamp else {
         return Attribution::Unstamped;
@@ -61,13 +59,13 @@ pub(crate) fn attribution_of(
             continue;
         };
         match resolve_commit(clone_directory, commit) {
-            Ok(()) => {
+            Ok(Presence::Present) => {
                 return Attribution::Attributed {
                     workspace: workspace.clone(),
                     commit: commit.clone(),
                 };
             }
-            Err(WorkspaceReadFailure::RevisionNotInClone { .. }) => {}
+            Ok(Presence::NotACommit { .. } | Presence::Absent) => {}
             Err(_) => a_lookup_failed = true,
         }
     }
