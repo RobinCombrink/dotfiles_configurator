@@ -1,8 +1,8 @@
 use {
     super::*,
-    crate::machine::{Exited, ResolvedCargoSource, superseded_name},
+    crate::machine::{Exited, superseded_name},
     anyhow::bail,
-    configuration::CrateName,
+    configuration::{CargoPackage, CargoSource, CrateName, PackageCurrency},
     std::{cell::RefCell, collections::BTreeMap},
 };
 
@@ -21,10 +21,14 @@ fn succeeded() -> CommandOutput {
     said(Exited::Code(0), "")
 }
 
-fn installing_a_crate() -> DisplacingInvocation {
-    DisplacingInvocation::InstallCargoCrate {
-        crate_name: CrateName::from("toolbox"),
-        source: ResolvedCargoSource::Registry { version: None },
+fn installing_a_crate() -> CargoInstall {
+    CargoInstall {
+        package: CargoPackage {
+            crate_name: CrateName::from("toolbox"),
+            source: CargoSource::Registry {
+                version: PackageCurrency::Latest,
+            },
+        },
     }
 }
 

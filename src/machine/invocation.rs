@@ -5,7 +5,8 @@ use {
         workspace_reading::{Revision, WorkspaceReading},
     },
     configuration::{
-        BinaryName, CrateName, CrateVersion, DotnetToolId, McpServerName, Tool, WingetPackageId,
+        BinaryName, CargoPackage, CargoSource, CrateName, DotnetToolId, McpServerName,
+        PackageCurrency, Tool, WingetPackageId,
     },
     std::{
         collections::BTreeSet,
@@ -156,54 +157,40 @@ pub fn without_terminal_prompts() -> Vec<(String, String)> {
     vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())]
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResolvedCargoSource {
-    Registry { version: Option<CrateVersion> },
-    Path { path: PathBuf },
-}
-
 // ADR 0022
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DisplacingInvocation {
-    InstallCargoCrate {
-        crate_name: CrateName,
-        source: ResolvedCargoSource,
-    },
+pub struct CargoInstall {
+    pub package: CargoPackage,
 }
 
-impl DisplacingInvocation {
+impl CargoInstall {
     pub fn command_line(&self) -> CommandLine {
-        let DisplacingInvocation::InstallCargoCrate { crate_name, source } = self;
-        let mut arguments = vec![
-            "install".to_owned(),
-            "--locked".to_owned(),
-            "--force".to_owned(),
-        ];
-        match source {
-            ResolvedCargoSource::Registry { version } => {
-                if let Some(version) = version {
-                    arguments.extend(["--version".to_owned(), version.to_string()]);
-                }
-                arguments.push(crate_name.to_string());
-            }
-            ResolvedCargoSource::Path { path } => {
-                arguments.extend(["--path".to_owned(), path.display().to_string()]);
-            }
-        }
+        let of_the_source = match &self.package.source {
+            CargoSource::Registry {
+                version: PackageCurrency::Latest,
+            } => Vec::new(),
+            CargoSource::Registry {
+                version: PackageCurrency::Exactly(version),
+            } => vec!["--version".to_owned(), version.to_string()],
+            CargoSource::Path { path } => vec!["--path".to_owned(), path.display().to_string()],
+        };
+        let arguments = ["install", "--locked", "--force"]
+            .map(str::to_owned)
+            .into_iter()
+            .chain(of_the_source)
+            .chain([self.package.crate_name.to_string()])
+            .collect();
+
         CommandLine::of(Tool::Cargo.program(), arguments).within(cargo_environment(None))
     }
 
-    pub fn refused_destination(&self, output: &CommandOutput) -> Option<PathBuf> {
-        match self {
-            // 2026-08-06: cargo builds into a temporary directory beside the one it installs to
-            // and moves the result over the old binary, naming both paths when that move is
-            // denied. Observed on Windows 11 for claude-session.exe and tool-use-statistics.exe.
-            DisplacingInvocation::InstallCargoCrate { .. } => {
-                [&output.standard_error, &output.standard_output]
-                    .into_iter()
-                    .find_map(|text| destination_moved_to(text))
-            }
-        }
+    // 2026-08-06: cargo builds into a temporary directory beside the one it installs to and moves
+    // the result over the old binary, naming both paths when that move is denied. Observed on
+    // Windows 11 for claude-session.exe and tool-use-statistics.exe.
+    pub fn refused_destination(output: &CommandOutput) -> Option<PathBuf> {
+        [&output.standard_error, &output.standard_output]
+            .into_iter()
+            .find_map(|text| destination_moved_to(text))
     }
 }
 

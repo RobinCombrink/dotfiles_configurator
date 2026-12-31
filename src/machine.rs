@@ -54,8 +54,8 @@ pub use {
         PrivilegeRefusal,
     },
     invocation::{
-        DisplacingInvocation, MemberInstall, ReadInvocation, RecordUntracking, ResolvedCargoSource,
-        WorkspaceBuild, WorkspaceSource,
+        CargoInstall, MemberInstall, ReadInvocation, RecordUntracking, WorkspaceBuild,
+        WorkspaceSource,
     },
     package_commands::{
         DartBundleInUse, DartInstall, DotnetToolUpdate, FvmCommand, PackageCommand, UvCommand,
@@ -611,9 +611,9 @@ pub trait WriteMachine: ReadMachine {
         command: &FvmCommand,
     ) -> impl std::future::Future<Output = Result<Placement<Infallible>>>;
 
-    fn write_displacing(
+    fn install_cargo_package(
         &self,
-        invocation: &DisplacingInvocation,
+        install: &CargoInstall,
     ) -> impl std::future::Future<Output = Result<Placement<UnmovedProgram>>>;
 
     fn install_workspace_member(

@@ -2,13 +2,13 @@ use {
     crate::{
         configuration_source::WriteSource,
         machine::{
-            CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
-            DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
-            ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, MemberInstall, OsError,
-            PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
-            ReadMachine, RecordUntracking, SUPERSEDED_EXTENSION, Tool, UnmovedProgram,
-            UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE, VersionReportFailure,
-            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            CargoInstall, CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
+            DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch, ElevatedWork, Elevation,
+            Exited, FileReadFailure, FvmCommand, MemberInstall, OsError, PackageCommand, Placement,
+            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
+            SUPERSEDED_EXTENSION, Tool, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
+            VERSION_REPORT_DEADLINE, VersionReportFailure, WingetCommand, WingetObstacle,
+            WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             claude_mcp::{self, Removal},
@@ -1476,15 +1476,15 @@ impl WriteMachine for LocalMachine<'_> {
         self.run_package_command(command).await
     }
 
-    async fn write_displacing(
+    async fn install_cargo_package(
         &self,
-        invocation: &DisplacingInvocation,
+        install: &CargoInstall,
     ) -> Result<Placement<UnmovedProgram>> {
-        let command_line = invocation.command_line();
+        let command_line = install.command_line();
         let images = ImagesOnDisk {
             report: self.report,
         };
-        invocation
+        install
             .placement_over(&images, async || self.run(&command_line).await)
             .await
     }

@@ -3,20 +3,19 @@ use {
         convergence::{Change, Obstacle, SourceReadings, search_path_directory, symlink_location},
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
-            DartInstall, DisplacingInvocation, DotnetToolUpdate, Downloaded, FvmCommand,
-            MemberInstall, Placement, PrivilegeRefusal, Removal, ResolvedCargoSource,
-            UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, WingetCommand, WingetObstacle,
-            WorkspaceSource, WriteMachine,
+            CargoInstall, DartInstall, DotnetToolUpdate, Downloaded, FvmCommand, MemberInstall,
+            Placement, PrivilegeRefusal, Removal, UnmovedProgram, UnmovedPrograms, UvCommand,
+            UvObstacle, WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::MemberReading,
         },
     },
     anyhow::{Context, Result, anyhow, bail},
     configuration::{
-        Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer,
-        EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer, LinkSource,
-        MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary, RepositoryClone,
-        Resource, Symlink, UvToolPackage, WingetPackage,
+        Application, ApplicationSource, CargoPackage, ClaudeMcpServer, EnvironmentVariable,
+        FlutterSdkPackage, GitHubRepository, Installer, LinkSource, MachineManifest, Package,
+        PackageCurrency, Registration, ReleasedBinary, RepositoryClone, Resource, Symlink,
+        UvToolPackage, WingetPackage,
     },
     estates::ReadAnswer,
     std::{convert::Infallible, path::Path},
@@ -427,17 +426,9 @@ async fn converge_cargo_package(
     package: &CargoPackage,
     machine: &impl WriteMachine,
 ) -> Result<Placement<UnmovedProgram>> {
-    let source = match &package.source {
-        CargoSource::Registry { version } => ResolvedCargoSource::Registry {
-            version: version.exact().cloned(),
-        },
-        CargoSource::Path { path } => ResolvedCargoSource::Path { path: path.clone() },
-    };
-
     machine
-        .write_displacing(&DisplacingInvocation::InstallCargoCrate {
-            crate_name: package.crate_name.clone(),
-            source,
+        .install_cargo_package(&CargoInstall {
+            package: package.clone(),
         })
         .await
 }

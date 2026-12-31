@@ -3,6 +3,7 @@ use crate::machine::{
     Exited,
     workspace_reading::{Fingerprint, MemberReading, ObjectHash},
 };
+use configuration::CrateVersion;
 use std::collections::BTreeMap;
 
 fn cargo_said(standard_error: &str) -> CommandOutput {
@@ -13,17 +14,22 @@ fn cargo_said(standard_error: &str) -> CommandOutput {
     }
 }
 
-fn installing_a_crate() -> DisplacingInvocation {
-    installing(
-        "claude-session",
-        ResolvedCargoSource::Registry { version: None },
-    )
+fn newest_published() -> CargoSource {
+    CargoSource::Registry {
+        version: PackageCurrency::Latest,
+    }
 }
 
-fn installing(crate_name: &str, source: ResolvedCargoSource) -> DisplacingInvocation {
-    DisplacingInvocation::InstallCargoCrate {
-        crate_name: CrateName::from(crate_name),
-        source,
+fn installing_a_crate() -> CargoInstall {
+    installing("claude-session", newest_published())
+}
+
+fn installing(crate_name: &str, source: CargoSource) -> CargoInstall {
+    CargoInstall {
+        package: CargoPackage {
+            crate_name: CrateName::from(crate_name),
+            source,
+        },
     }
 }
 
@@ -37,7 +43,7 @@ fn a_denied_move_is_read_as_the_destination_rather_than_the_file_it_was_built_in
     );
 
     assert_eq!(
-        installing_a_crate().refused_destination(&output),
+        CargoInstall::refused_destination(&output),
         Some(PathBuf::from(
             "C:\\Users\\Alice\\.cargo\\bin\\claude-session.exe"
         ))
@@ -52,7 +58,7 @@ fn a_denied_move_whose_paths_wrapped_across_lines_still_names_its_destination() 
     );
 
     assert_eq!(
-        installing_a_crate().refused_destination(&output),
+        CargoInstall::refused_destination(&output),
         Some(PathBuf::from(
             "C:\\Users\\Alice\\.cargo\\bin\\claude-session.exe"
         ))
@@ -63,7 +69,7 @@ fn a_denied_move_whose_paths_wrapped_across_lines_still_names_its_destination() 
 fn a_failure_that_names_no_path_it_could_not_write_is_not_recovered_from_by_displacing() {
     let output = cargo_said("error: could not compile `claude-session` (bin \"claude-session\")");
 
-    assert_eq!(installing_a_crate().refused_destination(&output), None);
+    assert_eq!(CargoInstall::refused_destination(&output), None);
 }
 
 fn build_cache() -> PathBuf {
@@ -124,7 +130,7 @@ fn a_workspace_has_cargo_fetch_git_repositories_through_the_git_command_line() {
 
 #[test]
 fn a_crate_from_the_registry_is_left_to_build_where_cargo_would_put_it() {
-    let invocation = installing("ripgrep", ResolvedCargoSource::Registry { version: None });
+    let invocation = installing("ripgrep", newest_published());
 
     assert_eq!(
         value_of(&invocation.command_line().environment, "CARGO_TARGET_DIR"),
@@ -136,7 +142,7 @@ fn a_crate_from_the_registry_is_left_to_build_where_cargo_would_put_it() {
 fn a_crate_from_a_path_is_left_to_build_where_cargo_would_put_it() {
     let invocation = installing(
         "stop-gate",
-        ResolvedCargoSource::Path {
+        CargoSource::Path {
             path: PathBuf::from("C:\\Repositories\\dotfiles\\tools\\stop-gate"),
         },
     );
@@ -150,7 +156,7 @@ fn a_crate_from_a_path_is_left_to_build_where_cargo_would_put_it() {
 #[test]
 fn a_crate_from_the_registry_is_installed_by_name_with_the_lockfile_it_publishes() {
     assert_eq!(
-        installing("ripgrep", ResolvedCargoSource::Registry { version: None })
+        installing("ripgrep", newest_published())
             .command_line()
             .arguments,
         vec!["install", "--locked", "--force", "ripgrep"]
@@ -161,8 +167,8 @@ fn a_crate_from_the_registry_is_installed_by_name_with_the_lockfile_it_publishes
 fn a_crate_pinned_to_a_version_is_installed_at_exactly_that_version() {
     let arguments = installing(
         "cargo-mutants",
-        ResolvedCargoSource::Registry {
-            version: Some(CrateVersion::try_from("27.1.0").unwrap()),
+        CargoSource::Registry {
+            version: PackageCurrency::Exactly(CrateVersion::try_from("27.1.0").unwrap()),
         },
     )
     .command_line()
@@ -182,10 +188,10 @@ fn a_crate_pinned_to_a_version_is_installed_at_exactly_that_version() {
 }
 
 #[test]
-fn a_crate_from_a_directory_is_installed_by_that_directory_rather_than_by_name() {
+fn a_crate_from_a_directory_is_installed_by_its_name_from_that_directory() {
     let arguments = installing(
         "stop-gate",
-        ResolvedCargoSource::Path {
+        CargoSource::Path {
             path: PathBuf::from("C:\\Repositories\\dotfiles\\tools\\stop-gate"),
         },
     )
@@ -200,6 +206,7 @@ fn a_crate_from_a_directory_is_installed_by_that_directory_rather_than_by_name()
             "--force",
             "--path",
             "C:\\Repositories\\dotfiles\\tools\\stop-gate",
+            "stop-gate",
         ]
     );
 }

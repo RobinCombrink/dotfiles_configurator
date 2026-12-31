@@ -1,5 +1,5 @@
 use {
-    crate::machine::{CommandOutput, DisplacingInvocation, Placement, UnmovedProgram},
+    crate::machine::{CargoInstall, CommandOutput, Placement, UnmovedProgram},
     anyhow::Result,
     std::path::{Path, PathBuf},
 };
@@ -11,7 +11,7 @@ pub trait RunningImages {
     fn restore(&self, superseded: &Path, destination: &Path) -> Result<()>;
 }
 
-impl DisplacingInvocation {
+impl CargoInstall {
     // ADR 0022
     // 2026-12-30: with two programs of one crate running, `cargo install --force` names only the
     // first it could not replace and exits 101. Programs it had replaced by then stay replaced, and
@@ -31,7 +31,7 @@ impl DisplacingInvocation {
                 return Ok(Placement::Placed);
             }
 
-            let Some(destination) = self.refused_destination(&output) else {
+            let Some(destination) = Self::refused_destination(&output) else {
                 let failure = self.command_line().failure(&output);
                 return Err(displaced.restoring(images, failure));
             };

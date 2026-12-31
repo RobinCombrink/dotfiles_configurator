@@ -200,6 +200,19 @@ Feature: Applying a change set
     Then cargo holds "ripgrep" at "15.1.0" on Alice's machine
     And the machine is reported as converged
 
+  Scenario: A cargo package declared from a folder is installed from the crate that folder holds
+    Given Alice declares the cargo package "stop-gate" from the folder "tools/stop-gate"
+    And the folder "tools/stop-gate" holds the crate "stop-gate"
+    When Alice applies
+    Then the machine is reported as converged
+
+  Scenario: A cargo package declared from a folder holding another crate is reported as failed
+    Given Alice declares the cargo package "stop-gate" from the folder "tools/stop-gate"
+    And the folder "tools/stop-gate" holds the crate "session-mining"
+    When Alice applies
+    Then 1 resource is reported as failed
+    And the run reports a failure mentioning "could not find `stop-gate`"
+
   Scenario: A uv tool declaring an interpreter is installed into an environment built with it
     Given Alice declares the uv tool "serena-agent" built with Python "3.13"
     And the newest version of "serena-agent" that resolves is "1.7.0"

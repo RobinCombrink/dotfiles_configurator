@@ -5,24 +5,24 @@
 use {
     anyhow::{Result, anyhow, bail},
     configuration::{
-        Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
-        CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
-        FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest, McpServerName,
-        Migration, PresenceCheck, PythonInterpreter, ReleasedBinary, RepositoryClone, ShellCommand,
-        Tool, UvToolName, UvToolVersion, VariableName, VariableValue, Version, WingetPackageId,
-        WingetVersion,
+        Answer, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
+        ClaudeMcpServer, CloneDepth, CrateName, CrateVersion, DartPackage, DartPackageName,
+        DotnetToolId, DotnetToolVersion, FlutterVersion, GitHubRepository, Installer, MachineClass,
+        MachineManifest, McpServerName, Migration, PresenceCheck, PythonInterpreter,
+        ReleasedBinary, RepositoryClone, ShellCommand, Tool, UvToolName, UvToolVersion,
+        VariableName, VariableValue, Version, WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
-            Batched, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
-            DisplacingInvocation, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
-            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
-            HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
+            Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
+            DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch, ElevatedOutcome,
+            ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, HeadUnread,
+            MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
             ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Removal,
-            ResolvedCargoSource, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
-            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VersionReportFailure,
+            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -125,6 +125,8 @@ struct MachineState {
     workspace_builds_fail: bool,
     members_failing_to_build: BTreeSet<CrateName>,
     registry_crates: BTreeMap<CrateName, CrateVersion>,
+    crates_in_folders: BTreeMap<PathBuf, CrateName>,
+    folder_crates: BTreeMap<CrateName, PathBuf>,
     published_crates: BTreeMap<CrateName, CrateVersion>,
     crates_io_refusals: BTreeMap<CrateName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
@@ -925,12 +927,12 @@ impl FakeMachine {
         UnmovedPrograms::among(unmoved).map_or(Placement::Placed, Placement::Stopped)
     }
 
-    fn run_cargo(&self, invocation: &DisplacingInvocation) -> CommandOutput {
+    fn run_cargo(&self, install: &CargoInstall) -> CommandOutput {
         let mut state = self.state.borrow_mut();
         state.cargo_installs += 1;
         state.displacing_installs += 1;
 
-        let DisplacingInvocation::InstallCargoCrate { crate_name, source } = invocation;
+        let CargoPackage { crate_name, source } = &install.package;
         state
             .cargo_commands
             .push(CargoCommand::Installed(crate_name.clone()));
@@ -948,12 +950,30 @@ impl FakeMachine {
             };
         }
 
-        if let ResolvedCargoSource::Registry { version } = source {
-            let installed = version
-                .clone()
-                .or_else(|| state.published_crates.get(crate_name).cloned());
-            if let Some(installed) = installed {
-                state.registry_crates.insert(crate_name.clone(), installed);
+        match source {
+            CargoSource::Registry { version } => {
+                let installed = version
+                    .exact()
+                    .cloned()
+                    .or_else(|| state.published_crates.get(crate_name).cloned());
+                if let Some(installed) = installed {
+                    state.registry_crates.insert(crate_name.clone(), installed);
+                }
+            }
+            CargoSource::Path { path } => {
+                if state.crates_in_folders.get(path) != Some(crate_name) {
+                    // 2026-12-31: naming a crate the folder does not hold. cargo 1.99.1 on
+                    // Windows 11.
+                    return CommandOutput {
+                        exited: Exited::Code(101),
+                        standard_output: String::new(),
+                        standard_error: format!(
+                            "error: could not find `{crate_name}` in {} with version `*`",
+                            path.display()
+                        ),
+                    };
+                }
+                state.folder_crates.insert(crate_name.clone(), path.clone());
             }
         }
 
@@ -1345,6 +1365,13 @@ impl FakeMachine {
             .insert(crate_name.clone(), version.clone());
     }
 
+    pub fn hold_crate_in_folder(&self, folder: PathBuf, crate_name: &CrateName) {
+        self.state
+            .borrow_mut()
+            .crates_in_folders
+            .insert(folder, crate_name.clone());
+    }
+
     pub fn registry_crate_version(&self, crate_name: &CrateName) -> Option<CrateVersion> {
         self.state.borrow().registry_crates.get(crate_name).cloned()
     }
@@ -1621,6 +1648,8 @@ impl FakeMachine {
             workspace_builds_fail,
             members_failing_to_build,
             registry_crates,
+            crates_in_folders,
+            folder_crates,
             published_crates,
             crates_io_refusals,
             releases,
@@ -1672,7 +1701,7 @@ impl FakeMachine {
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
              {cargo_workspaces_once_deepened:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
              {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
-             {registry_crates:?}|\
+             {registry_crates:?}|{crates_in_folders:?}|{folder_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
              {clones:?}|{deepenings:?}|{shallow_clones:?}|{checkouts:?}|\
              {version_output_by_binary_path:?}|{user_search_path:?}|\
@@ -1764,6 +1793,15 @@ fn cargo_crate_listing(state: &MachineState) -> String {
                 .file_name()
         )
     });
+    let from_folders = state.folder_crates.iter().map(|(crate_name, folder)| {
+        format!(
+            "{crate_name} v0.1.0 ({}):\n    {}\n",
+            folder.display(),
+            BinaryName::try_from(crate_name.as_ref())
+                .expect("a binary name")
+                .file_name()
+        )
+    });
     let from_git = state.install_records.iter().map(|record| {
         let mut listed = format!(
             "{} v0.1.0 ({}#{}):\n",
@@ -1777,7 +1815,7 @@ fn cargo_crate_listing(state: &MachineState) -> String {
         listed
     });
 
-    registry.chain(from_git).collect()
+    registry.chain(from_folders).chain(from_git).collect()
 }
 
 fn uv_tool_listing(state: &MachineState) -> String {
@@ -2930,14 +2968,14 @@ impl WriteMachine for FakeMachine {
         .await
     }
 
-    async fn write_displacing(
+    async fn install_cargo_package(
         &self,
-        invocation: &DisplacingInvocation,
+        install: &CargoInstall,
     ) -> Result<Placement<UnmovedProgram>> {
-        let DisplacingInvocation::InstallCargoCrate { crate_name, .. } = invocation;
+        let crate_name = &install.package.crate_name;
         self.working_through(format!("cargo install {crate_name}"), async || {
-            invocation
-                .placement_over(self, async || Ok(self.run_cargo(invocation)))
+            install
+                .placement_over(self, async || Ok(self.run_cargo(install)))
                 .await
         })
         .await

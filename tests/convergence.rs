@@ -2009,6 +2009,32 @@ fn declare_pinned_cargo_package(world: &mut MachineWorld, crate_name: String, ve
         )));
 }
 
+#[given(expr = "Alice declares the cargo package {string} from the folder {string}")]
+fn declare_cargo_package_from_a_folder(
+    world: &mut MachineWorld,
+    crate_name: String,
+    folder: String,
+) {
+    world
+        .resources
+        .push(Resource::Package(configuration::Package::Cargo(
+            configuration::CargoPackage {
+                crate_name: CrateName::from(crate_name.as_str()),
+                source: configuration::CargoSource::Path {
+                    path: dotfiles_repository_path().join(folder),
+                },
+            },
+        )));
+}
+
+#[given(expr = "the folder {string} holds the crate {string}")]
+fn folder_holds_crate(world: &mut MachineWorld, folder: String, crate_name: String) {
+    world.machine.hold_crate_in_folder(
+        dotfiles_repository_path().join(folder),
+        &CrateName::from(crate_name.as_str()),
+    );
+}
+
 #[given(expr = "cargo holds {string} at {string} on Alice's machine")]
 fn cargo_holds_crate(world: &mut MachineWorld, crate_name: String, version: String) {
     world.machine.install_registry_crate(
