@@ -569,7 +569,8 @@ impl JsonSchema for VariableName {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "minLength": 1,
+            "pattern": r"\S",
+            "not": { "pattern": "^[Pp][Aa][Tt][Hh]$" },
             "description": "The name of a variable to set. Every name except Path, which a search \
                             path entry declares instead.",
         })
