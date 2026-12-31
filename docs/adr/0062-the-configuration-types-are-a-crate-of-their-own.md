@@ -14,7 +14,8 @@ nothing has to be compiled twice to prove it.
 `Version` lives in that crate too, because a released binary's declaration says which word of its
 output is a version, and the crate it belongs to is the lowest one that names it.
 
-The build script sets the Windows icon and does nothing else.
+The build script sets the Windows icon and does nothing else, and names the icon as the one file
+that reruns it. A build script that names no file is rerun by a change to any file in its package.
 
 ## Considered options
 
