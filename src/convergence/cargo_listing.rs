@@ -1,8 +1,8 @@
-use configuration::CrateName;
+use configuration::PackageName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledCrate {
-    pub crate_name: CrateName,
+    pub crate_name: PackageName,
     pub version: String,
     pub source: InstalledFrom,
     pub binary_files: Vec<String>,
@@ -83,7 +83,7 @@ fn crate_headed(heading: &str, binary_files: Vec<String>) -> Option<InstalledCra
     };
 
     Some(InstalledCrate {
-        crate_name: CrateName::from(name),
+        crate_name: PackageName::try_from(name).ok()?,
         version: version.strip_prefix('v')?.to_owned(),
         source,
         binary_files,

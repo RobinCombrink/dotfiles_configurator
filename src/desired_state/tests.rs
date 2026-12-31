@@ -628,7 +628,7 @@ fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
     let reading = crate::machine::workspace_reading::WorkspaceReading {
         revision: crate::machine::workspace_reading::Revision::from("a revision"),
         members: BTreeMap::from([(
-            CrateName::from("claude-session"),
+            PackageName::try_from("claude-session").expect("a package name"),
             crate::machine::workspace_reading::MemberReading {
                 directory: PathBuf::from("tools/claude-session"),
                 desired: crate::machine::workspace_reading::Fingerprint {

@@ -13,7 +13,7 @@ use {
     },
     anyhow::Result,
     configuration::{
-        Answer, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, GitHubRepository,
+        Answer, ClaudeMcpServer, CrateVersion, DartPackage, GitHubRepository, PackageName,
         PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
     },
     std::{
@@ -365,7 +365,7 @@ pub trait ReadMachine {
         &self,
         repository_path: &Path,
         revision: &Revision,
-    ) -> Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure>;
+    ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>;
 
     fn resolve_commit(
         &self,
@@ -428,7 +428,7 @@ pub trait ReadMachine {
 
     fn newest_published_crate(
         &self,
-        crate_name: &CrateName,
+        crate_name: &PackageName,
     ) -> impl std::future::Future<Output = Result<CrateVersion, CrateIndexReadFailure>>;
 
     // ADR 0016

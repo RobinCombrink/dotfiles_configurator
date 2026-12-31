@@ -4,7 +4,7 @@ use {
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
     configuration::{
-        BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Notice, Resource, Variable,
+        BinaryName, CargoWorkspace, EnvironmentVariable, Notice, PackageName, Resource, Variable,
         VariableName, VariableValue,
     },
     dotfiles_configurator::{
@@ -117,7 +117,7 @@ fn machine_holding(
                 .keys()
                 .map(|name| {
                     (
-                        CrateName::from(name.as_str()),
+                        PackageName::try_from(name.as_str()).expect("a package name"),
                         MemberReading {
                             directory: std::path::Path::new("tools").join(name),
                             desired: content_held_now(),

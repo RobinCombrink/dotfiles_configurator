@@ -21,7 +21,7 @@ fn source_listed_as(source: &str) -> InstalledFrom {
 #[test]
 fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_beneath_it() {
     let installed = |crate_name: &str, version: &str, source, binary_file: &str| InstalledCrate {
-        crate_name: CrateName::from(crate_name),
+        crate_name: PackageName::try_from(crate_name).expect("a package name"),
         version: version.to_owned(),
         source,
         binary_files: vec![binary_file.to_owned()],

@@ -1,6 +1,5 @@
 use {
-    cargo_names::PackageName,
-    configuration::{BinaryName, CrateName},
+    configuration::{BinaryName, PackageName},
     git_reading::{OffBranch, Unreadable, Why},
     serde::Deserialize,
     std::{
@@ -106,7 +105,7 @@ pub struct MemberReading {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceReading {
     pub revision: Revision,
-    pub members: BTreeMap<CrateName, MemberReading>,
+    pub members: BTreeMap<PackageName, MemberReading>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +128,7 @@ struct DeclaredBinary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberManifest {
-    pub name: CrateName,
+    pub name: PackageName,
     main_binary: BinaryName,
     declared_binaries: Vec<DeclaredBinary>,
 }
@@ -191,8 +190,8 @@ pub fn read_member_manifest(manifest: &str) -> Result<MemberManifest, MemberMani
     };
 
     Ok(MemberManifest {
-        name: CrateName::from(package.name.as_str()),
         main_binary: BinaryName::from(&package.name),
+        name: package.name,
         declared_binaries: document
             .binaries
             .into_iter()

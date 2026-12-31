@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::convergence::Lane,
-    configuration::{CargoPackage, CargoSource, CrateName, Package, Resource},
+    configuration::{CargoPackage, CargoSource, Package, PackageName, Resource},
 };
 
 #[test]
@@ -33,7 +33,7 @@ fn stop_gate() -> Entry {
     Entry::new(
         Lane::Cargo,
         &Resource::Package(Package::Cargo(CargoPackage {
-            crate_name: CrateName::from("stop-gate"),
+            crate_name: PackageName::try_from("stop-gate").expect("a package name"),
             source: CargoSource::Registry {
                 version: configuration::PackageCurrency::Latest,
             },
@@ -215,7 +215,7 @@ fn ripgrep() -> Entry {
     Entry::new(
         Lane::Cargo,
         &Resource::Package(Package::Cargo(CargoPackage {
-            crate_name: CrateName::from("ripgrep"),
+            crate_name: PackageName::try_from("ripgrep").expect("a package name"),
             source: CargoSource::Registry {
                 version: configuration::PackageCurrency::Latest,
             },

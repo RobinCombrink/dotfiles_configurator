@@ -3,7 +3,7 @@ use {
         CrateListingFailure, Fingerprint, InferableBinary, MemberReading, MemberTree, ObjectHash,
         Revision, WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
     },
-    configuration::{BinaryName, CrateName},
+    configuration::{BinaryName, PackageName},
     git_reading::{Tracking, Unreadable},
     git2::{Commit, ObjectType, Oid, Repository, Tree},
     std::{
@@ -48,7 +48,7 @@ pub fn read(repository_path: &Path) -> Result<Option<WorkspaceReading>, Workspac
 pub fn read_at(
     repository_path: &Path,
     revision: &Revision,
-) -> Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure> {
+) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
     let repository = open(repository_path)?;
 
     Ok(members_at(&repository, revision)?
@@ -107,7 +107,7 @@ fn commit_at<'repository>(
 fn members_at(
     repository: &Repository,
     revision: &Revision,
-) -> Result<BTreeMap<CrateName, MemberAtRevision>, WorkspaceReadFailure> {
+) -> Result<BTreeMap<PackageName, MemberAtRevision>, WorkspaceReadFailure> {
     let commit = commit_at(repository, revision)?;
     let tree = commit
         .tree()

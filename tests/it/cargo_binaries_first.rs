@@ -6,7 +6,7 @@ use {
         fake_machine::{FakeMachine, filesystem_root},
     },
     configuration::{
-        BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Resource, Variable,
+        BinaryName, CargoWorkspace, EnvironmentVariable, PackageName, Resource, Variable,
         VariableName, VariableValue,
     },
     dotfiles_configurator::{
@@ -98,7 +98,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
         WorkspaceReading {
             revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
             members: BTreeMap::from([(
-                CrateName::from("gh-routed"),
+                PackageName::try_from("gh-routed").expect("a package name"),
                 MemberReading {
                     directory: std::path::PathBuf::from("tools/gh-routed"),
                     desired: Fingerprint {

@@ -2,10 +2,10 @@ use {
     crate::{
         estate::WithinTheRepository,
         names::{
-            ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName, DotnetToolId,
+            ApplicationName, BinaryName, CrateVersion, DartPackageName, DotnetToolId,
             DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
-            McpServerName, PythonInterpreter, RepositoryName, RepositorySubdirectory, UvToolName,
-            UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
+            McpServerName, PackageName, PythonInterpreter, RepositoryName, RepositorySubdirectory,
+            UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
         },
         package_currency::PackageCurrency,
         presence_check::PresenceCheck,
@@ -812,7 +812,7 @@ impl JsonSchema for DartReference {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CargoPackage {
-    pub crate_name: CrateName,
+    pub crate_name: PackageName,
     pub source: CargoSource,
 }
 

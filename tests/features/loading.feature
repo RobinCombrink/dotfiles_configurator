@@ -149,6 +149,14 @@ Feature: Loading a configuration
     Then loading is refused
     And the refusal mentions "^27"
 
+  Scenario: A cargo package named as Cargo names none is refused
+    Given Alice has a configuration declaring the cargo package "2fast" at "27.1.0"
+    And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"
+    When Alice loads her configurations for a personal machine
+    Then loading is refused
+    And the refusal mentions "2fast"
+    And the refusal mentions "starts with a letter or `_` and holds only letters, digits, `-` and `_`"
+
   Scenario: A .NET tool pinned to a version that does not parse is refused
     Given Alice has a configuration declaring the .NET tool "dotnet-stryker" at "5.0"
     And Alice has a configuration for personal machines linking ".npmrc" to "npm/.npmrc"

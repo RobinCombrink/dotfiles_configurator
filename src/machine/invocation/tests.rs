@@ -27,7 +27,7 @@ fn installing_a_crate() -> CargoInstall {
 fn installing(crate_name: &str, source: CargoSource) -> CargoInstall {
     CargoInstall {
         package: CargoPackage {
-            crate_name: CrateName::from(crate_name),
+            crate_name: PackageName::try_from(crate_name).expect("a package name"),
             source,
         },
     }
@@ -91,7 +91,7 @@ fn workspace_source() -> WorkspaceSource {
 fn installing_the_member(crate_name: &str) -> MemberInstall {
     MemberInstall {
         source: workspace_source(),
-        crate_name: CrateName::from(crate_name),
+        crate_name: PackageName::try_from(crate_name).expect("a package name"),
         directory: PathBuf::from("tools/a-directory-of-another-name"),
     }
 }
@@ -264,7 +264,7 @@ fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
                     dependency_subtrees: BTreeMap::new(),
                 };
                 (
-                    CrateName::from(*name),
+                    PackageName::try_from(*name).expect("a package name"),
                     MemberReading {
                         directory: Path::new("tools").join(name),
                         desired: fingerprint,
@@ -276,8 +276,11 @@ fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
     }
 }
 
-fn changed(members: &[&str]) -> Vec<CrateName> {
-    members.iter().map(|name| CrateName::from(*name)).collect()
+fn changed(members: &[&str]) -> Vec<PackageName> {
+    members
+        .iter()
+        .map(|name| PackageName::try_from(*name).expect("a package name"))
+        .collect()
 }
 
 #[test]

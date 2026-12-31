@@ -1,7 +1,7 @@
 use {super::*, proptest::prelude::*};
 
-fn ripgrep() -> CrateName {
-    CrateName::from("ripgrep")
+fn ripgrep() -> PackageName {
+    PackageName::try_from("ripgrep").expect("a package name")
 }
 
 #[test]

@@ -10,7 +10,7 @@ use {
             },
         },
     },
-    configuration::{BinaryName, CrateName, path_folding},
+    configuration::{BinaryName, PackageName, path_folding},
     std::{
         collections::{BTreeMap, BTreeSet},
         fmt::Display,
@@ -145,14 +145,14 @@ pub(crate) fn stamp_at(binary: &BinaryName, path: &Path, machine: &impl ReadMach
     }
 }
 
-pub type OwnCopies = BTreeMap<CrateName, Vec<(BinaryName, OwnCopy)>>;
+pub type OwnCopies = BTreeMap<PackageName, Vec<(BinaryName, OwnCopy)>>;
 
 pub fn own_copies_of(
     reading: &WorkspaceReading,
     repository_path: &Path,
     machine: &impl ReadMachine,
 ) -> OwnCopies {
-    let stamps: BTreeMap<CrateName, Vec<(BinaryName, Option<Stamp>)>> = reading
+    let stamps: BTreeMap<PackageName, Vec<(BinaryName, Option<Stamp>)>> = reading
         .members
         .iter()
         .map(|(crate_name, member)| {
@@ -173,14 +173,16 @@ pub fn own_copies_of(
             Some(_) | None => None,
         })
         .collect();
-    let builds: BTreeMap<Revision, Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure>> =
-        stamped_commits
-            .into_iter()
-            .map(|commit| {
-                let members = machine.read_cargo_workspace_at(repository_path, commit);
-                (commit.clone(), members)
-            })
-            .collect();
+    let builds: BTreeMap<
+        Revision,
+        Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>,
+    > = stamped_commits
+        .into_iter()
+        .map(|commit| {
+            let members = machine.read_cargo_workspace_at(repository_path, commit);
+            (commit.clone(), members)
+        })
+        .collect();
 
     stamps
         .into_iter()
@@ -212,9 +214,9 @@ pub fn own_copies_of(
 
 fn built_at(
     commit: &Revision,
-    crate_name: &CrateName,
+    crate_name: &PackageName,
     desired: &Fingerprint,
-    builds: &BTreeMap<Revision, Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure>>,
+    builds: &BTreeMap<Revision, Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>>,
 ) -> OwnCopy {
     let members = match &builds[commit] {
         Ok(members) => members,

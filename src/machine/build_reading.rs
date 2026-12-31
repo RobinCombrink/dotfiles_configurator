@@ -1,6 +1,6 @@
 use {
     crate::machine::WorkspaceBuild,
-    configuration::{BinaryName, CrateName},
+    configuration::{BinaryName, PackageName},
     serde::Deserialize,
     std::{collections::BTreeMap, path::PathBuf},
 };
@@ -10,7 +10,7 @@ mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltMember {
-    pub crate_name: CrateName,
+    pub crate_name: PackageName,
     pub binaries: Vec<PathBuf>,
 }
 
@@ -120,7 +120,7 @@ impl BuiltBinaries {
             .collect()
     }
 
-    fn executable_of(&self, crate_name: &CrateName, binary: &BinaryName) -> Option<PathBuf> {
+    fn executable_of(&self, crate_name: &PackageName, binary: &BinaryName) -> Option<PathBuf> {
         self.0
             .get(&(crate_name.to_string(), binary.to_string()))
             .cloned()

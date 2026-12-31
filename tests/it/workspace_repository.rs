@@ -1,5 +1,5 @@
 use {
-    configuration::{BinaryName, CrateName},
+    configuration::{BinaryName, PackageName},
     dotfiles_configurator::machine::{
         clone_reading::CloneReadFailure,
         local::{clone, workspace},
@@ -169,7 +169,7 @@ fn built_from_what_the_workspace_holds(
     crate_name: &str,
     built_from: &Revision,
 ) -> bool {
-    let crate_name = CrateName::from(crate_name);
+    let crate_name = PackageName::try_from(crate_name).expect("a package name");
     let reading = workspace::read(repository.path()).unwrap().unwrap();
     let built = workspace::read_at(repository.path(), built_from).unwrap();
 
@@ -508,8 +508,16 @@ fn a_member_that_builds_no_binary_is_not_reported_as_a_member() {
 
     let reading = workspace::read(repository.path()).unwrap().unwrap();
 
-    assert!(reading.members.contains_key(&CrateName::from("alpha")));
-    assert!(!reading.members.contains_key(&CrateName::from("beta")));
+    assert!(
+        reading
+            .members
+            .contains_key(&PackageName::try_from("alpha").expect("a package name"))
+    );
+    assert!(
+        !reading
+            .members
+            .contains_key(&PackageName::try_from("beta").expect("a package name"))
+    );
 }
 
 #[test]
@@ -616,7 +624,8 @@ fn a_member_is_read_with_every_binary_it_declares() {
 
     let reading = workspace::read(repository.path()).unwrap().unwrap();
 
-    let binaries: Vec<String> = reading.members[&CrateName::from("mining")]
+    let binaries: Vec<String> = reading.members
+        [&PackageName::try_from("mining").expect("a package name")]
         .binaries
         .iter()
         .map(BinaryName::to_string)
@@ -665,7 +674,11 @@ fn a_member_holding_no_binaries_directory_is_read_rather_than_refused() {
 
     let reading = workspace::read(repository.path()).unwrap().unwrap();
 
-    assert!(reading.members.contains_key(&CrateName::from("alpha")));
+    assert!(
+        reading
+            .members
+            .contains_key(&PackageName::try_from("alpha").expect("a package name"))
+    );
 }
 
 #[test]
@@ -711,7 +724,7 @@ fn every_directory_under_a_parent_holding_a_manifest_at_the_tracked_revision_is_
 
     let reading = workspace::read(repository.path()).unwrap().unwrap();
 
-    let members: Vec<String> = reading.members.keys().map(CrateName::to_string).collect();
+    let members: Vec<String> = reading.members.keys().map(PackageName::to_string).collect();
     assert_eq!(members, vec!["a", "b"]);
 }
 

@@ -8,7 +8,7 @@ description = "A configuration as it is written down: which machines it is for, 
 
 [dependencies]
 anyhow.workspace = true
-cargo-names = { path = "../cargo-names" }
+cargo-names = { path = "../cargo-names", features = ["schema"] }
 estates = { path = "../estates", features = ["schema"] }
 git-names = { path = "../../shared/git-names" }
 github-owner = { path = "../github-owner", features = ["schema"] }

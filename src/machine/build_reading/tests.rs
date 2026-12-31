@@ -27,7 +27,7 @@ fn workspace_of(members: &[(&str, &[&str])]) -> WorkspaceReading {
             .iter()
             .map(|(name, binaries)| {
                 (
-                    CrateName::from(*name),
+                    PackageName::try_from(*name).expect("a package name"),
                     MemberReading {
                         directory: std::path::Path::new("tools").join(name),
                         desired: Fingerprint {
@@ -55,7 +55,9 @@ fn members_built(
     let build = WorkspaceBuild::of(
         PathBuf::from("C:/clones/tools"),
         workspace,
-        changed.iter().map(|name| CrateName::from(*name)),
+        changed
+            .iter()
+            .map(|name| PackageName::try_from(*name).expect("a package name")),
     )
     .expect("a member to build");
 
@@ -66,7 +68,7 @@ fn members_built(
 
 fn stop_gate_built_into(executable: &str) -> Vec<BuiltMember> {
     vec![BuiltMember {
-        crate_name: CrateName::from("stop-gate"),
+        crate_name: PackageName::try_from("stop-gate").expect("a package name"),
         binaries: vec![PathBuf::from(executable)],
     }]
 }

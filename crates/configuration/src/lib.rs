@@ -32,10 +32,10 @@ pub use {
     identity::{Identity, LinkPath},
     migration::Migration,
     names::{
-        ApplicationName, BinaryName, ConfigurationName, CrateName, CrateVersion, DartPackageName,
+        ApplicationName, BinaryName, ConfigurationName, CrateVersion, DartPackageName,
         DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
-        McpServerName, PythonInterpreter, RepositoryName, RepositorySubdirectory, UvToolName,
-        UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
+        McpServerName, PackageName, PythonInterpreter, RepositoryName, RepositorySubdirectory,
+        UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
     },
     package_currency::PackageCurrency,
     presence_check::{Answer, AnsweringCandidate, Candidates, PresenceCheck},

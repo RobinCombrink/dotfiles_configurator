@@ -5,8 +5,8 @@ use {
     },
     configuration::{
         Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
-        CrateName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource,
-        Migration, Notice, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
+        DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource, Migration,
+        Notice, PackageName, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
         SearchPathDirectory, SearchPathEntry, Selector, Tool,
     },
     estates::{Directory, DirectoryRefused, Estates, Read, ReadAnswer, Subject},
@@ -232,7 +232,7 @@ impl ResolvedWorkspace {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceMember {
-    crate_name: CrateName,
+    crate_name: PackageName,
     repository: GitHubRepository,
     origin: WorkspaceOrigin,
 }
@@ -244,7 +244,7 @@ impl WorkspaceMember {
             && self.origin.resolves_alike(&other.origin)
     }
 
-    pub fn crate_name(&self) -> &CrateName {
+    pub fn crate_name(&self) -> &PackageName {
         &self.crate_name
     }
 

@@ -2,7 +2,7 @@ use {
     super::*,
     crate::machine::{Exited, superseded_name},
     anyhow::bail,
-    configuration::{CargoPackage, CargoSource, CrateName, PackageCurrency},
+    configuration::{CargoPackage, CargoSource, PackageCurrency, PackageName},
     std::{cell::RefCell, collections::BTreeMap},
 };
 
@@ -24,7 +24,7 @@ fn succeeded() -> CommandOutput {
 fn installing_a_crate() -> CargoInstall {
     CargoInstall {
         package: CargoPackage {
-            crate_name: CrateName::from("toolbox"),
+            crate_name: PackageName::try_from("toolbox").expect("a package name"),
             source: CargoSource::Registry {
                 version: PackageCurrency::Latest,
             },

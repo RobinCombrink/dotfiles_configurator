@@ -32,8 +32,8 @@ use {
     anyhow::{Context, Result, anyhow, bail},
     child_answer::search_path::{executable_extensions, find_program},
     configuration::{
-        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateName,
-        CrateVersion, DartPackage, GitHubRepository, Installer, Migration, PresenceCheck,
+        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateVersion,
+        DartPackage, GitHubRepository, Installer, Migration, PackageName, PresenceCheck,
         ReleasedBinary, RepositoryClone, ShellCommand, VariableName, VariableValue,
     },
     estates::ReadAnswer,
@@ -997,7 +997,7 @@ impl ReadMachine for LocalMachine<'_> {
         &self,
         repository_path: &Path,
         revision: &Revision,
-    ) -> Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure> {
+    ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
         workspace::read_at(repository_path, revision)
     }
 
@@ -1116,7 +1116,7 @@ impl ReadMachine for LocalMachine<'_> {
 
     async fn newest_published_crate(
         &self,
-        crate_name: &CrateName,
+        crate_name: &PackageName,
     ) -> Result<CrateVersion, CrateIndexReadFailure> {
         let address = format!(
             "{}/{}",

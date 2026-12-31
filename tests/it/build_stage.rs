@@ -6,8 +6,8 @@ use {
         fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     },
     configuration::{
-        BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package, PackageCurrency,
-        Resource, WingetPackage,
+        BinaryName, CargoPackage, CargoSource, CargoWorkspace, Package, PackageCurrency,
+        PackageName, Resource, WingetPackage,
     },
     dotfiles_configurator::{
         convergence::ApplyOutcome,
@@ -49,7 +49,7 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
                 .iter()
                 .map(|(name, _)| {
                     (
-                        CrateName::from(*name),
+                        PackageName::try_from(*name).expect("a package name"),
                         MemberReading {
                             directory: Path::new("tools").join(name),
                             desired: content_held_now(),
@@ -93,16 +93,19 @@ fn built(members: &[&str]) -> CargoCommand {
     CargoCommand::Built {
         clone_directory: dotfiles_repository_path(),
         revision: Revision::from(REVISION),
-        members: members.iter().map(|name| CrateName::from(*name)).collect(),
+        members: members
+            .iter()
+            .map(|name| PackageName::try_from(*name).expect("a package name"))
+            .collect(),
     }
 }
 
 fn installed(crate_name: &str) -> CargoCommand {
-    CargoCommand::Installed(CrateName::from(crate_name))
+    CargoCommand::Installed(PackageName::try_from(crate_name).expect("a package name"))
 }
 
 fn placed(crate_name: &str) -> CargoCommand {
-    CargoCommand::Placed(CrateName::from(crate_name))
+    CargoCommand::Placed(PackageName::try_from(crate_name).expect("a package name"))
 }
 
 fn builds_and_installs(machine: &FakeMachine) -> Vec<CargoCommand> {
@@ -212,7 +215,7 @@ async fn a_crate_from_outside_any_workspace_installs_with_no_build_or_reaping_be
         installed_from_what_the_workspace_holds_now(),
     )]);
     let ripgrep = Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: CrateName::from("ripgrep"),
+        crate_name: PackageName::try_from("ripgrep").expect("a package name"),
         source: CargoSource::Registry {
             version: PackageCurrency::Latest,
         },
@@ -283,7 +286,7 @@ async fn a_member_install_runs_cargo_untracked_into_staging_and_never_where_carg
 async fn a_crate_from_the_registry_still_installs_where_cargo_installs() {
     let machine = machine_holding_the_workspace(&[]);
     let ripgrep = Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: CrateName::from("ripgrep"),
+        crate_name: PackageName::try_from("ripgrep").expect("a package name"),
         source: CargoSource::Registry {
             version: PackageCurrency::Latest,
         },

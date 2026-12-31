@@ -1085,7 +1085,7 @@ async fn every_line_a_child_writes_while_converging_an_entry_reaches_the_log_pre
     let stop_gate = Entry::new(
         Lane::Cargo,
         &Resource::Package(Package::Cargo(CargoPackage {
-            crate_name: CrateName::from("stop-gate"),
+            crate_name: PackageName::try_from("stop-gate").expect("a package name"),
             source: CargoSource::Registry {
                 version: configuration::PackageCurrency::Latest,
             },

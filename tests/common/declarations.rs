@@ -213,7 +213,7 @@ pub fn reporting_its_version_in_the_second_word(
 
 pub fn cargo_package(crate_name: &str) -> Resource {
     Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: crate_name.into(),
+        crate_name: crate_name.try_into().expect("a package name"),
         source: CargoSource::Registry {
             version: PackageCurrency::Latest,
         },

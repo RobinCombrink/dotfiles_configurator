@@ -9,10 +9,10 @@ use {
     configuration::Requirement,
     configuration::{
         Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
-        CargoWorkspace, ClaudeMcpServer, Command, CrateName, EnvironmentVariable, Installer,
-        LinkSource, McpScope, McpServerName, Package, PackageCurrency, PresenceCheck, Registration,
-        ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion, Variable,
-        VariableName, VariableValue, Version, WingetPackage,
+        CargoWorkspace, ClaudeMcpServer, Command, EnvironmentVariable, Installer, LinkSource,
+        McpScope, McpServerName, Package, PackageCurrency, PackageName, PresenceCheck,
+        Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
+        Variable, VariableName, VariableValue, Version, WingetPackage,
     },
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
@@ -75,7 +75,7 @@ fn one_entry_of_every_kind() -> Vec<Resource> {
     vec![
         Resource::Repository(named_repository(NOTES_REPOSITORY).into()),
         Resource::Package(Package::Cargo(CargoPackage {
-            crate_name: CrateName::from("ripgrep"),
+            crate_name: PackageName::try_from("ripgrep").expect("a package name"),
             source: CargoSource::Registry {
                 version: PackageCurrency::Latest,
             },
@@ -121,7 +121,7 @@ fn machine_lacking_every_entry() -> FakeMachine {
         WorkspaceReading {
             revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
             members: BTreeMap::from([(
-                CrateName::from("claude-session"),
+                PackageName::try_from("claude-session").expect("a package name"),
                 MemberReading {
                     directory: std::path::PathBuf::from("tools/claude-session"),
                     desired: Fingerprint {

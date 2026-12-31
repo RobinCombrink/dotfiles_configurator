@@ -1,5 +1,5 @@
 use {
-    configuration::CrateName,
+    configuration::PackageName,
     std::{
         collections::BTreeSet,
         ffi::{OsStr, OsString},
@@ -32,7 +32,7 @@ impl CloneName {
         build_cache.join(source)
     }
 
-    pub fn staging_directory_in(&self, build_cache: &Path, crate_name: &CrateName) -> PathBuf {
+    pub fn staging_directory_in(&self, build_cache: &Path, crate_name: &PackageName) -> PathBuf {
         let mut staging = self.0.clone();
         staging.push(format!("-staging-{crate_name}"));
         build_cache.join(staging)

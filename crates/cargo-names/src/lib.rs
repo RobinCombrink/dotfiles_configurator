@@ -88,6 +88,24 @@ impl AsRef<str> for PackageName {
     }
 }
 
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for PackageName {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "PackageName".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        concat!(module_path!(), "::PackageName").into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "description": "The name Cargo knows a crate by.",
+        })
+    }
+}
+
 /// The bare name of a binary, without the suffix its platform gives the file: never empty, and
 /// never holding a path separator, so one binary compares equal to itself wherever it is read.
 ///

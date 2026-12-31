@@ -9,20 +9,20 @@ use {
         },
         reporting::{Entry, EntryOutcome, RunReport},
     },
-    configuration::CrateName,
+    configuration::PackageName,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
     },
 };
 
-pub type BuiltMembers = BTreeMap<(PathBuf, CrateName), BuiltMember>;
+pub type BuiltMembers = BTreeMap<(PathBuf, PackageName), BuiltMember>;
 
 pub fn workspace_builds<'readings, 'change>(
     changes: impl IntoIterator<Item = &'change Change>,
     readings: &'readings SourceReadings,
 ) -> Vec<WorkspaceBuild<'readings>> {
-    let mut changed: BTreeMap<PathBuf, BTreeSet<CrateName>> = BTreeMap::new();
+    let mut changed: BTreeMap<PathBuf, BTreeSet<PackageName>> = BTreeMap::new();
     for change in changes {
         let ChangeSetResource::Member(member) = &change.resource else {
             continue;

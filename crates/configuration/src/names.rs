@@ -115,7 +115,7 @@ name!(
     ApplicationName
 );
 
-pub use cargo_names::BinaryName;
+pub use cargo_names::{BinaryName, PackageName};
 
 name!(
     #[schemars(description = "The identifier winget knows a package by.")]
@@ -128,11 +128,6 @@ name!(
                        whole rather than read as a semantic version."
     )]
     WingetVersion
-);
-
-name!(
-    #[schemars(description = "The name Cargo knows a crate by.")]
-    CrateName
 );
 
 /// The one version of a registry crate a configuration pins, which is never a requirement that

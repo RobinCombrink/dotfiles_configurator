@@ -1,5 +1,5 @@
 use {
-    configuration::{CrateName, CrateVersion},
+    configuration::{CrateVersion, PackageName},
     reqwest::StatusCode,
     serde::Deserialize,
     std::sync::Arc,
@@ -11,26 +11,26 @@ pub const SPARSE_INDEX: &str = "https://index.crates.io";
 pub enum CrateIndexReadFailure {
     #[error("Could not ask crates.io for {crate_name}: {error}")]
     Unasked {
-        crate_name: CrateName,
+        crate_name: PackageName,
         #[source]
         error: Arc<reqwest::Error>,
     },
     #[error("crates.io holds no crate named {crate_name}")]
-    NoCrateNamed { crate_name: CrateName },
+    NoCrateNamed { crate_name: PackageName },
     #[error("crates.io refused to list {crate_name}: {status}")]
     Refused {
-        crate_name: CrateName,
+        crate_name: PackageName,
         status: StatusCode,
     },
     #[error("Could not read what crates.io lists for {crate_name}: {error}")]
     ListingUnread {
-        crate_name: CrateName,
+        crate_name: PackageName,
         #[source]
         error: Arc<reqwest::Error>,
     },
     #[error("the crates.io index entry for {crate_name} could not be read: {error}")]
     EntryUnparsed {
-        crate_name: CrateName,
+        crate_name: PackageName,
         #[source]
         error: Arc<serde_json::Error>,
     },
@@ -38,25 +38,25 @@ pub enum CrateIndexReadFailure {
         "the crates.io index lists {crate_name} at {listed:?}, which is not a version: {error}"
     )]
     ListsAnUnreadableVersion {
-        crate_name: CrateName,
+        crate_name: PackageName,
         listed: String,
         #[source]
         error: Arc<semver::Error>,
     },
     #[error("crates.io lists no release of {crate_name} that is neither yanked nor a pre-release")]
-    NoRelease { crate_name: CrateName },
+    NoRelease { crate_name: PackageName },
 }
 
 /// The file of the crates.io sparse index that lists every published version of a crate.
 ///
 /// ```
-/// # use {configuration::CrateName, dotfiles_configurator::machine::crate_index_reading::index_file_of};
-/// assert_eq!(index_file_of(&CrateName::from("a")), "1/a");
-/// assert_eq!(index_file_of(&CrateName::from("jq")), "2/jq");
-/// assert_eq!(index_file_of(&CrateName::from("Cfg")), "3/c/cfg");
-/// assert_eq!(index_file_of(&CrateName::from("ripgrep")), "ri/pg/ripgrep");
+/// # use {configuration::PackageName, dotfiles_configurator::machine::crate_index_reading::index_file_of};
+/// assert_eq!(index_file_of(&PackageName::try_from("a").expect("a package name")), "1/a");
+/// assert_eq!(index_file_of(&PackageName::try_from("jq").expect("a package name")), "2/jq");
+/// assert_eq!(index_file_of(&PackageName::try_from("Cfg").expect("a package name")), "3/c/cfg");
+/// assert_eq!(index_file_of(&PackageName::try_from("ripgrep").expect("a package name")), "ri/pg/ripgrep");
 /// ```
-pub fn index_file_of(crate_name: &CrateName) -> String {
+pub fn index_file_of(crate_name: &PackageName) -> String {
     let name = crate_name.as_ref().to_ascii_lowercase();
 
     match name.len() {
@@ -69,7 +69,7 @@ pub fn index_file_of(crate_name: &CrateName) -> String {
 
 // 2026-10-06: a crate crates.io does not hold answered 404.
 pub fn listing_answered_with(
-    crate_name: &CrateName,
+    crate_name: &PackageName,
     status: StatusCode,
 ) -> Result<(), CrateIndexReadFailure> {
     if status == StatusCode::NOT_FOUND {
@@ -95,7 +95,7 @@ struct ListedVersion {
 // 2026-10-06: `https://index.crates.io/ri/pg/ripgrep` held one JSON object per line, one per
 // published version, carrying the version as `vers` and a boolean `yanked`.
 pub fn newest_listed(
-    crate_name: &CrateName,
+    crate_name: &PackageName,
     index_file: &str,
 ) -> Result<CrateVersion, CrateIndexReadFailure> {
     let mut newest: Option<semver::Version> = None;

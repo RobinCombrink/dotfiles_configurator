@@ -5,8 +5,8 @@ use {
         workspace_reading::{Revision, WorkspaceReading},
     },
     configuration::{
-        BinaryName, CargoPackage, CargoSource, CrateName, DotnetToolId, McpServerName,
-        PackageCurrency, Tool, WingetPackageId,
+        BinaryName, CargoPackage, CargoSource, DotnetToolId, McpServerName, PackageCurrency,
+        PackageName, Tool, WingetPackageId,
     },
     std::{
         collections::BTreeSet,
@@ -197,7 +197,7 @@ impl CargoInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberInstall {
     pub source: WorkspaceSource,
-    pub crate_name: CrateName,
+    pub crate_name: PackageName,
     pub directory: PathBuf,
 }
 
@@ -288,16 +288,16 @@ impl WorkspaceSource {
 pub struct WorkspaceBuild<'reading> {
     source: WorkspaceSource,
     reading: &'reading WorkspaceReading,
-    members: BTreeSet<CrateName>,
+    members: BTreeSet<PackageName>,
 }
 
 impl<'reading> WorkspaceBuild<'reading> {
     pub fn of(
         clone_directory: PathBuf,
         reading: &'reading WorkspaceReading,
-        changed: impl IntoIterator<Item = CrateName>,
+        changed: impl IntoIterator<Item = PackageName>,
     ) -> Option<Self> {
-        let members: BTreeSet<CrateName> = changed.into_iter().collect();
+        let members: BTreeSet<PackageName> = changed.into_iter().collect();
         if members.is_empty() {
             return None;
         }
@@ -313,11 +313,13 @@ impl<'reading> WorkspaceBuild<'reading> {
         &self.source
     }
 
-    pub fn members(&self) -> &BTreeSet<CrateName> {
+    pub fn members(&self) -> &BTreeSet<PackageName> {
         &self.members
     }
 
-    pub fn binaries_by_member(&self) -> impl Iterator<Item = (&CrateName, &BTreeSet<BinaryName>)> {
+    pub fn binaries_by_member(
+        &self,
+    ) -> impl Iterator<Item = (&PackageName, &BTreeSet<BinaryName>)> {
         self.reading
             .members
             .iter()
@@ -343,7 +345,7 @@ impl<'reading> WorkspaceBuild<'reading> {
 
 impl Display for WorkspaceBuild<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let members: Vec<String> = self.members.iter().map(CrateName::to_string).collect();
+        let members: Vec<String> = self.members.iter().map(PackageName::to_string).collect();
         write!(
             formatter,
             "{} at {} in {}",

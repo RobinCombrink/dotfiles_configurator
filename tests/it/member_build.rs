@@ -1,6 +1,6 @@
 use {
     crate::declarations::Reporting,
-    configuration::CrateName,
+    configuration::PackageName,
     dotfiles_configurator::{
         machine::{
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
@@ -189,7 +189,7 @@ impl Fixture {
         from: &Path,
         reading: &WorkspaceReading,
     ) -> anyhow::Result<Placement<UnmovedPrograms>> {
-        let crate_name = CrateName::from(crate_name);
+        let crate_name = PackageName::try_from(crate_name).expect("a package name");
         let install = MemberInstall {
             source: WorkspaceSource::of(from.to_path_buf(), reading.revision.clone())
                 .expect("a clone directory with a name"),
@@ -241,7 +241,7 @@ fn place_all(built: &WorkspaceBuilt, bin: &Path) -> Vec<Placement<UnmovedProgram
         .collect()
 }
 
-fn members_of(built: &WorkspaceBuilt) -> BTreeSet<CrateName> {
+fn members_of(built: &WorkspaceBuilt) -> BTreeSet<PackageName> {
     built
         .members
         .iter()
@@ -249,8 +249,11 @@ fn members_of(built: &WorkspaceBuilt) -> BTreeSet<CrateName> {
         .collect()
 }
 
-fn named(names: &[&str]) -> BTreeSet<CrateName> {
-    names.iter().map(|name| CrateName::from(*name)).collect()
+fn named(names: &[&str]) -> BTreeSet<PackageName> {
+    names
+        .iter()
+        .map(|name| PackageName::try_from(*name).expect("a package name"))
+        .collect()
 }
 
 fn placed_in(bin: &Path) -> BTreeSet<String> {

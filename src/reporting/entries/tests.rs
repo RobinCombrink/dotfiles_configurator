@@ -4,7 +4,7 @@ use {
     chrono::DateTime,
     clock::{FakeClock, SystemClock, TimeControl},
     configuration::{
-        CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
+        CargoPackage, CargoSource, Package, PackageName, WingetPackage, WingetPackageId,
     },
     indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
@@ -32,7 +32,7 @@ impl Transcript {
 
 fn cargo_package(name: &str) -> Resource {
     Resource::Package(Package::Cargo(CargoPackage {
-        crate_name: CrateName::from(name),
+        crate_name: PackageName::try_from(name).expect("a package name"),
         source: CargoSource::Registry {
             version: configuration::PackageCurrency::Latest,
         },

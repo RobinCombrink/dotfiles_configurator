@@ -6,7 +6,11 @@ license = "MIT"
 publish = false
 description = "The names cargo gives a package and a binary, each parsed where it is read: a package name by cargo's rule, a binary name as a non-empty name holding no path separator."
 
+[features]
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 unicode-ident.workspace = true

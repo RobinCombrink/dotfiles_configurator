@@ -6,9 +6,9 @@ use {
     anyhow::{Result, anyhow, bail},
     configuration::{
         Answer, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
-        ClaudeMcpServer, CloneDepth, CrateName, CrateVersion, DartPackage, DartPackageName,
-        DotnetToolId, DotnetToolVersion, FlutterVersion, GitHubRepository, Installer, MachineClass,
-        MachineManifest, McpServerName, Migration, PresenceCheck, PythonInterpreter,
+        ClaudeMcpServer, CloneDepth, CrateVersion, DartPackage, DartPackageName, DotnetToolId,
+        DotnetToolVersion, FlutterVersion, GitHubRepository, Installer, MachineClass,
+        MachineManifest, McpServerName, Migration, PackageName, PresenceCheck, PythonInterpreter,
         ReleasedBinary, RepositoryClone, ShellCommand, Tool, UvToolName, UvToolVersion,
         VariableName, VariableValue, Version, WingetPackageId, WingetVersion,
     },
@@ -108,7 +108,7 @@ struct MachineState {
     unreadable_releases: BTreeSet<GitHubRepository>,
     cargo_workspaces: BTreeMap<PathBuf, WorkspaceReading>,
     cargo_workspaces_once_deepened: BTreeMap<PathBuf, WorkspaceReading>,
-    earlier_cargo_workspaces: BTreeMap<(PathBuf, Revision), BTreeMap<CrateName, Fingerprint>>,
+    earlier_cargo_workspaces: BTreeMap<(PathBuf, Revision), BTreeMap<PackageName, Fingerprint>>,
     install_records: Vec<InstallRecord>,
     uninstalls_refused: bool,
     commits_in_clones: BTreeSet<(PathBuf, Revision)>,
@@ -123,12 +123,12 @@ struct MachineState {
     cargo_commands: Vec<CargoCommand>,
     workspaces_unreadable: bool,
     workspace_builds_fail: bool,
-    members_failing_to_build: BTreeSet<CrateName>,
-    registry_crates: BTreeMap<CrateName, CrateVersion>,
-    crates_in_folders: BTreeMap<PathBuf, CrateName>,
-    folder_crates: BTreeMap<CrateName, PathBuf>,
-    published_crates: BTreeMap<CrateName, CrateVersion>,
-    crates_io_refusals: BTreeMap<CrateName, StatusCode>,
+    members_failing_to_build: BTreeSet<PackageName>,
+    registry_crates: BTreeMap<PackageName, CrateVersion>,
+    crates_in_folders: BTreeMap<PathBuf, PackageName>,
+    folder_crates: BTreeMap<PackageName, PathBuf>,
+    published_crates: BTreeMap<PackageName, CrateVersion>,
+    crates_io_refusals: BTreeMap<PackageName, StatusCode>,
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
     configurators_published_once_set: BTreeMap<VariableName, ReleaseReading>,
     release_reads: Vec<(GitHubRepository, ReadAnswer)>,
@@ -190,15 +190,15 @@ pub enum CargoCommand {
     Built {
         clone_directory: PathBuf,
         revision: Revision,
-        members: BTreeSet<CrateName>,
+        members: BTreeSet<PackageName>,
     },
-    Placed(CrateName),
-    Installed(CrateName),
+    Placed(PackageName),
+    Installed(PackageName),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct InstallRecord {
-    crate_name: CrateName,
+    crate_name: PackageName,
     source: String,
     commit: Revision,
     binaries: Vec<BinaryName>,
@@ -345,7 +345,7 @@ impl FakeMachine {
         &self,
         repository_path: PathBuf,
         revision: Revision,
-        crate_name: CrateName,
+        crate_name: PackageName,
         fingerprint: Fingerprint,
     ) {
         self.state
@@ -358,7 +358,7 @@ impl FakeMachine {
 
     pub fn hold_install_record(
         &self,
-        crate_name: &CrateName,
+        crate_name: &PackageName,
         repository: &GitHubRepository,
         commit: &Revision,
         binaries: &[BinaryName],
@@ -375,7 +375,7 @@ impl FakeMachine {
         self.state.borrow_mut().uninstalls_refused = true;
     }
 
-    pub fn cargo_records_the_crate(&self, crate_name: &CrateName) -> bool {
+    pub fn cargo_records_the_crate(&self, crate_name: &PackageName) -> bool {
         self.state
             .borrow()
             .install_records
@@ -508,7 +508,7 @@ impl FakeMachine {
         self.state
             .borrow_mut()
             .members_failing_to_build
-            .insert(CrateName::from(name));
+            .insert(PackageName::try_from(name).expect("a package name"));
     }
 
     pub fn times_the_declared_command_ran(&self, argument: &str) -> usize {
@@ -1358,32 +1358,32 @@ impl FakeMachine {
             .insert(id.clone());
     }
 
-    pub fn install_registry_crate(&self, crate_name: &CrateName, version: &CrateVersion) {
+    pub fn install_registry_crate(&self, crate_name: &PackageName, version: &CrateVersion) {
         self.state
             .borrow_mut()
             .registry_crates
             .insert(crate_name.clone(), version.clone());
     }
 
-    pub fn hold_crate_in_folder(&self, folder: PathBuf, crate_name: &CrateName) {
+    pub fn hold_crate_in_folder(&self, folder: PathBuf, crate_name: &PackageName) {
         self.state
             .borrow_mut()
             .crates_in_folders
             .insert(folder, crate_name.clone());
     }
 
-    pub fn registry_crate_version(&self, crate_name: &CrateName) -> Option<CrateVersion> {
+    pub fn registry_crate_version(&self, crate_name: &PackageName) -> Option<CrateVersion> {
         self.state.borrow().registry_crates.get(crate_name).cloned()
     }
 
-    pub fn publish_crate(&self, crate_name: &CrateName, version: &CrateVersion) {
+    pub fn publish_crate(&self, crate_name: &PackageName, version: &CrateVersion) {
         self.state
             .borrow_mut()
             .published_crates
             .insert(crate_name.clone(), version.clone());
     }
 
-    pub fn make_crates_io_refuse_to_list(&self, crate_name: CrateName, status: StatusCode) {
+    pub fn make_crates_io_refuse_to_list(&self, crate_name: PackageName, status: StatusCode) {
         self.state
             .borrow_mut()
             .crates_io_refusals
@@ -2222,7 +2222,7 @@ impl ReadMachine for FakeMachine {
         &self,
         repository_path: &Path,
         revision: &Revision,
-    ) -> Result<BTreeMap<CrateName, Fingerprint>, WorkspaceReadFailure> {
+    ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
         let state = self.state.borrow();
         if let Some(reading) = state.cargo_workspaces.get(repository_path)
             && reading.revision == *revision
@@ -2444,7 +2444,7 @@ impl ReadMachine for FakeMachine {
 
     async fn newest_published_crate(
         &self,
-        crate_name: &CrateName,
+        crate_name: &PackageName,
     ) -> Result<CrateVersion, CrateIndexReadFailure> {
         let state = self.state.borrow();
         if let Some(status) = state.crates_io_refusals.get(crate_name) {

@@ -10,7 +10,7 @@ use {
         },
     },
     configuration::{
-        CrateName, DotnetToolId, GitHubRepository, Tool, UnreportedVersion, UvToolName,
+        DotnetToolId, GitHubRepository, PackageName, Tool, UnreportedVersion, UvToolName,
         VersionInvocation, WingetPackageId,
     },
     std::{fmt::Display, path::PathBuf},
@@ -199,7 +199,7 @@ pub enum ReadSource {
     SearchPath,
     CargoWorkspace(PathBuf),
     LatestRelease(GitHubRepository),
-    CratesIndex(CrateName),
+    CratesIndex(PackageName),
     DotnetToolSearch(DotnetToolId),
     DartMirrors,
 }

@@ -10,7 +10,7 @@ fn a_member_is_known_by_the_name_its_own_manifest_gives_it() {
 
     assert_eq!(
         read_member_manifest(manifest).unwrap().name,
-        CrateName::from("session-mining")
+        PackageName::try_from("session-mining").expect("a package name")
     );
 }
 

@@ -8,7 +8,7 @@ use {
         reporting::{Entry, EntryOutcome, RunReport},
     },
     anyhow::Result,
-    configuration::{BinaryName, CrateName, GitHubRepository, path_folding},
+    configuration::{BinaryName, GitHubRepository, PackageName, path_folding},
     std::{
         collections::BTreeSet,
         fmt::Display,
@@ -19,7 +19,7 @@ use {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InstallRecord {
-    pub crate_name: CrateName,
+    pub crate_name: PackageName,
     pub version: String,
     pub source: String,
     pub binary_files: Vec<String>,

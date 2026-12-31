@@ -1,7 +1,7 @@
 use {
     crate::{
         names::{
-            ApplicationName, BinaryName, CrateName, DartPackageName, DotnetToolId, McpServerName,
+            ApplicationName, BinaryName, DartPackageName, DotnetToolId, McpServerName, PackageName,
             UvToolName, VariableName, WingetPackageId,
         },
         path_folding,
@@ -42,7 +42,7 @@ pub enum Identity {
     Application(ApplicationName),
     InstalledBinary(BinaryName),
     WingetPackage(WingetPackageId),
-    CargoCrate(CrateName),
+    CargoCrate(PackageName),
     UvTool(UvToolName),
     DartPackage(DartPackageName),
     DotnetTool(DotnetToolId),

@@ -9,8 +9,8 @@ use {
         fake_machine::{FakeMachine, filesystem_root, repositories_root},
     },
     configuration::{
-        Application, BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, CrateName,
-        EstateName, GitHubRepository, Package, PackageCurrency, RepositoryClone, RepositoryName,
+        Application, BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, EstateName,
+        GitHubRepository, Package, PackageCurrency, PackageName, RepositoryClone, RepositoryName,
         Resource, UvToolPackage, Version,
     },
     dotfiles_configurator::{
@@ -160,7 +160,7 @@ fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
             .iter()
             .map(|crate_name| {
                 (
-                    CrateName::from(*crate_name),
+                    PackageName::try_from(*crate_name).expect("a package name"),
                     MemberReading {
                         directory: std::path::Path::new("tools").join(crate_name),
                         desired: Fingerprint {
@@ -271,7 +271,7 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     machine.hold_cargo_workspace_member_at(
         workspace.clone(),
         Revision::from(EARLIER_REVISION),
-        CrateName::from("behind"),
+        PackageName::try_from("behind").expect("a package name"),
         Fingerprint {
             crate_subtree: ObjectHash::from("what behind held before"),
             workspace_bindings: BTreeMap::new(),

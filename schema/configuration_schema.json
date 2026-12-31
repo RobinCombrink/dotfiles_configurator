@@ -243,10 +243,6 @@
         "repository"
       ]
     },
-    "CrateName": {
-      "description": "The name Cargo knows a crate by.",
-      "type": "string"
-    },
     "CrateVersion": {
       "description": "The exact version Cargo installs the crate at, written as MAJOR.MINOR.PATCH. A requirement such as ^27 is refused.",
       "type": "string",
@@ -387,6 +383,10 @@
       "description": "An account or organisation that owns repositories on GitHub, compared without regard to case.",
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$"
+    },
+    "PackageName": {
+      "description": "The name Cargo knows a crate by.",
+      "type": "string"
     },
     "PathInRepository": {
       "description": "A path within a repository the same configuration declares, linked from that repository's clone.",
@@ -641,7 +641,7 @@
               "type": "object",
               "properties": {
                 "crate_name": {
-                  "$ref": "#/$defs/CrateName"
+                  "$ref": "#/$defs/PackageName"
                 },
                 "manager": {
                   "type": "string",

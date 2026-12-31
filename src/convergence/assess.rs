@@ -24,10 +24,10 @@ use {
         prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
     },
     configuration::{
-        Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command, CrateName,
-        CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage, DotnetToolVersion,
-        EnvironmentVariable, FlutterSdkPackage, FlutterVersion, GitHubRepository, Installer,
-        MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary, RenderedManifest,
+        Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command, CrateVersion,
+        DartPackage, DotnetToolId, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable,
+        FlutterSdkPackage, FlutterVersion, GitHubRepository, Installer, MachineManifest, Package,
+        PackageCurrency, PackageName, Registration, ReleasedBinary, RenderedManifest,
         RepositoryClone, Requirement, Resource, SearchPathEntry, Symlink, Tool, UvToolName,
         UvToolPackage, UvToolVersion, Variable, Version, WingetPackage, WingetPackageId,
         WingetVersion,
@@ -56,7 +56,7 @@ pub struct SourceReadings {
     workspaces: BTreeMap<PathBuf, SourceReading<Option<WorkspaceReading>>>,
     own_copies: BTreeMap<PathBuf, OwnCopies>,
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
-    newest_crates: BTreeMap<CrateName, SourceReading<CrateVersion>>,
+    newest_crates: BTreeMap<PackageName, SourceReading<CrateVersion>>,
     dart_mirrors: SourceReading<DartMirrors>,
     search_path: SourceReading<SearchPathReading>,
     sign_ins: SourceReading<SignInReadings>,
@@ -81,7 +81,7 @@ impl SourceReadings {
         let mut search_path_is_needed = false;
         let mut dart_is_needed = false;
         let mut released_from: BTreeMap<GitHubRepository, ReadAnswer> = BTreeMap::new();
-        let mut kept_at_newest: BTreeSet<CrateName> = BTreeSet::new();
+        let mut kept_at_newest: BTreeSet<PackageName> = BTreeSet::new();
         for resource in &desired_state.resources {
             if let Some((repository, answer)) = resource.release_read() {
                 read_as(&mut released_from, repository, answer);
@@ -393,7 +393,7 @@ impl SourceReadings {
         }
     }
 
-    pub fn newest_crate(&self, crate_name: &CrateName) -> Result<&CrateVersion, Impediment> {
+    pub fn newest_crate(&self, crate_name: &PackageName) -> Result<&CrateVersion, Impediment> {
         match self.newest_crates.get(crate_name) {
             Some(reading) => reading.read(),
             None => Err(ReadSource::CratesIndex(crate_name.clone()).was_not_read()),
@@ -471,7 +471,7 @@ impl SourceReadings {
     fn own_copies(
         &self,
         clone_directory: &Path,
-        crate_name: &CrateName,
+        crate_name: &PackageName,
     ) -> Result<&[(BinaryName, OwnCopy)], Impediment> {
         self.own_copies
             .get(clone_directory)

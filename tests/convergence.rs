@@ -9,10 +9,10 @@ use {
     configuration::{
         Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
         BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
-        ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
-        DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-        Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
-        McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
+        ConfigurationName, CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice,
+        DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName, Host, Installer,
+        Labels, LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Migration,
+        Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency, PackageName,
         PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource, Registration,
         RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector,
         Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
@@ -87,8 +87,8 @@ struct MachineWorld {
     machine: FakeMachine,
     resources: Vec<Resource>,
     workspaces: Vec<CargoWorkspace>,
-    members: BTreeMap<CrateName, MemberReading>,
-    members_before_the_unfetched_commits: Option<BTreeMap<CrateName, MemberReading>>,
+    members: BTreeMap<PackageName, MemberReading>,
+    members_before_the_unfetched_commits: Option<BTreeMap<PackageName, MemberReading>>,
     notices: Vec<DeclaredNotice>,
     configurations_come_from_a_repository: bool,
     configurations_are_inside_a_checkout: bool,
@@ -218,7 +218,7 @@ impl MachineWorld {
 
     fn member(&mut self, crate_name: &str) -> &mut MemberReading {
         self.members
-            .get_mut(&CrateName::from(crate_name))
+            .get_mut(&PackageName::try_from(crate_name).expect("a package name"))
             .expect("the scenario has not said the workspace holds that crate")
     }
 
@@ -1985,7 +1985,7 @@ fn declare_cargo_package(world: &mut MachineWorld, crate_name: String) {
         .resources
         .push(Resource::Package(configuration::Package::Cargo(
             configuration::CargoPackage {
-                crate_name: CrateName::from(crate_name.as_str()),
+                crate_name: PackageName::try_from(crate_name.as_str()).expect("a package name"),
                 source: configuration::CargoSource::Registry {
                     version: PackageCurrency::Latest,
                 },
@@ -1999,7 +1999,7 @@ fn declare_pinned_cargo_package(world: &mut MachineWorld, crate_name: String, ve
         .resources
         .push(Resource::Package(configuration::Package::Cargo(
             configuration::CargoPackage {
-                crate_name: CrateName::from(crate_name.as_str()),
+                crate_name: PackageName::try_from(crate_name.as_str()).expect("a package name"),
                 source: configuration::CargoSource::Registry {
                     version: PackageCurrency::Exactly(
                         CrateVersion::try_from(version.as_str()).expect("a version"),
@@ -2019,7 +2019,7 @@ fn declare_cargo_package_from_a_folder(
         .resources
         .push(Resource::Package(configuration::Package::Cargo(
             configuration::CargoPackage {
-                crate_name: CrateName::from(crate_name.as_str()),
+                crate_name: PackageName::try_from(crate_name.as_str()).expect("a package name"),
                 source: configuration::CargoSource::Path {
                     path: dotfiles_repository_path().join(folder),
                 },
@@ -2031,14 +2031,14 @@ fn declare_cargo_package_from_a_folder(
 fn folder_holds_crate(world: &mut MachineWorld, folder: String, crate_name: String) {
     world.machine.hold_crate_in_folder(
         dotfiles_repository_path().join(folder),
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
     );
 }
 
 #[given(expr = "cargo holds {string} at {string} on Alice's machine")]
 fn cargo_holds_crate(world: &mut MachineWorld, crate_name: String, version: String) {
     world.machine.install_registry_crate(
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &CrateVersion::try_from(version.as_str()).expect("a version"),
     );
 }
@@ -2046,7 +2046,7 @@ fn cargo_holds_crate(world: &mut MachineWorld, crate_name: String, version: Stri
 #[given(expr = "crates.io publishes {string} at {string} at the newest")]
 fn crates_io_publishes(world: &mut MachineWorld, crate_name: String, version: String) {
     world.machine.publish_crate(
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &CrateVersion::try_from(version.as_str()).expect("a version"),
     );
 }
@@ -2054,7 +2054,7 @@ fn crates_io_publishes(world: &mut MachineWorld, crate_name: String, version: St
 #[given(expr = "crates.io refuses to list {string} to Alice's machine with status {int}")]
 fn crates_io_refuses_to_list(world: &mut MachineWorld, name: String, status: u16) {
     world.machine.make_crates_io_refuse_to_list(
-        CrateName::from(name.as_str()),
+        PackageName::try_from(name.as_str()).expect("a package name"),
         StatusCode::from_u16(status).expect("an HTTP status"),
     );
 }
@@ -2062,9 +2062,9 @@ fn crates_io_refuses_to_list(world: &mut MachineWorld, name: String, status: u16
 #[then(expr = "cargo holds {string} at {string} on Alice's machine")]
 fn cargo_now_holds_crate(world: &mut MachineWorld, crate_name: String, version: String) {
     assert_eq!(
-        world
-            .machine
-            .registry_crate_version(&CrateName::from(crate_name.as_str())),
+        world.machine.registry_crate_version(
+            &PackageName::try_from(crate_name.as_str()).expect("a package name")
+        ),
         Some(CrateVersion::try_from(version.as_str()).expect("a version"))
     );
 }
@@ -2079,7 +2079,7 @@ fn declare_cargo_workspace(world: &mut MachineWorld) {
 #[given(expr = "the workspace holds the crate {string}")]
 fn workspace_holds_crate(world: &mut MachineWorld, crate_name: String) {
     world.members.insert(
-        CrateName::from(crate_name.as_str()),
+        PackageName::try_from(crate_name.as_str()).expect("a package name"),
         MemberReading {
             directory: Path::new("tools").join(&crate_name),
             desired: content_named("what the workspace holds now"),
@@ -2099,7 +2099,10 @@ fn an_unfetched_commit_changes_a_crate(world: &mut MachineWorld, crate_name: Str
     world
         .members_before_the_unfetched_commits
         .get_or_insert_default()
-        .insert(CrateName::from(crate_name.as_str()), before);
+        .insert(
+            PackageName::try_from(crate_name.as_str()).expect("a package name"),
+            before,
+        );
 }
 
 #[given(expr = "a commit the clone does not hold yet adds the crate {string}")]
@@ -2112,7 +2115,7 @@ fn an_unfetched_commit_adds_a_crate(world: &mut MachineWorld, crate_name: String
 
 #[then(expr = "{string} was built once, from the newest commit")]
 fn crate_was_built_once_from_the_newest_commit(world: &mut MachineWorld, crate_name: String) {
-    let crate_name = CrateName::from(crate_name.as_str());
+    let crate_name = PackageName::try_from(crate_name.as_str()).expect("a package name");
     let built_from: Vec<Revision> = world
         .machine
         .cargo_commands()
@@ -2253,7 +2256,7 @@ fn cargo_installed_a_registry_crate_reporting_a_commit(
     crate_name: String,
 ) {
     world.machine.install_registry_crate(
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &CrateVersion::try_from("1.0.0").expect("a version"),
     );
     an_earlier_build_left_a_binary(world, crate_name);
@@ -2262,7 +2265,7 @@ fn cargo_installed_a_registry_crate_reporting_a_commit(
 #[given(expr = "cargo records {string} as installed from the dotfiles repository")]
 fn cargo_records_a_member(world: &mut MachineWorld, crate_name: String) {
     world.machine.hold_install_record(
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &dotfiles_repository(),
         &Revision::from(WORKSPACE_REVISION),
         &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
@@ -2272,7 +2275,7 @@ fn cargo_records_a_member(world: &mut MachineWorld, crate_name: String) {
 #[given(expr = "cargo records {string} as installed from Bob's tools repository")]
 fn cargo_records_a_crate_from_bobs_tools(world: &mut MachineWorld, crate_name: String) {
     world.machine.hold_install_record(
-        &CrateName::from(crate_name.as_str()),
+        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &named_repository("Bob/tools"),
         &Revision::from(EARLIER_WORKSPACE_REVISION),
         &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
@@ -2287,9 +2290,9 @@ fn cargo_refuses_to_uninstall(world: &mut MachineWorld) {
 #[then(expr = "cargo no longer records {string} on Alice's machine")]
 fn cargo_no_longer_records(world: &mut MachineWorld, crate_name: String) {
     assert!(
-        !world
-            .machine
-            .cargo_records_the_crate(&CrateName::from(crate_name.as_str())),
+        !world.machine.cargo_records_the_crate(
+            &PackageName::try_from(crate_name.as_str()).expect("a package name")
+        ),
         "cargo still records {crate_name}"
     );
 }
@@ -2297,9 +2300,9 @@ fn cargo_no_longer_records(world: &mut MachineWorld, crate_name: String) {
 #[then(expr = "cargo still records {string} on Alice's machine")]
 fn cargo_still_records(world: &mut MachineWorld, crate_name: String) {
     assert!(
-        world
-            .machine
-            .cargo_records_the_crate(&CrateName::from(crate_name.as_str())),
+        world.machine.cargo_records_the_crate(
+            &PackageName::try_from(crate_name.as_str()).expect("a package name")
+        ),
         "cargo no longer records {crate_name}"
     );
 }
@@ -2459,7 +2462,7 @@ fn binaries_superseded(world: &mut MachineWorld, expected: usize) {
 
 #[then(expr = "replacing the binary {string} was tried {int} time(s)")]
 fn replacing_a_binary_was_tried(world: &mut MachineWorld, binary: String, expected: usize) {
-    let replaced = CrateName::from(binary.as_str());
+    let replaced = PackageName::try_from(binary.as_str()).expect("a package name");
     let tries = world
         .machine
         .cargo_commands()
@@ -2480,7 +2483,7 @@ fn installed_from_older_content(world: &mut MachineWorld, crate_name: String) {
     world.machine.hold_cargo_workspace_member_at(
         dotfiles_repository_path(),
         Revision::from(EARLIER_WORKSPACE_REVISION),
-        CrateName::from(crate_name.as_str()),
+        PackageName::try_from(crate_name.as_str()).expect("a package name"),
         content_named("what it held before"),
     );
     built_from(world, &crate_name, EARLIER_WORKSPACE_REVISION);
