@@ -146,6 +146,8 @@ impl ProgramStartFailure {
     }
 }
 
+pub const VERSION_ARGUMENT: &str = "--version";
+
 pub const VERSION_REPORT_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -154,6 +156,8 @@ pub enum VersionReportFailure {
     NotStarted(#[source] ProgramStartFailure),
     #[error("{program} had not finished after {} seconds and was stopped", .waited.as_secs())]
     Unfinished { program: PathBuf, waited: Duration },
+    #[error("`{VERSION_ARGUMENT}` failed, {0}")]
+    Refused(FailedExit),
 }
 
 #[derive(Debug, Clone, thiserror::Error)]

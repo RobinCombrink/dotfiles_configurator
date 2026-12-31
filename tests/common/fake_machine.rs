@@ -18,10 +18,10 @@ use {
         machine::{
             Answered, Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse,
             DartInstall, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
-            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
-            HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
-            ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Removal,
-            SourceHead, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
+            ElevatedOutcome, ElevatedWork, Elevation, Exited, FailedExit, FileReadFailure,
+            FvmCommand, HeadUnread, MemberInstall, OsError, PackageCommand, Placement,
+            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
+            Removal, SourceHead, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
             VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
@@ -148,6 +148,7 @@ struct MachineState {
     shallow_clones: BTreeMap<PathBuf, CloneDepth>,
     checkouts: BTreeMap<PathBuf, Checkout>,
     version_output_by_binary_path: BTreeMap<PathBuf, String>,
+    version_refusals: BTreeMap<PathBuf, FailedExit>,
     user_search_path: Vec<PathBuf>,
     machine_search_path: Vec<PathBuf>,
     machine_search_path_unreadable: bool,
@@ -1210,6 +1211,16 @@ impl FakeMachine {
             .insert(path, version_output);
     }
 
+    pub fn refuse_the_version_of(&self, path: PathBuf, standard_error: String) {
+        self.state.borrow_mut().version_refusals.insert(
+            path,
+            FailedExit {
+                exited: Exited::Code(2),
+                standard_error,
+            },
+        );
+    }
+
     pub fn binary_reports(&self, path: &Path) -> Option<String> {
         self.state
             .borrow()
@@ -1687,6 +1698,7 @@ impl FakeMachine {
             reading_clients: _,
             readable_sources: _,
             unaskable_sources: _,
+            version_refusals: _,
         } = &*state;
         format!(
             "{paths:?}|{links:?}|{unreadable_directories:?}|{link_removals_refused:?}|\
@@ -2499,6 +2511,9 @@ impl ReadMachine for FakeMachine {
     ) -> Result<CommandOutput, VersionReportFailure> {
         let mut state = self.state.borrow_mut();
         state.versions_asked.push(binary_path.to_path_buf());
+        if let Some(refusal) = state.version_refusals.get(binary_path) {
+            return Err(VersionReportFailure::Refused(refusal.clone()));
+        }
         let Some(printed) = state.version_output_by_binary_path.get(binary_path) else {
             return Err(VersionReportFailure::NotStarted(ProgramStartFailure::of(
                 binary_path,

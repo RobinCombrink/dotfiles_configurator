@@ -480,6 +480,13 @@ fn binary_is_installed_reporting(world: &mut MachineWorld, name: String, printed
     world.machine.hold_binary(path, printed);
 }
 
+#[given(expr = "{string} is installed and refuses to report its version, saying {string}")]
+fn binary_is_installed_refusing(world: &mut MachineWorld, name: String, standard_error: String) {
+    let path = world.machine.binaries_directory().join(&name);
+    world.machine.hold_binary(path.clone(), String::new());
+    world.machine.refuse_the_version_of(path, standard_error);
+}
+
 #[then(expr = "{string} is installed in the tool directory")]
 fn binary_is_installed(world: &mut MachineWorld, name: String) {
     let path = world.machine.binaries_directory().join(&name);
@@ -2184,6 +2191,16 @@ fn binary_reports_its_package_version(
         .hold_cargo_binary(&binary_name, format!("{binary_name} 0.1.0\n"));
 }
 
+#[given(expr = "the binary {string} refuses to report its version, saying {string}")]
+fn cargo_binary_refuses(world: &mut MachineWorld, binary_name: String, standard_error: String) {
+    let binary = BinaryName::try_from(binary_name.as_str()).expect("a binary name");
+    let path = world
+        .machine
+        .cargo_binaries_directory()
+        .join(binary.file_name());
+    world.machine.refuse_the_version_of(path, standard_error);
+}
+
 #[given(expr = "another {string} comes before cargo's on Alice's search path")]
 fn another_binary_shadows(world: &mut MachineWorld, binary_name: String) {
     world
@@ -3309,6 +3326,16 @@ fn change_set_reports_a_binary_stale(world: &mut MachineWorld, binary: String, n
     assert!(matches!(drift.copy, CopyDrift::Stale(_)), "{drift:?}");
 }
 
+#[then(expr = "the change set says of a binary of {string} that {string}")]
+fn change_set_says_of_a_binary(world: &mut MachineWorld, name: String, said: String) {
+    let DriftReason::OwnCopies { installs, .. } = world.drift_of(&name) else {
+        panic!("{:?}", world.drift_of(&name));
+    };
+
+    let lines: Vec<String> = installs.iter().map(BinaryDrift::to_string).collect();
+    assert!(lines.contains(&said), "{said:?} is not among {lines:?}");
+}
+
 #[then(expr = "the change set reports the binary {string} of {string} as shadowed")]
 fn change_set_reports_a_binary_shadowed(world: &mut MachineWorld, binary: String, name: String) {
     let drift = binary_drift(world, &name, &binary);
@@ -3347,6 +3374,13 @@ fn change_set_reports_a_version_not_reported(
     };
 
     assert_eq!(held, &printed);
+}
+
+#[then(expr = "the change set reports {string} as blocked, saying {string}")]
+fn change_set_reports_a_block_saying(world: &mut MachineWorld, name: String, said: String) {
+    let impediment = world.impediment_of(&name).to_string();
+
+    assert!(impediment.contains(&said), "{impediment}");
 }
 
 #[then(

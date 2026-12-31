@@ -4,11 +4,11 @@ use {
         machine::{
             CargoInstall, CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
             DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch, ElevatedWork, Elevation,
-            Exited, FileReadFailure, FvmCommand, MemberInstall, OsError, PackageCommand, Placement,
-            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
-            SUPERSEDED_EXTENSION, Tool, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
-            VERSION_REPORT_DEADLINE, VersionReportFailure, WingetCommand, WingetObstacle,
-            WorkspaceBuild, WriteMachine,
+            Exited, FailedExit, FileReadFailure, FvmCommand, MemberInstall, OsError,
+            PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
+            ReadMachine, RecordUntracking, SUPERSEDED_EXTENSION, Tool, UnmovedProgram,
+            UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE, VersionReportFailure,
+            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             claude_mcp::{self, Removal},
@@ -380,6 +380,12 @@ fn capture_within(
     let exited = Exited::from(status);
     report.note(&format!("{} {exited}", program.display()));
 
+    if !exited.succeeded() {
+        return Err(VersionReportFailure::Refused(FailedExit {
+            exited,
+            standard_error,
+        }));
+    }
     Ok(CommandOutput {
         exited,
         standard_output,

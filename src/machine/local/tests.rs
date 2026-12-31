@@ -1007,6 +1007,46 @@ fn a_version_report_still_running_at_its_deadline_is_stopped_as_unfinished() {
 }
 
 #[test]
+fn a_program_refusing_the_version_request_is_refused_holding_its_exit_and_its_words() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
+    let printing = "stop-gate 2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
+    let (program, arguments) = match A_SHELL_EVERY_MACHINE_HAS {
+        Shell::CommandPrompt => (
+            "cmd",
+            vec![
+                "/C".to_owned(),
+                format!("echo {printing}& echo error: unexpected argument>&2& exit 2"),
+            ],
+        ),
+        Shell::Bash | Shell::PowerShell | Shell::Wsl => (
+            "bash",
+            vec![
+                "-c".to_owned(),
+                format!("echo {printing}; echo error: unexpected argument >&2; exit 2"),
+            ],
+        ),
+    };
+
+    let refused = capture_within(
+        Path::new(program),
+        &arguments,
+        VERSION_REPORT_DEADLINE,
+        &report,
+    )
+    .unwrap_err();
+
+    let VersionReportFailure::Refused(failure) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(failure.exited, Exited::Code(2));
+    assert_eq!(
+        refused.to_string(),
+        "`--version` failed, exited with 2: error: unexpected argument"
+    );
+}
+
+#[test]
 fn a_version_report_finished_before_its_deadline_hands_back_what_it_printed() {
     let directory = tempfile::tempdir().unwrap();
     let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();

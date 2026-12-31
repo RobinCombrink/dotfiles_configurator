@@ -102,6 +102,14 @@ Feature: Planning what a machine needs
     And the change set reports "rg" as blocked because it printed "version" where its version belongs
     And the change set does not report the machine as converged
 
+  Scenario: A released binary that refuses the version request is blocked in its own words
+    Given Alice declares the released binary "rg.exe" from "BurntSushi/ripgrep"
+    And the latest release of "BurntSushi/ripgrep" is "v15.1.0"
+    And "rg.exe" is installed and refuses to report its version, saying "error: unexpected argument"
+    When Alice plans
+    Then the change set reports 1 blocked resource
+    And the change set reports "rg" as blocked, saying "`rg --version` failed, exited with 2: error: unexpected argument"
+
   Scenario: A released binary printing its version as a key and a value is read as the value
     Given Alice declares the released binary "rg.exe" from "BurntSushi/ripgrep"
     And the latest release of "BurntSushi/ripgrep" is "v15.1.0"
@@ -514,6 +522,15 @@ Feature: Planning what a machine needs
     When Alice plans
     Then the change set reports 1 change
     And the change set reports the binary "sweep" of "session-mining" as stale
+
+  Scenario: A workspace crate whose binary refuses the version request is a change
+    Given Alice declares the cargo workspace in the dotfiles repository
+    And the dotfiles repository has been cloned on Alice's machine
+    And the workspace holds the crate "stop-gate"
+    And cargo installed "stop-gate" from the content the workspace holds now
+    And the binary "stop-gate" refuses to report its version, saying "error: unexpected argument"
+    When Alice plans
+    Then the change set says of a binary of "stop-gate" that "stop-gate is stale: `--version` failed, exited with 2: error: unexpected argument"
 
   Scenario: A workspace crate whose binary another file shadows on the search path is converged and reported
     Given Alice declares the cargo workspace in the dotfiles repository

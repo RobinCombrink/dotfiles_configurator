@@ -12,7 +12,7 @@ use {
         currency::{own_release, own_release_repository},
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
         machine::{
-            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
+            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, VersionReportFailure,
             build_cache::CloneName,
             claude_mcp::says_no_such_server,
             dart_reading::{DartMirrors, DartReading},
@@ -852,14 +852,15 @@ fn installed_version(
 ) -> Result<Version, UnreadableReason> {
     let output = machine
         .report_version(installed_path, &binary.version_arguments)
-        .map_err(UnreadableReason::read_failed)?;
-
-    if !output.exited.succeeded() {
-        return Err(UnreadableReason::VersionRequestFailed {
-            invocation: binary.version_invocation(),
-            failure: FailedExit::from(&output),
-        });
-    }
+        .map_err(|failure| match failure {
+            VersionReportFailure::Refused(failure) => UnreadableReason::VersionRequestFailed {
+                invocation: binary.version_invocation(),
+                failure,
+            },
+            VersionReportFailure::NotStarted(_) | VersionReportFailure::Unfinished { .. } => {
+                UnreadableReason::read_failed(failure)
+            }
+        })?;
 
     binary
         .reported_version(&output.standard_output)

@@ -2,7 +2,7 @@ use {
     crate::{
         convergence::{Assessment, DriftReason, Finding},
         machine::{
-            CommandOutput, FailedExit, ReadMachine, VersionReportFailure,
+            CommandOutput, ReadMachine, VERSION_ARGUMENT, VersionReportFailure,
             environment_reading::SearchPathReading,
             workspace_reading::{
                 Fingerprint, FingerprintDifference, WorkspaceReadFailure, WorkspaceReading,
@@ -18,7 +18,6 @@ use {
     },
 };
 
-const VERSION_ARGUMENT: &str = "--version";
 const UNRECORDED_BUILD: &str = "unrecorded";
 const COMMIT_LENGTH: usize = 40;
 
@@ -73,7 +72,6 @@ impl Display for Staleness {
 
 #[derive(Debug, Clone)]
 pub enum UnreadableStamp {
-    RequestFailed(FailedExit),
     NamesNoCommit { printed: String },
     RunFailed(VersionReportFailure),
 }
@@ -81,9 +79,6 @@ pub enum UnreadableStamp {
 impl Display for UnreadableStamp {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            UnreadableStamp::RequestFailed(failure) => {
-                write!(formatter, "`{VERSION_ARGUMENT}` failed, {failure}")
-            }
             UnreadableStamp::NamesNoCommit { printed } => write!(
                 formatter,
                 "it reports \"{printed}\" rather than its name and the commit it was built from"
@@ -104,10 +99,6 @@ pub(crate) enum Stamp {
 // forty-character commit and exit 0, and a binary built without the stamp prints its package
 // version instead, as `committed --version` printing `committed 1.1.11` does. Windows 11.
 fn stamp_reported(binary: &BinaryName, output: &CommandOutput) -> Stamp {
-    if !output.exited.succeeded() {
-        return Stamp::Unreadable(UnreadableStamp::RequestFailed(FailedExit::from(output)));
-    }
-
     let printed = output.standard_output.trim();
     let reported = printed
         .split_once(' ')

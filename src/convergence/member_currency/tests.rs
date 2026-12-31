@@ -56,28 +56,6 @@ fn a_binary_reporting_another_name_is_unreadable_even_beside_a_commit() {
 }
 
 #[test]
-fn a_binary_whose_version_request_fails_is_unreadable() {
-    let failed = CommandOutput {
-        exited: Exited::Code(2),
-        standard_output: format!("stop-gate {A_COMMIT}\n"),
-        standard_error: "error: unexpected argument".to_owned(),
-    };
-
-    let stamp = stamp_reported(&stop_gate(), &failed);
-
-    let Stamp::Unreadable(UnreadableStamp::RequestFailed(failure)) = stamp else {
-        panic!("{stamp:?}");
-    };
-    assert_eq!(
-        failure,
-        FailedExit {
-            exited: Exited::Code(2),
-            standard_error: "error: unexpected argument".to_owned(),
-        }
-    );
-}
-
-#[test]
 fn a_commit_spelled_in_capitals_is_not_one_the_stamp_writes() {
     let capitals = format!("stop-gate {}", A_COMMIT.to_uppercase());
 
