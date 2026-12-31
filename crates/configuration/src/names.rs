@@ -496,7 +496,8 @@ const REFERENCE_MARKER: char = '%';
 /// assert!(VariableName::try_from("Path").is_err());
 /// assert!(VariableName::try_from("pAtH").is_err());
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 #[repr(transparent)]
 pub struct VariableName(String);
 
@@ -550,16 +551,9 @@ impl AsRef<str> for VariableName {
     }
 }
 
-impl Serialize for VariableName {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for VariableName {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let name = String::deserialize(deserializer)?;
-        Self::try_from(name).map_err(serde::de::Error::custom)
+impl From<VariableName> for String {
+    fn from(name: VariableName) -> Self {
+        name.0
     }
 }
 
