@@ -16,39 +16,10 @@ fn a_binary_at(directory: &Path, name: &str, contents: &str) -> PathBuf {
 }
 
 #[test]
-fn a_machine_naming_no_executable_extensions_looks_only_for_the_bare_program_name() {
-    assert_eq!(executable_extensions(None), vec![String::new()]);
-}
+fn a_program_checked_for_by_its_whole_file_name_is_looked_for_as_named() {
+    let extensions = extensions_beside_none(Some(OsString::from(".EXE;.BAT")), Platform::Windows);
 
-#[test]
-fn a_machine_naming_executable_extensions_looks_for_each_of_them_as_well() {
-    assert_eq!(
-        executable_extensions(Some(OsStr::new(".COM;.EXE;.BAT"))),
-        vec![
-            String::new(),
-            ".com".to_owned(),
-            ".exe".to_owned(),
-            ".bat".to_owned()
-        ]
-    );
-}
-
-#[cfg(target_family = "windows")]
-#[test]
-fn extensions_that_are_not_text_still_leave_the_ones_beside_them_searchable() {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-
-    let unpaired_surrogate = OsString::from_wide(&[
-        0x002E, 0x0045, 0x0058, 0x0045, 0x003B, 0x002E, 0xD800, 0x003B, 0x002E, 0x0042, 0x0041,
-        0x0054,
-    ]);
-
-    let extensions = executable_extensions(Some(&unpaired_surrogate));
-
-    assert!(
-        extensions.contains(&".exe".to_owned()) && extensions.contains(&".bat".to_owned()),
-        "expected the readable extensions to survive, got: {extensions:?}"
-    );
+    assert_eq!(extensions, ["", ".EXE", ".BAT"]);
 }
 
 #[cfg(target_family = "windows")]
@@ -884,14 +855,6 @@ async fn a_command_prompt_command_quoting_a_path_acts_on_that_path() {
             looked.standard_output.trim()
         ),
         (true, true, "found")
-    );
-}
-
-#[test]
-fn a_machine_naming_executable_extensions_launches_only_a_file_carrying_one() {
-    assert_eq!(
-        launchable_extensions(Some(OsStr::new(".EXE;.BAT"))),
-        vec![".exe".to_owned(), ".bat".to_owned()]
     );
 }
 

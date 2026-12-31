@@ -30,6 +30,7 @@ use {
         reporting::{Advancing, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
+    child_answer::search_path::{executable_extensions, find_program},
     configuration::{
         Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateName,
         CrateVersion, DartPackage, GitHubRepository, Installer, Migration, PresenceCheck,
@@ -38,13 +39,14 @@ use {
     estates::ReadAnswer,
     futures::StreamExt,
     git2::{Cred, FetchOptions, RemoteCallbacks},
+    platform::Platform,
     reqwest::{Client, header},
     secrecy::ExposeSecret,
     std::{
         collections::{BTreeMap, BTreeSet},
         convert::Infallible,
         env,
-        ffi::{OsStr, OsString},
+        ffi::OsString,
         fs,
         io::Read,
         path::{Path, PathBuf},
@@ -861,16 +863,6 @@ fn superseded_images_in(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn executable_extensions(pathext: Option<&OsStr>) -> Vec<String> {
-    let Some(pathext) = pathext else {
-        return vec![String::new()];
-    };
-
-    std::iter::once(String::new())
-        .chain(pathext.to_string_lossy().split(';').map(str::to_lowercase))
-        .collect()
-}
-
 fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -880,21 +872,16 @@ fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
 }
 
 fn program_is_on_path(program: &str) -> bool {
-    let extensions = executable_extensions(env::var_os("PATHEXT").as_deref());
-    resolved_on(program, env::var_os("PATH").as_deref(), &extensions).is_some()
+    let extensions = extensions_beside_none(env::var_os("PATHEXT"), Platform::this_machine());
+    env::var_os("PATH").is_some_and(|search_path| {
+        find_program(program, &search_path, &extensions, &Path::is_file).is_some()
+    })
 }
 
-fn resolved_on(
-    program: &str,
-    search_path: Option<&OsStr>,
-    extensions: &[String],
-) -> Option<PathBuf> {
-    env::split_paths(search_path?).find_map(|directory| {
-        extensions
-            .iter()
-            .map(|extension| directory.join(format!("{program}{extension}")))
-            .find(|candidate| candidate.is_file())
-    })
+fn extensions_beside_none(path_extensions: Option<OsString>, platform: Platform) -> Vec<OsString> {
+    std::iter::once(OsString::new())
+        .chain(executable_extensions(path_extensions, platform))
+        .collect()
 }
 
 // 2026-12-28: `cmd` reads the `\"` that escapes a quote for other programs as two characters, so
@@ -928,24 +915,17 @@ fn launchable(program: &Path, environment: &[(String, String)]) -> PathBuf {
         .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
         .map(|(_, value)| OsString::from(value))
         .or_else(|| env::var_os("PATH"));
-    let extensions = launchable_extensions(env::var_os("PATHEXT").as_deref());
-    resolved_on(
-        &program.to_string_lossy(),
-        search_path.as_deref(),
-        &extensions,
-    )
-    .unwrap_or_else(|| program.to_path_buf())
-}
-
-fn launchable_extensions(pathext: Option<&OsStr>) -> Vec<String> {
-    let extensions = executable_extensions(pathext);
-    match pathext {
-        None => extensions,
-        Some(_) => extensions
-            .into_iter()
-            .filter(|extension| !extension.is_empty())
-            .collect(),
-    }
+    let extensions = executable_extensions(env::var_os("PATHEXT"), Platform::this_machine());
+    search_path
+        .and_then(|search_path| {
+            find_program(
+                &program.to_string_lossy(),
+                &search_path,
+                &extensions,
+                &Path::is_file,
+            )
+        })
+        .unwrap_or_else(|| program.to_path_buf())
 }
 
 impl ReadMachine for LocalMachine<'_> {
