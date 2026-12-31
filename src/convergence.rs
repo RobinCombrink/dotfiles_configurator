@@ -412,10 +412,11 @@ pub async fn plan(
     desired_state: &DesiredState,
     machine: &impl crate::machine::ReadMachine,
     report: &RunReport,
+    sign_ins: &crate::prerequisite::SignInStandings,
 ) -> anyhow::Result<(ChangeSet, SourceReadings)> {
     let readings = {
         let _doing = report.doing("reading what the machine already has");
-        SourceReadings::read_for(desired_state, machine).await
+        SourceReadings::read_for(desired_state, machine, sign_ins).await
     };
     let Resolution {
         resources,

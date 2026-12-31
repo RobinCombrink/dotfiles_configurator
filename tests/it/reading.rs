@@ -1,7 +1,7 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, content_named, declaring, enacted, named_repository,
+            Reporting, cargo_package, content_named, declaring, enacted, named_repository, plan,
             read_from_alice_and_her_employer,
             read_from_alice_and_the_configuration_of_the_work_estate,
             reporting_its_version_in_the_second_word, winget_package,
@@ -16,7 +16,6 @@ use {
     dotfiles_configurator::{
         configuration_source::AbsoluteDirectory,
         confirmation::{Asking, Operator},
-        convergence::plan,
         currency::{SelfReplacement, own_release_repository},
         desired_state::{ChangeSetResource, DesiredState},
         machine::{

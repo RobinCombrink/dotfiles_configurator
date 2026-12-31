@@ -1,13 +1,11 @@
 use {
     crate::{
-        declarations::{Reporting, read_from_alice_and_her_employer},
+        declarations::{Reporting, plan, read_from_alice_and_her_employer},
         fake_machine::FakeMachine,
     },
     configuration::{Candidates, Command, PresenceCheck, Resource, ResourceKind, Shell},
     dotfiles_configurator::{
-        convergence::{ChangeSet, plan},
-        desired_state::ChangeSetResource,
-        machine::ReadMachine,
+        convergence::ChangeSet, desired_state::ChangeSetResource, machine::ReadMachine,
         reporting::RunKind,
     },
     std::path::PathBuf,

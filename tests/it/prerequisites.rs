@@ -1,7 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use crate::fake_machine::{FakeMachine, ScriptedSignIn};
-use estates::Account;
+use estates::{Account, Assessment, SignInRefused};
 use machine_manifest_document::EstateName;
 use reqwest::Url;
 use {
@@ -15,9 +18,9 @@ use {
             release_reading::{ReleaseAsset, ReleaseReading},
         },
         prerequisite::{
-            PrerequisiteUnmet, Prerequisites, SIGN_IN_DEADLINE, SignIn, SignInFailure,
-            SignInStanding, SignInUnmet, assessed, gh_asset_for, gh_repository, gh_within,
-            installed, signed_in,
+            EstateUnread, GhAbsent, PassSignIns, PrerequisiteUnmet, SIGN_IN_DEADLINE, SignIn,
+            SignInCheck, SignInStanding, SignInStandings, SignInUnmet, SigningIn, UnsignedIn,
+            gh_asset_for, gh_repository, gh_within, installed, present,
         },
     },
 };
@@ -69,18 +72,16 @@ fn publishing_gh(machine: &FakeMachine) -> String {
     name
 }
 
-fn standing_of_one_estate(standing: SignInStanding) -> Prerequisites {
+fn standing_of_one_estate(standing: SignInStanding) -> SignInStandings {
     let machine = FakeMachine::default();
-    let gh = machine.holds_gh();
     installing_estate(&machine, "personal", "Sample-Person");
     machine.holds_a_sign_in(&account("sample-person"), standing);
 
-    let prerequisites = assessed(&machine).expect("assessed prerequisites");
+    let standings = SignInCheck::made_on(&machine).standings();
 
     assert_eq!(
-        prerequisites,
-        Prerequisites::Ready {
-            gh,
+        standings,
+        SignInStandings::Checked {
             sign_ins: vec![SignIn {
                 estate: estate("personal"),
                 account: account("Sample-Person"),
@@ -89,47 +90,49 @@ fn standing_of_one_estate(standing: SignInStanding) -> Prerequisites {
             unassessed: Vec::new(),
         }
     );
-    prerequisites
+    standings
 }
 
 #[test]
 fn an_estate_whose_account_gh_holds_working_is_signed_in() {
-    let prerequisites = standing_of_one_estate(SignInStanding::Held);
+    let standings = standing_of_one_estate(SignInStanding::Held);
 
-    assert!(prerequisites.are_met());
+    assert!(standings.are_all_held());
 }
 
 #[test]
 fn an_estate_whose_account_gh_holds_expired_needs_a_sign_in() {
-    let prerequisites = standing_of_one_estate(SignInStanding::Expired);
+    let standings = standing_of_one_estate(SignInStanding::Expired);
 
-    assert!(!prerequisites.are_met());
-    assert!(prerequisites.to_string().contains("sign in Sample-Person"));
+    assert!(!standings.are_all_held());
+    assert!(standings.to_string().contains("sign in Sample-Person"));
 }
 
 #[test]
 fn an_estate_whose_account_gh_does_not_hold_needs_a_sign_in() {
-    let prerequisites = standing_of_one_estate(SignInStanding::Absent);
+    let standings = standing_of_one_estate(SignInStanding::Absent);
 
-    assert!(!prerequisites.are_met());
+    assert!(!standings.are_all_held());
 }
 
 #[test]
-fn a_machine_without_gh_assesses_no_sign_in_and_reports_installing_gh() {
+fn a_machine_without_gh_reports_where_gh_belongs() {
     let machine = FakeMachine::default();
-    installing_estate(&machine, "personal", "Sample-Person");
-
-    let prerequisites = assessed(&machine).expect("assessed prerequisites");
 
     assert_eq!(
-        prerequisites,
-        Prerequisites::GhAbsent {
+        present(&machine),
+        Err(GhAbsent {
             gh: gh_within(machine.home_directory())
-        }
+        })
     );
-    assert!(!prerequisites.are_met());
-    assert!(prerequisites.to_string().contains("install gh"));
-    assert!(machine.gh_installs().is_empty());
+}
+
+#[test]
+fn a_machine_holding_gh_has_it_present() {
+    let machine = FakeMachine::default();
+    machine.holds_gh();
+
+    assert_eq!(present(&machine), Ok(()));
 }
 
 #[test]
@@ -140,8 +143,9 @@ fn every_installed_estate_is_assessed_in_the_order_of_its_name() {
     installing_estate(&machine, "personal", "Sample-Person");
     machine.holds_a_sign_in(&account("Sample-Employee"), SignInStanding::Held);
 
-    let Prerequisites::Ready { sign_ins, .. } = assessed(&machine).expect("assessed") else {
-        panic!("a machine holding gh was assessed as lacking it");
+    let SignInStandings::Checked { sign_ins, .. } = SignInCheck::made_on(&machine).standings()
+    else {
+        panic!("readable estates went unchecked");
     };
 
     assert_eq!(
@@ -162,35 +166,24 @@ fn an_installed_estate_whose_account_is_not_a_login_is_refused_naming_the_field(
     machine.holds_gh();
     installing_estate(&machine, "personal", "not a login");
 
-    let refusal = assessed(&machine).expect_err("an account that is not a login");
+    let standings = SignInCheck::made_on(&machine).standings();
 
-    let PrerequisiteUnmet::EstateUnread { cause, .. } = &refusal else {
-        panic!("an unreadable estate.json was refused as {refusal}");
+    let SignInStandings::Unchecked(EstateUnread { cause, .. }) = &standings else {
+        panic!("an unreadable estate.json was checked as {standings}");
     };
     assert!(cause.contains("account"), "{cause}");
 }
 
 #[tokio::test]
-async fn gh_is_installed_from_its_latest_release_read_anonymously_before_sign_ins_are_assessed() {
+async fn gh_is_installed_from_its_latest_release_read_anonymously() {
     let machine = FakeMachine::default();
     publishing_gh(&machine);
-    installing_estate(&machine, "personal", "Sample-Person");
 
-    let prerequisites = installed(&machine).await.expect("gh installed");
+    installed(&machine).await.expect("gh installed");
 
     let gh = gh_within(machine.home_directory());
-    assert_eq!(machine.gh_installs(), std::slice::from_ref(&gh));
+    assert_eq!(machine.gh_installs(), [gh]);
     assert_eq!(machine.anonymous_release_reads(), [gh_repository()]);
-    let Prerequisites::Ready {
-        gh: assessed_with,
-        sign_ins,
-        ..
-    } = prerequisites
-    else {
-        panic!("gh was installed but assessed as absent");
-    };
-    assert_eq!(assessed_with, gh);
-    assert_eq!(sign_ins.len(), 1);
 }
 
 #[tokio::test]
@@ -239,79 +232,76 @@ fn gh_sits_in_the_dotconfig_bin_directory() {
     );
 }
 
-fn signing_in(
-    machine: &FakeMachine,
-    asking: Asking,
-    as_account: &str,
-) -> (
-    Result<estates::Reached<estates::Read>, SignInUnmet>,
-    Vec<String>,
-) {
-    let gh = machine.holds_gh();
+async fn signing_in(machine: &FakeMachine, asking: Asking) -> (PassSignIns, Vec<String>) {
+    installing_estate(machine, "personal", "sample-account");
     let mut announced = Vec::new();
-    let signed = signed_in(machine, &gh, asking, &account(as_account), &mut |line| {
-        announced.push(line.to_owned());
-    });
-    (signed, announced)
+    let pass = SigningIn::asking(asking)
+        .converged_in_pass(
+            machine,
+            &mut SignInCheck::made_on(machine),
+            &mut BTreeSet::new(),
+            &mut |line| announced.push(line.to_owned()),
+        )
+        .await;
+    (pass, announced)
 }
 
-#[test]
-fn a_sign_in_as_the_account_converges_it_within_ten_minutes() {
+#[tokio::test]
+async fn a_sign_in_as_the_account_converges_it_within_ten_minutes() {
     let machine = FakeMachine::default();
     machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
 
-    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+    let (pass, _) = signing_in(&machine, Asking::Possible).await;
 
-    assert!(signed.is_ok());
-    assert_eq!(
-        machine.sign_in_attempts(),
-        vec![(account("sample-account"), SIGN_IN_DEADLINE)]
-    );
+    assert_eq!(pass.signed_in, [account("sample-account")]);
+    assert_eq!(machine.sign_in_attempts(), [SIGN_IN_DEADLINE]);
     assert_eq!(SIGN_IN_DEADLINE.as_secs(), 600);
 }
 
-#[test]
-fn a_sign_in_running_past_its_deadline_is_abandoned() {
+#[tokio::test]
+async fn a_sign_in_running_past_its_deadline_is_abandoned() {
     let machine = FakeMachine::default();
     machine.signs_in(ScriptedSignIn::OutOfTime);
 
-    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+    let (pass, _) = signing_in(&machine, Asking::Possible).await;
 
     assert!(matches!(
-        signed,
-        Err(SignInUnmet::Failed(SignInFailure::Abandoned { account: abandoned }))
-            if abandoned == account("sample-account")
+        pass.unsigned.as_slice(),
+        [UnsignedIn {
+            unmet: SignInUnmet::Refused(SignInRefused::OutOfTime { .. }),
+            ..
+        }]
     ));
 }
 
-#[test]
-fn a_sign_in_gh_ends_unsuccessfully_is_abandoned() {
+#[tokio::test]
+async fn a_sign_in_gh_ends_unsuccessfully_is_abandoned() {
     let machine = FakeMachine::default();
     machine.signs_in(ScriptedSignIn::Ended);
 
-    let (signed, _) = signing_in(&machine, Asking::Possible, "sample-account");
+    let (pass, _) = signing_in(&machine, Asking::Possible).await;
 
     assert!(matches!(
-        signed,
-        Err(SignInUnmet::Failed(SignInFailure::Abandoned { .. }))
+        pass.unsigned.as_slice(),
+        [UnsignedIn {
+            unmet: SignInUnmet::Refused(SignInRefused::NotSignedIn),
+            ..
+        }]
     ));
 }
 
-#[test]
-fn a_sign_in_as_another_login_is_reported_left_in_gh_and_asked_again_with_its_own_deadline() {
+#[tokio::test]
+async fn a_sign_in_as_another_login_is_reported_left_in_gh_and_asked_again_with_its_own_deadline() {
     let machine = FakeMachine::default();
     machine.signs_in(ScriptedSignIn::As("another-login".to_owned()));
     machine.signs_in(ScriptedSignIn::As("sample-account".to_owned()));
 
-    let (signed, announced) = signing_in(&machine, Asking::Possible, "sample-account");
+    let (pass, announced) = signing_in(&machine, Asking::Possible).await;
 
-    assert!(signed.is_ok());
+    assert_eq!(pass.signed_in, [account("sample-account")]);
     assert_eq!(
         machine.sign_in_attempts(),
-        vec![
-            (account("sample-account"), SIGN_IN_DEADLINE),
-            (account("sample-account"), SIGN_IN_DEADLINE),
-        ]
+        [SIGN_IN_DEADLINE, SIGN_IN_DEADLINE]
     );
     assert!(
         announced
@@ -319,31 +309,28 @@ fn a_sign_in_as_another_login_is_reported_left_in_gh_and_asked_again_with_its_ow
             .any(|line| line.contains("another-login") && line.contains("sample-account")),
         "{announced:#?}"
     );
-    let gh = gh_within(machine.home_directory());
-    assert_eq!(
-        machine
-            .sign_in_standing(&gh, &account("another-login"))
-            .unwrap(),
-        SignInStanding::Held
-    );
+    assert!(matches!(
+        machine.assess_sign_in(&account("another-login")),
+        Ok(Assessment::Held(_))
+    ));
 }
 
-#[test]
-fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
+#[tokio::test]
+async fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
     let machine = FakeMachine::default();
 
-    let (signed, _) = signing_in(&machine, Asking::Impossible, "sample-account");
+    let (pass, _) = signing_in(&machine, Asking::Impossible).await;
 
-    let Err(SignInUnmet::Failed(failure)) = signed else {
-        panic!("a run that cannot ask signed in");
+    let [
+        UnsignedIn {
+            sign_in,
+            unmet: SignInUnmet::NoOneToAsk,
+        },
+    ] = pass.unsigned.as_slice()
+    else {
+        panic!("a run that cannot ask answered {pass:?}");
     };
-    assert_eq!(
-        failure,
-        SignInFailure::NoOneToAsk {
-            account: account("sample-account")
-        }
-    );
-    assert!(failure.to_string().contains("sample-account"));
+    assert_eq!(sign_in.account, account("sample-account"));
     assert!(machine.sign_in_attempts().is_empty());
 }
 
@@ -356,15 +343,14 @@ fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
     machine.holds_a_sign_in(&account("Sample-Person"), SignInStanding::Held);
     machine.cannot_assess_the_sign_in_of(&account("Sample-Worker"));
 
-    let prerequisites = assessed(&machine).expect("one sign-in assessed is enough");
+    let standings = SignInCheck::made_on(&machine).standings();
 
-    let Prerequisites::Ready {
+    let SignInStandings::Checked {
         sign_ins,
         unassessed,
-        ..
-    } = &prerequisites
+    } = &standings
     else {
-        panic!("gh is installed");
+        panic!("readable estates went unchecked");
     };
     assert_eq!(
         sign_ins
@@ -380,7 +366,7 @@ fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
             .collect::<Vec<_>>(),
         vec![(estate("work"), account("Sample-Worker"))]
     );
-    assert!(!prerequisites.are_met());
+    assert!(!standings.are_all_held());
 }
 
 fn a_converged_change_set() -> ChangeSet {
@@ -398,20 +384,20 @@ fn a_converged_change_set() -> ChangeSet {
 
 #[test]
 fn a_plan_finding_nothing_to_change_but_a_sign_in_due_is_not_converged() {
-    let prerequisites = standing_of_one_estate(SignInStanding::Expired);
+    let standings = standing_of_one_estate(SignInStanding::Expired);
 
     assert_eq!(
-        prerequisites.convergence_of_a_plan(&a_converged_change_set()),
+        standings.convergence_of_a_plan(&a_converged_change_set()),
         Convergence::Unconverged
     );
 }
 
 #[test]
 fn a_plan_finding_nothing_to_change_and_every_sign_in_held_is_converged() {
-    let prerequisites = standing_of_one_estate(SignInStanding::Held);
+    let standings = standing_of_one_estate(SignInStanding::Held);
 
     assert_eq!(
-        prerequisites.convergence_of_a_plan(&a_converged_change_set()),
+        standings.convergence_of_a_plan(&a_converged_change_set()),
         Convergence::Converged
     );
 }

@@ -18,10 +18,10 @@ use {
         apply_lock::ApplyLock,
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
-        convergence::{ApplyOutcome, Enactment, apply::apply},
+        convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
-        prerequisite::SigningIn,
+        prerequisite::{SignInCheck, SigningIn},
         reporting::{RunKind, RunReport, Screen},
     },
     estates::Estates,
@@ -101,6 +101,15 @@ impl Reporting {
     pub fn shown(&self) -> String {
         self.screen.text()
     }
+}
+
+pub async fn plan(
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    report: &RunReport,
+) -> anyhow::Result<(ChangeSet, SourceReadings)> {
+    let standings = SignInCheck::made_on(machine).standings();
+    convergence::plan(desired_state, machine, report, &standings).await
 }
 
 pub async fn enacted(

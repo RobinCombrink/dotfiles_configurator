@@ -1,12 +1,14 @@
 // ADR 0026
 use {
-    crate::{declarations::Reporting, fake_machine::FakeMachine},
+    crate::{
+        declarations::{Reporting, plan},
+        fake_machine::FakeMachine,
+    },
     configuration::{
         BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
     },
     dotfiles_configurator::{
         configuration_source::{AbsoluteDirectory, LoadFailure, load_desired_state},
-        convergence::plan,
         desired_state::DesiredState,
         machine::local::rewrite_unless_edited,
         pinned_source::PinnedSource,

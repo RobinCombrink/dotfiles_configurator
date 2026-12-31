@@ -347,77 +347,37 @@ fn an_account_gh_holds_no_token_for_is_absent() {
 }
 
 #[test]
-fn a_sign_in_as_the_account_asked_for_reaches_it_as_signed_in() {
+fn a_sign_in_reaches_whoever_signed_in_for_reads() {
     let mut seeding = seeding::seeding!();
-    let reaching = account(&mut seeding);
+    let whoever = account(&mut seeding);
     let keyring = Keyring::default().answering_a_sign_in(SigningIn::As {
-        login: reaching.as_declared().to_ascii_lowercase(),
+        login: whoever.as_declared().to_owned(),
         rewriting_helpers: false,
     });
 
-    let reached = keyring
-        .gh()
-        .sign_in(&reaching, DEADLINE)
-        .expect("a sign-in");
+    let reached = keyring.gh().sign_in(DEADLINE).expect("a sign-in");
 
-    assert_eq!(reached.account(), &reaching);
+    assert_eq!(reached.account(), &whoever);
     assert_eq!(reached.reach(), &Reach::SignedIn);
     assert_eq!(keyring.state().within, Some(DEADLINE));
 }
 
 #[test]
-fn a_sign_in_as_another_account_is_refused_naming_both() {
-    let mut seeding = seeding::seeding!();
-    let reaching = account(&mut seeding);
-    let other = account(&mut seeding);
-    let keyring = Keyring::default().answering_a_sign_in(SigningIn::As {
-        login: other.as_declared().to_owned(),
-        rewriting_helpers: false,
-    });
-
-    let refusal = keyring
-        .gh()
-        .sign_in(&reaching, DEADLINE)
-        .expect_err("another account");
-
-    let SignInRefused::SignedInAsAnother { account, login } = refusal else {
-        panic!("a sign-in as another account was refused as {refusal}");
-    };
-    assert_eq!((account, login), (reaching, other.as_declared().to_owned()));
-}
-
-#[test]
 fn a_sign_in_that_runs_past_its_deadline_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let reaching = account(&mut seeding);
     let keyring = Keyring::default().answering_a_sign_in(SigningIn::OutOfTime);
 
-    let refusal = keyring
-        .gh()
-        .sign_in(&reaching, DEADLINE)
-        .expect_err("out of time");
+    let refused = keyring.gh().sign_in(DEADLINE);
 
-    let SignInRefused::OutOfTime { within, .. } = refusal else {
-        panic!("a sign-in out of time was refused as {refusal}");
-    };
-    assert_eq!(within, DEADLINE);
+    assert!(matches!(refused, Err(SignInRefused::OutOfTime { within }) if within == DEADLINE));
 }
 
 #[test]
 fn a_sign_in_gh_ends_unsuccessfully_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let reaching = account(&mut seeding);
     let keyring = Keyring::default().answering_a_sign_in(SigningIn::Abandoned);
 
-    let refusal = keyring
-        .gh()
-        .sign_in(&reaching, DEADLINE)
-        .expect_err("abandoned");
+    let refused = keyring.gh().sign_in(DEADLINE);
 
-    let SignInRefused::NotSignedIn { account } = refusal else {
-        panic!("an abandoned sign-in was refused as {refusal}");
-    };
-    assert_eq!(account, reaching);
+    assert!(matches!(refused, Err(SignInRefused::NotSignedIn)));
 }
 
 #[test]
@@ -431,10 +391,7 @@ fn a_credential_helper_gh_rewrites_while_signing_in_is_put_back() {
             rewriting_helpers: true,
         });
 
-    keyring
-        .gh()
-        .sign_in(&reaching, DEADLINE)
-        .expect("a sign-in");
+    keyring.gh().sign_in(DEADLINE).expect("a sign-in");
 
     let state = keyring.state();
     assert_eq!(
@@ -446,18 +403,16 @@ fn a_credential_helper_gh_rewrites_while_signing_in_is_put_back() {
 
 #[test]
 fn a_credential_helper_gh_rewrites_is_put_back_even_when_the_sign_in_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let reaching = account(&mut seeding);
-    let other = account(&mut seeding);
     let keyring = Keyring::default()
         .with_helpers(CREDENTIAL_URLS[1], &["estates"])
         .answering_a_sign_in(SigningIn::As {
-            login: other.as_declared().to_owned(),
+            login: "not a login".to_owned(),
             rewriting_helpers: true,
         });
 
-    let _refused = keyring.gh().sign_in(&reaching, DEADLINE);
+    let refused = keyring.gh().sign_in(DEADLINE);
 
+    assert!(matches!(refused, Err(SignInRefused::LoginUnread { .. })));
     assert_eq!(
         keyring.state().helpers.get(&helper_key(CREDENTIAL_URLS[1])),
         Some(&vec!["estates".to_owned()])
@@ -479,29 +434,4 @@ fn the_logins_gh_holds_are_every_account_its_keyring_holds_a_token_for() {
     expected.sort();
 
     assert_eq!(held, expected);
-}
-
-#[test]
-fn a_sign_in_naming_no_account_reaches_whoever_signed_in_for_reads() {
-    let mut seeding = seeding::seeding!();
-    let whoever = account(&mut seeding);
-    let keyring = Keyring::default().answering_a_sign_in(SigningIn::As {
-        login: whoever.as_declared().to_owned(),
-        rewriting_helpers: false,
-    });
-
-    let reached = keyring.gh().sign_in_anyone(DEADLINE).expect("a sign-in");
-
-    assert_eq!(reached.account(), &whoever);
-    assert_eq!(reached.reach(), &Reach::SignedIn);
-    assert_eq!(keyring.state().within, Some(DEADLINE));
-}
-
-#[test]
-fn a_sign_in_naming_no_account_that_runs_past_its_deadline_is_refused() {
-    let keyring = Keyring::default().answering_a_sign_in(SigningIn::OutOfTime);
-
-    let refused = keyring.gh().sign_in_anyone(DEADLINE);
-
-    assert!(matches!(refused, Err(AnyoneRefused::OutOfTime { within }) if within == DEADLINE));
 }

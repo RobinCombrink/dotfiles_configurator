@@ -412,23 +412,15 @@ pub trait ReadMachine {
         repository: &GitHubRepository,
     ) -> impl std::future::Future<Output = Result<Option<ReleaseReading>, ReleaseReadFailure>>;
 
-    fn sign_in_standing(
+    fn assess_sign_in(
         &self,
-        gh: &Path,
         account: &estates::Account,
-    ) -> Result<crate::prerequisite::SignInStanding, estates::TokenRefused>;
+    ) -> Result<estates::Assessment, estates::TokenRefused>;
 
-    fn signed_in_reach(
-        &self,
-        gh: &Path,
-        account: &estates::Account,
-    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused>;
-
-    fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread>;
+    fn held_logins(&self) -> Result<Vec<estates::Account>, estates::HeldUnread>;
 
     fn source_head(
         &self,
-        gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
     ) -> impl std::future::Future<Output = Result<SourceHead, HeadUnread>>;
@@ -491,16 +483,8 @@ pub trait ReadMachine {
 }
 
 pub trait WriteMachine: ReadMachine {
-    fn sign_in_anyone(
-        &self,
-        gh: &Path,
-        within: std::time::Duration,
-    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused>;
-
     fn sign_in(
         &self,
-        gh: &Path,
-        account: &estates::Account,
         within: std::time::Duration,
     ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused>;
 

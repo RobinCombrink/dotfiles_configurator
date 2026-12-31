@@ -1,7 +1,7 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted,
+            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted, plan,
             winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root},
@@ -13,7 +13,7 @@ use {
     dotfiles_configurator::{
         convergence::{
             ApplyOutcome, Assessment, ChangeSet, HeldReason, Impediment, SourceReadings,
-            UnreadableReason, assess, plan, source_reading::ReadFailure,
+            UnreadableReason, assess, source_reading::ReadFailure,
         },
         desired_state::{ChangeSetResource, DesiredState},
         machine::{
@@ -71,7 +71,12 @@ fn holds_cargo_binaries_first(change_set: &ChangeSet) -> bool {
 
 async fn assessed(machine: &FakeMachine) -> Assessment {
     let desired_state = declaring(vec![cargo_package("ripgrep")], Vec::new());
-    let readings = SourceReadings::read_for(&desired_state, machine).await;
+    let readings = SourceReadings::read_for(
+        &desired_state,
+        machine,
+        &dotfiles_configurator::prerequisite::SignInCheck::made_on(machine).standings(),
+    )
+    .await;
 
     assess(&ChangeSetResource::CargoBinariesFirst, machine, &readings)
 }

@@ -21,7 +21,17 @@ run whose gh cannot be installed reads no source, applies nothing, and reports w
 Each estate's account is a sign-in resource. It is assessed as held, expired or absent, an expired
 sign-in told by GitHub answering the keyring's token with 401, and converged through
 `gh auth login --web`, whose login is then compared with the account. A login that differs is
-reported, left in gh, and asked for again. In each pass after confirmation the sign-ins converge
+reported, left in gh, and asked for again. The same sign-in serves a source that anyone able to read
+it may open ([ADR 0054](0054-a-run-reads-its-configuration-source-in-a-phase-of-its-own.md)), which
+is satisfied by reading the source instead of by the account's name.
+
+The sign-ins are checked once when a run starts and once in each pass, and a pass plans with that
+pass's own check. An earlier pass's answer is never reused, since a sign-in can lapse or appear
+between passes. Planning is given each account's standing and never the means to reach GitHub as it.
+Where a check fails, every resource reaching GitHub is blocked, every other resource converges, and
+the run does not end converged.
+
+In each pass after confirmation the sign-ins converge
 first, and every resource reaching GitHub requires its estate's sign-in, so a sign-in left
 unconverged leaves those resources unmet, as
 [ADR 0004](0004-readiness-is-observed-not-ordered.md) reports any unmet requirement, while every

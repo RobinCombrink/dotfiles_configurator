@@ -26,7 +26,7 @@ use {
             superseded_names,
             workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
-        prerequisite::{SignInStanding, gh_within},
+        prerequisite::gh_within,
         reporting::{Advancing, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
@@ -80,6 +80,8 @@ fn client_giving_up_after(silence: Duration) -> Result<Client> {
 }
 
 pub struct LocalMachine<'report> {
+    gh: estates::Gh,
+    reading_clients: ReadingClients,
     home_directory: PathBuf,
     tool_directory: PathBuf,
     installers: Mutex<Vec<DownloadedFile>>,
@@ -96,6 +98,8 @@ impl<'report> LocalMachine<'report> {
         tool_directory: PathBuf,
     ) -> Result<Self> {
         Ok(Self {
+            gh: gh_at(&gh_within(&home_directory)),
+            reading_clients: ReadingClients::default(),
             installers: Mutex::default(),
             cargo_home: cargo_home(env::var_os("CARGO_HOME"), &home_directory),
             home_directory,
@@ -197,7 +201,7 @@ impl<'report> LocalMachine<'report> {
             ReadAnswer::As(reached) => reached,
             ReadAnswer::Anonymous => return Ok(None),
         };
-        let token = gh_at(&gh_within(&self.home_directory)).token(reached)?;
+        let token = self.gh.token(reached)?;
         Ok(Some(GitCredential {
             account: reached.account().clone(),
             token,
@@ -1057,13 +1061,13 @@ impl ReadMachine for LocalMachine<'_> {
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
     ) -> Result<Option<ReleaseReading>, ReleaseReadFailure> {
-        let client =
-            client_reading(&gh_within(&self.home_directory), reached).map_err(|cause| {
-                ReleaseReadFailure::ClientRefused {
-                    repository: repository.clone(),
-                    account: reached.account().clone(),
-                    cause,
-                }
+        let client = self
+            .reading_clients
+            .reaching(&self.gh, reached)
+            .map_err(|cause| ReleaseReadFailure::ClientRefused {
+                repository: repository.clone(),
+                account: reached.account().clone(),
+                cause,
             })?;
         latest_release_through(&client, repository).await
     }
@@ -1082,40 +1086,26 @@ impl ReadMachine for LocalMachine<'_> {
         latest_release_through(&client, repository).await
     }
 
-    fn sign_in_standing(
+    fn assess_sign_in(
         &self,
-        gh: &Path,
         account: &estates::Account,
-    ) -> Result<SignInStanding, estates::TokenRefused> {
-        Ok(match gh_at(gh).assess(account)? {
-            estates::Assessment::Held(_) => SignInStanding::Held,
-            estates::Assessment::Expired => SignInStanding::Expired,
-            estates::Assessment::Absent => SignInStanding::Absent,
-        })
+    ) -> Result<estates::Assessment, estates::TokenRefused> {
+        self.gh.assess(account)
     }
 
-    fn signed_in_reach(
-        &self,
-        gh: &Path,
-        account: &estates::Account,
-    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused> {
-        Ok(match gh_at(gh).assess(account)? {
-            estates::Assessment::Held(reached) => Some(reached),
-            estates::Assessment::Expired | estates::Assessment::Absent => None,
-        })
-    }
-
-    fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
-        gh_at(gh).held_logins()
+    fn held_logins(&self) -> Result<Vec<estates::Account>, estates::HeldUnread> {
+        self.gh.held_logins()
     }
 
     async fn source_head(
         &self,
-        gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
     ) -> Result<crate::machine::SourceHead, crate::machine::HeadUnread> {
-        let client = client_reading(gh, reached).map_err(crate::machine::HeadUnread::Unasked)?;
+        let client = self
+            .reading_clients
+            .reaching(&self.gh, reached)
+            .map_err(crate::machine::HeadUnread::Unasked)?;
         let at = crate::github::head_commit(repository, &client).await?;
         Ok(crate::machine::SourceHead { at, client })
     }
@@ -1364,21 +1354,13 @@ impl WriteMachine for LocalMachine<'_> {
         Ok(Downloaded::fetched(binary.clone(), file))
     }
 
-    fn sign_in_anyone(
-        &self,
-        gh: &Path,
-        within: std::time::Duration,
-    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused> {
-        gh_at(gh).sign_in_anyone(within)
-    }
-
     fn sign_in(
         &self,
-        gh: &Path,
-        account: &estates::Account,
-        within: std::time::Duration,
+        within: Duration,
     ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused> {
-        gh_at(gh).sign_in(account, within)
+        let reached = self.gh.sign_in(within)?;
+        self.reading_clients.forget(reached.account());
+        Ok(reached)
     }
 
     async fn install_gh(&self, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
@@ -1754,17 +1736,49 @@ fn create_link(link_path: &Path, target_path: &Path) -> Result<()> {
 
 const GH_SHARED_CONFIGURATION: &str = "GH_CONFIG_DIR";
 
+#[derive(Default)]
+struct ReadingClients(Mutex<BTreeMap<estates::Account, Arc<octocrab::Octocrab>>>);
+
+impl ReadingClients {
+    fn reaching(
+        &self,
+        gh: &estates::Gh,
+        reached: &estates::Reached<estates::Read>,
+    ) -> Result<Arc<octocrab::Octocrab>, String> {
+        self.kept_or(reached.account(), || client_reading(gh, reached))
+    }
+
+    fn kept_or(
+        &self,
+        account: &estates::Account,
+        built: impl FnOnce() -> Result<Arc<octocrab::Octocrab>, String>,
+    ) -> Result<Arc<octocrab::Octocrab>, String> {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(client) = kept.get(account) {
+            return Ok(Arc::clone(client));
+        }
+        let client = built()?;
+        kept.insert(account.clone(), Arc::clone(&client));
+        Ok(client)
+    }
+
+    fn forget(&self, account: &estates::Account) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(account);
+    }
+}
+
 fn client_reading(
-    gh: &Path,
+    gh: &estates::Gh,
     reached: &estates::Reached<estates::Read>,
-) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
-    let token = gh_at(gh)
-        .token(reached)
-        .map_err(|refused| refused.to_string())?;
+) -> Result<Arc<octocrab::Octocrab>, String> {
+    let token = gh.token(reached).map_err(|refused| refused.to_string())?;
     octocrab::Octocrab::builder()
         .personal_token(token.secret().clone())
         .build()
-        .map(std::sync::Arc::new)
+        .map(Arc::new)
         .map_err(|failure| failure.to_string())
 }
 

@@ -20,11 +20,11 @@ use {
     },
     cucumber::{World, given, then, when},
     declarations::{
-        CapturedScreen, content_named, dotfiles_repository, manifest_for, named_repository,
+        CapturedScreen, content_named, dotfiles_repository, manifest_for, named_repository, plan,
         read_from_alice_and_her_employer, read_out_of_a_checkout,
         read_out_of_the_dotfiles_repository, rendered, reporting_its_version_in_the_second_word,
     },
-    dotfiles_configurator::prerequisite::SigningIn,
+    dotfiles_configurator::prerequisite::{SignInCheck, SigningIn},
     dotfiles_configurator::{
         apply_lock::ApplyLock,
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
@@ -35,7 +35,6 @@ use {
             apply::{Enactment, FailureReason, apply},
             assess::{ServerDifference, WantedVersion},
             member_currency::{BinaryDrift, CopyDrift, SearchPathFinding},
-            plan,
             source_reading::ReadFailure,
         },
         currency::SelfReplacement,
@@ -2803,7 +2802,7 @@ async fn pinned(
     sources: &[ConfigurationSource],
     machine: &FakeMachine,
 ) -> Result<Vec<PinnedSource>, SourcesUnpinned> {
-    match pinned_planning(sources, machine).await? {
+    match pinned_planning(sources, machine, &mut SignInCheck::made_on(machine)).await? {
         PlannedSources::Pinned(sources) => Ok(sources),
         PlannedSources::SignInFirst(awaited) => panic!("no sign-in was declared: {awaited:?}"),
     }

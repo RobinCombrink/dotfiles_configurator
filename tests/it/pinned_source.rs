@@ -8,12 +8,12 @@ use dotfiles_configurator::{
     desired_state::SourceLocation,
     machine::ReadMachine,
     pinned_source::{
-        AwaitedReader, AwaitedSignIn, PinnedSource, PlannedSources, SourceUnpinned,
+        AwaitedReader, AwaitedSignIn, HeadUnasked, PinnedSource, PlannedSources, SourceUnpinned,
         SourcesUnpinned, pinned_applying, pinned_planning,
     },
-    prerequisite::{SIGN_IN_DEADLINE, SignInStanding, gh_within},
+    prerequisite::{SIGN_IN_DEADLINE, SignInCheck, SignInStanding},
 };
-use estates::Account;
+use estates::{Account, Assessment, SignInRefused};
 
 fn account(spelled: &str) -> Account {
     Account::try_from(spelled).expect("an account")
@@ -70,9 +70,15 @@ fn applying_announced(
     asking: Asking,
 ) -> (Result<Vec<PinnedSource>, SourcesUnpinned>, Vec<String>) {
     let mut announced = Vec::new();
-    let pinned = on_a_runtime(pinned_applying(sources, machine, asking, &mut |line| {
-        announced.push(line.to_owned());
-    }));
+    let pinned = on_a_runtime(pinned_applying(
+        sources,
+        machine,
+        &mut SignInCheck::made_on(machine),
+        asking,
+        &mut |line| {
+            announced.push(line.to_owned());
+        },
+    ));
     (pinned, announced)
 }
 
@@ -85,7 +91,12 @@ fn applying(
 }
 
 fn planning(machine: &FakeMachine, sources: &[ConfigurationSource]) -> PlannedSources {
-    on_a_runtime(pinned_planning(sources, machine)).expect("a plan")
+    on_a_runtime(pinned_planning(
+        sources,
+        machine,
+        &mut SignInCheck::made_on(machine),
+    ))
+    .expect("a plan")
 }
 
 fn sign_ins_planned(machine: &FakeMachine, source: ConfigurationSource) -> Vec<AwaitedSignIn> {
@@ -177,10 +188,7 @@ fn an_estated_source_whose_account_gh_holds_expired_is_read_after_signing_it_in(
     applying(&machine, on_github("Employer/config"), Asking::Possible).unwrap();
 
     assert_eq!(machine.reading_clients(), [account("employer-login")]);
-    assert_eq!(
-        machine.sign_in_attempts(),
-        [(account("employer-login"), SIGN_IN_DEADLINE)]
-    );
+    assert_eq!(machine.sign_in_attempts(), [SIGN_IN_DEADLINE]);
 }
 
 #[test]
@@ -219,7 +227,7 @@ fn a_source_no_estate_covers_reads_as_an_account_gh_holds_that_can_read_it() {
     applying(&machine, on_github("Alice/dotfiles"), Asking::Possible).unwrap();
 
     assert_eq!(machine.reading_clients(), [account("can-read")]);
-    assert!(machine.anyone_sign_in_attempts().is_empty());
+    assert!(machine.sign_in_attempts().is_empty());
 }
 
 #[test]
@@ -263,11 +271,11 @@ fn github_failing_to_answer_for_the_only_held_account_is_reported_without_asking
     assert!(
         matches!(
             unpinned.each(),
-            [SourceUnpinned::HeadUnasked { account: asked, .. }] if *asked == account("alice")
+            [SourceUnpinned::HeadUnasked(HeadUnasked { account: asked, .. })] if *asked == account("alice")
         ),
         "{unpinned:?}"
     );
-    assert!(machine.anyone_sign_in_attempts().is_empty());
+    assert!(machine.sign_in_attempts().is_empty());
 }
 
 #[test]
@@ -284,12 +292,11 @@ fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in(
     pinned.unwrap();
     assert_eq!(machine.reading_clients(), [account("alice")]);
     assert!(
-        announced
-            .iter()
-            .any(|line| line == "Sign in to GitHub with an account that can read Alice/dotfiles"),
+        announced.iter().any(|line| line
+            .starts_with("Sign in to GitHub with an account that can read Alice/dotfiles")),
         "{announced:#?}"
     );
-    assert_eq!(machine.anyone_sign_in_attempts(), [SIGN_IN_DEADLINE]);
+    assert_eq!(machine.sign_in_attempts(), [SIGN_IN_DEADLINE]);
 }
 
 #[test]
@@ -311,16 +318,11 @@ fn an_account_signed_in_that_cannot_read_the_source_is_reported_kept_and_asked_a
             .any(|line| line.contains("someone-else cannot read Alice/dotfiles")),
         "{announced:#?}"
     );
-    assert_eq!(
-        machine
-            .sign_in_standing(
-                &gh_within(machine.home_directory()),
-                &account("someone-else")
-            )
-            .expect("a standing"),
-        SignInStanding::Held
-    );
-    assert_eq!(machine.anyone_sign_in_attempts().len(), 2);
+    assert!(matches!(
+        machine.assess_sign_in(&account("someone-else")),
+        Ok(Assessment::Held(_))
+    ));
+    assert_eq!(machine.sign_in_attempts().len(), 2);
 }
 
 #[test]
@@ -334,7 +336,11 @@ fn a_sign_in_for_a_source_that_runs_past_its_deadline_is_abandoned() {
     assert!(
         matches!(
             unpinned.each(),
-            [SourceUnpinned::Abandoned { repository }]
+            [SourceUnpinned::Unsigned {
+                repository,
+                reader: AwaitedReader::AnyoneWhoCanRead,
+                refused: SignInRefused::OutOfTime { .. },
+            }]
                 if *repository == named_repository("Alice/dotfiles")
         ),
         "{unpinned:?}"
@@ -371,7 +377,6 @@ fn a_run_that_cannot_ask_refuses_every_source_needing_a_sign_in_and_signs_in_no_
         ]
     );
     assert!(machine.sign_in_attempts().is_empty());
-    assert!(machine.anyone_sign_in_attempts().is_empty());
 }
 
 #[test]
@@ -382,6 +387,7 @@ fn every_local_source_outside_a_checkout_is_reported() {
     let unpinned = on_a_runtime(pinned_planning(
         &[beneath(&outside, "first"), beneath(&outside, "second")],
         &machine,
+        &mut SignInCheck::made_on(&machine),
     ))
     .unwrap_err();
 
@@ -414,7 +420,7 @@ fn a_source_that_cannot_be_pinned_is_reported_before_anyone_is_asked_to_sign_in_
         matches!(unpinned.each(), [SourceUnpinned::OutsideACheckout(_)]),
         "{unpinned:?}"
     );
-    assert!(machine.anyone_sign_in_attempts().is_empty());
+    assert!(machine.sign_in_attempts().is_empty());
 }
 
 #[test]
@@ -444,5 +450,54 @@ fn a_plan_whose_estated_source_needs_its_account_signed_in_reports_that_sign_in(
             "Employer/configuration",
             AwaitedReader::EstatesAccount(account("employer-login"))
         )]
+    );
+}
+
+#[test]
+fn an_account_checked_when_the_run_starts_is_not_checked_again_for_its_sources() {
+    let machine = FakeMachine::default();
+    installing_estate(&machine, "work", "Employer", "employer-login");
+    machine.holds_a_sign_in(&account("employer-login"), SignInStanding::Held);
+    machine.lets_read(named_repository("Employer/config"), "employer-login");
+    machine.lets_read(named_repository("Employer/tools"), "employer-login");
+
+    planning(
+        &machine,
+        &[on_github("Employer/config"), on_github("Employer/tools")],
+    );
+
+    assert_eq!(machine.sign_in_checks(), [account("employer-login")]);
+}
+
+fn breaking_an_installed_estate(machine: &FakeMachine) {
+    installing_estate(machine, "work", "Employer", "not a login");
+}
+
+#[test]
+fn a_github_source_is_refused_where_an_installed_estate_cannot_be_read() {
+    let machine = FakeMachine::default();
+    breaking_an_installed_estate(&machine);
+
+    let unpinned = applying(&machine, on_github("Alice/dotfiles"), Asking::Possible).unwrap_err();
+
+    assert!(
+        matches!(unpinned.each(), [SourceUnpinned::EstatesUnread(_)]),
+        "{unpinned:?}"
+    );
+}
+
+#[test]
+fn a_local_source_is_pinned_where_an_installed_estate_cannot_be_read() {
+    let machine = FakeMachine::default();
+    breaking_an_installed_estate(&machine);
+    let checkout = tempfile::tempdir().unwrap();
+    std::fs::create_dir(checkout.path().join(".git")).unwrap();
+    let source = beneath(&checkout, "config");
+
+    let pinned = applying(&machine, source.clone(), Asking::Impossible).unwrap();
+
+    assert_eq!(
+        pinned.iter().map(PinnedSource::named).collect::<Vec<_>>(),
+        [source]
     );
 }

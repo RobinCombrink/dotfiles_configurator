@@ -27,6 +27,10 @@ The account that reads a `github:` source is found in one of two ways:
   commit, else the source needs a sign-in as an account that can read its repository. An account that
   signs in and cannot read it is reported, left in gh, and the question is asked again.
 
+The installed `estate.json` files and their accounts' sign-ins are read once for all of a run's
+sources. Where an installed `estate.json` cannot be read, a `github:` source is refused, since which
+account reads it is unknown, and a `local:` source is still pinned.
+
 Assessing a source answers that it is readable, and so pinned, or which sign-in it needs. A plan
 reports the sign-ins and makes none; an apply makes them. Every source is assessed before anyone is
 asked to sign in, and every source that cannot be pinned is reported together.

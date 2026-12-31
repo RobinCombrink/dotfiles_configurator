@@ -2,7 +2,7 @@ use {
     crate::{
         declarations::{
             Reporting, content_named, declaring, dotfiles_repository, enacted_signing_in,
-            named_repository, reporting_its_version_in_the_second_word,
+            named_repository, plan, reporting_its_version_in_the_second_word,
         },
         fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
@@ -17,7 +17,7 @@ use {
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
         confirmation::{Asking, Confirm, Confirmation},
-        convergence::{ApplyOutcome, Enactment, apply::apply, plan},
+        convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
         ending::Convergence,
@@ -355,14 +355,8 @@ async fn an_estate_linked_during_the_run_has_its_account_signed_in_in_the_next_p
     )
     .await;
 
-    assert_eq!(
-        machine
-            .sign_in_attempts()
-            .into_iter()
-            .map(|(account, _)| account)
-            .collect::<Vec<_>>(),
-        vec![estates::Account::try_from("Bob").unwrap()]
-    );
+    assert_eq!(machine.sign_in_attempts().len(), 1);
+    assert!(Journal(machine.journal()).holds("sign in Bob"));
     assert!(outcome.work.unsigned.is_empty());
 }
 
@@ -879,5 +873,76 @@ async fn declining_after_a_sign_in_says_the_sign_in_stays() {
     assert!(
         !shown.contains("Nothing on this machine was changed"),
         "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn an_apply_checks_an_accounts_sign_in_once_in_each_pass() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Held);
+
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::none()).await;
+
+    assert!(outcome.work.passes > 1);
+    assert_eq!(machine.sign_in_checks().len(), outcome.work.passes);
+}
+
+#[tokio::test]
+async fn an_account_signed_in_for_another_estate_is_not_asked_for_again() {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Absent);
+    installing_an_estate(&machine, "work", "Bob");
+    machine.signs_in(ScriptedSignIn::As("Bob".to_owned()));
+    machine.signs_in(ScriptedSignIn::As("Alice".to_owned()));
+
+    let outcome = applying_with(&machine, Vec::new(), &SigningIn::asking(Asking::Possible)).await;
+
+    assert_eq!(machine.sign_in_attempts().len(), 2);
+    assert!(outcome.work.unsigned.is_empty());
+}
+
+async fn applying_beside_an_unreadable_estate() -> ApplyOutcome {
+    let machine = machine_lacking_every_entry();
+    installing_alices_estate(&machine, SignInStanding::Held);
+    installing_an_estate(&machine, "work", "not a login");
+    applying_with(&machine, Vec::new(), &SigningIn::none()).await
+}
+
+#[tokio::test]
+async fn an_apply_whose_sign_ins_cannot_be_checked_is_unconverged_naming_the_estate() {
+    let outcome = applying_beside_an_unreadable_estate().await;
+
+    let unread = outcome
+        .work
+        .estate_unread
+        .as_ref()
+        .expect("an unread estate");
+    assert!(unread.estate.ends_with("work"), "{unread:?}");
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+}
+
+#[tokio::test]
+async fn sign_ins_that_cannot_be_checked_block_only_what_reaches_github() {
+    let outcome = applying_beside_an_unreadable_estate().await;
+
+    assert!(!outcome.work.converged.is_empty());
+    assert!(
+        outcome
+            .work
+            .converged
+            .iter()
+            .all(|resource| resource.reads_github_as().is_none()),
+        "{:#?}",
+        outcome.work.converged
+    );
+    assert!(
+        outcome
+            .left
+            .blocked
+            .iter()
+            .any(|blocked| blocked.resource.name()
+                == Resource::Application(Application::ReleasedBinary(ripgrep())).name()),
+        "{:#?}",
+        outcome.left.blocked
     );
 }

@@ -12,7 +12,7 @@ use {
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::pinned_applying,
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
-        prerequisite::{self, SigningIn},
+        prerequisite::{self, SignInCheck, SigningIn},
         reporting::{RunKind, RunReport},
     },
     anyhow::{Context, Result, anyhow},
@@ -58,19 +58,19 @@ impl Subcommand for Apply {
         )?;
         #[cfg(target_family = "windows")]
         machine.note_the_privileges_it_holds();
-        let sign_ins = match prerequisite::installed(&machine).await {
-            Ok(prerequisites) => {
-                report.announce(prerequisites.to_string().trim_end());
-                SigningIn::asking(asking)
-            }
-            Err(unmet) => {
-                report.announce(&format!("Nothing was applied: {unmet}"));
-                return Ok(ApplyEnding::DidNothing);
-            }
-        };
-        let sources = match pinned_applying(&applied.sources, &machine, asking, &mut |line| {
-            report.announce(line)
-        })
+        if let Err(unmet) = prerequisite::installed(&machine).await {
+            report.announce(&format!("Nothing was applied: {unmet}"));
+            return Ok(ApplyEnding::DidNothing);
+        }
+        let mut check = SignInCheck::made_on(&machine);
+        report.announce(check.standings().to_string().trim_end());
+        let sources = match pinned_applying(
+            &applied.sources,
+            &machine,
+            &mut check,
+            asking,
+            &mut |line| report.announce(line),
+        )
         .await
         {
             Ok(sources) => sources,
@@ -103,7 +103,7 @@ impl Subcommand for Apply {
             &machine,
             report,
             &operator,
-            &sign_ins,
+            &SigningIn::asking(asking),
             &arguments.self_replacement,
         )
         .await?

@@ -1,10 +1,10 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, enacted, named_repository},
+        declarations::{Reporting, declaring, enacted, named_repository, plan},
         fake_machine::{Checkout, FakeMachine, TipStanding, repositories_root_path},
     },
     configuration::{CloneDepth, Resource},
-    dotfiles_configurator::{convergence::plan, ending::Convergence, reporting::RunKind},
+    dotfiles_configurator::{ending::Convergence, reporting::RunKind},
     std::{num::NonZeroU32, path::PathBuf},
 };
 

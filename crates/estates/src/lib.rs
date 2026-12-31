@@ -8,6 +8,7 @@ mod estates;
 mod gh;
 #[cfg(test)]
 mod seeders;
+mod signing_in;
 
 pub use access::{Access, Reach, Reached, Read, ReadAnswer, Subject, Write, WriteAnswer};
 pub use account::Account;
@@ -16,5 +17,6 @@ pub use estate_file::EstateFile;
 pub use estates::{
     Estates, EstatesRefused, Unloaded, estate_file_within, estates_directory_within,
 };
-pub use gh::{AnyoneRefused, Assessment, Gh, HeldUnread, SignInRefused, Token, TokenRefused};
+pub use gh::{Assessment, Gh, HeldUnread, SignInRefused, Token, TokenRefused};
 pub use persisted_file::{Misfit, Unread};
+pub use signing_in::{Answer, Sought, Unsigned, sign_in};

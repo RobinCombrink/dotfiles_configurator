@@ -38,7 +38,7 @@ use {
             superseded_name,
             workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
-        prerequisite::gh_within,
+        prerequisite::{SignInStanding, gh_within},
         tool_directory_within,
     },
     estates::ReadAnswer,
@@ -135,12 +135,12 @@ struct MachineState {
     releases: BTreeMap<GitHubRepository, ReleaseReading>,
     configurators_published_once_set: BTreeMap<VariableName, ReleaseReading>,
     release_reads: Vec<(GitHubRepository, ReadAnswer)>,
-    sign_ins: BTreeMap<String, dotfiles_configurator::prerequisite::SignInStanding>,
+    sign_ins: BTreeMap<String, SignInStanding>,
     unassessable_sign_ins: BTreeSet<String>,
     gh_installs: Vec<PathBuf>,
     scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
-    sign_in_attempts: Vec<(estates::Account, std::time::Duration)>,
-    anyone_sign_in_attempts: Vec<std::time::Duration>,
+    sign_in_attempts: Vec<std::time::Duration>,
+    sign_in_checks: Vec<estates::Account>,
     reading_clients: Vec<estates::Account>,
     readable_sources: BTreeMap<GitHubRepository, BTreeSet<String>>,
     unaskable_sources: BTreeSet<(GitHubRepository, String)>,
@@ -1027,11 +1027,7 @@ impl FakeMachine {
         self.state.borrow_mut().releases.insert(repository, reading);
     }
 
-    pub fn holds_a_sign_in(
-        &self,
-        account: &estates::Account,
-        standing: dotfiles_configurator::prerequisite::SignInStanding,
-    ) {
+    pub fn holds_a_sign_in(&self, account: &estates::Account, standing: SignInStanding) {
         self.state
             .borrow_mut()
             .sign_ins
@@ -1072,12 +1068,12 @@ impl FakeMachine {
         self.state.borrow().reading_clients.clone()
     }
 
-    pub fn anyone_sign_in_attempts(&self) -> Vec<std::time::Duration> {
-        self.state.borrow().anyone_sign_in_attempts.clone()
+    pub fn sign_in_attempts(&self) -> Vec<std::time::Duration> {
+        self.state.borrow().sign_in_attempts.clone()
     }
 
-    pub fn sign_in_attempts(&self) -> Vec<(estates::Account, std::time::Duration)> {
-        self.state.borrow().sign_in_attempts.clone()
+    pub fn sign_in_checks(&self) -> Vec<estates::Account> {
+        self.state.borrow().sign_in_checks.clone()
     }
 
     pub fn gh_installs(&self) -> Vec<PathBuf> {
@@ -1695,7 +1691,7 @@ impl FakeMachine {
             scripted_sign_ins: _,
             unassessable_sign_ins: _,
             sign_in_attempts: _,
-            anyone_sign_in_attempts: _,
+            sign_in_checks: _,
             reading_clients: _,
             readable_sources: _,
             unaskable_sources: _,
@@ -2350,58 +2346,41 @@ impl ReadMachine for FakeMachine {
         self.reading_release(repository, ReadAnswer::Anonymous)
     }
 
-    fn sign_in_standing(
+    fn assess_sign_in(
         &self,
-        _gh: &Path,
         account: &estates::Account,
-    ) -> Result<dotfiles_configurator::prerequisite::SignInStanding, estates::TokenRefused> {
-        let declared = account.as_declared().to_ascii_lowercase();
-        if self
-            .state
-            .borrow()
-            .unassessable_sign_ins
-            .contains(&declared)
-        {
+    ) -> Result<estates::Assessment, estates::TokenRefused> {
+        let mut state = self.state.borrow_mut();
+        state.sign_in_checks.push(account.clone());
+        let login = account.as_declared().to_ascii_lowercase();
+        if state.unassessable_sign_ins.contains(&login) {
             return Err(estates::TokenRefused::NotRun {
                 account: account.clone(),
                 cause: "gh could not reach GitHub".to_owned(),
             });
         }
-        Ok(self
-            .state
-            .borrow()
-            .sign_ins
-            .get(&account.as_declared().to_ascii_lowercase())
-            .copied()
-            .unwrap_or(dotfiles_configurator::prerequisite::SignInStanding::Absent))
+        Ok(match state.sign_ins.get(&login) {
+            Some(SignInStanding::Held) => estates::Assessment::Held(
+                estates::Reached::signed_in_through_a_fake(account.clone()),
+            ),
+            Some(SignInStanding::Expired) => estates::Assessment::Expired,
+            Some(SignInStanding::Absent) | None => estates::Assessment::Absent,
+        })
     }
 
-    fn signed_in_reach(
-        &self,
-        gh: &Path,
-        account: &estates::Account,
-    ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused> {
-        Ok((self.sign_in_standing(gh, account)?
-            == dotfiles_configurator::prerequisite::SignInStanding::Held)
-            .then(|| estates::Reached::signed_in_through_a_fake(account.clone())))
-    }
-
-    fn held_logins(&self, _gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
+    fn held_logins(&self) -> Result<Vec<estates::Account>, estates::HeldUnread> {
         Ok(self
             .state
             .borrow()
             .sign_ins
             .iter()
-            .filter(|(_, standing)| {
-                **standing != dotfiles_configurator::prerequisite::SignInStanding::Absent
-            })
+            .filter(|(_, standing)| **standing != SignInStanding::Absent)
             .map(|(login, _)| estates::Account::try_from(login.as_str()).expect("a login"))
             .collect())
     }
 
     async fn source_head(
         &self,
-        _gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
     ) -> Result<SourceHead, HeadUnread> {
@@ -2536,64 +2515,29 @@ pub enum ScriptedSignIn {
 }
 
 impl WriteMachine for FakeMachine {
-    fn sign_in_anyone(
+    fn sign_in(
         &self,
-        _gh: &Path,
         within: std::time::Duration,
-    ) -> Result<estates::Reached<estates::Read>, estates::AnyoneRefused> {
-        self.worked("sign in whoever answers".to_owned());
-        let mut state = self.state.borrow_mut();
-        state.anyone_sign_in_attempts.push(within);
-        match state.scripted_sign_ins.pop_front() {
+    ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused> {
+        let scripted = {
+            let mut state = self.state.borrow_mut();
+            state.sign_in_attempts.push(within);
+            state.scripted_sign_ins.pop_front()
+        };
+        match scripted {
             Some(ScriptedSignIn::As(login)) => {
-                state.sign_ins.insert(
-                    login.to_ascii_lowercase(),
-                    dotfiles_configurator::prerequisite::SignInStanding::Held,
-                );
+                self.worked(format!("sign in {login}"));
+                self.state
+                    .borrow_mut()
+                    .sign_ins
+                    .insert(login.to_ascii_lowercase(), SignInStanding::Held);
                 Ok(estates::Reached::signed_in_through_a_fake(
                     estates::Account::try_from(login.as_str()).expect("a login"),
                 ))
             }
-            Some(ScriptedSignIn::OutOfTime) => Err(estates::AnyoneRefused::OutOfTime { within }),
-            Some(ScriptedSignIn::Ended) => Err(estates::AnyoneRefused::NotSignedIn),
-            None => Err(estates::AnyoneRefused::NotRun {
-                cause: "no sign-in was scripted".to_owned(),
-            }),
-        }
-    }
-
-    fn sign_in(
-        &self,
-        _gh: &Path,
-        account: &estates::Account,
-        within: std::time::Duration,
-    ) -> Result<estates::Reached<estates::Read>, estates::SignInRefused> {
-        self.worked(format!("sign in {account}"));
-        let mut state = self.state.borrow_mut();
-        state.sign_in_attempts.push((account.clone(), within));
-        match state.scripted_sign_ins.pop_front() {
-            Some(ScriptedSignIn::As(login)) => {
-                state.sign_ins.insert(
-                    login.to_ascii_lowercase(),
-                    dotfiles_configurator::prerequisite::SignInStanding::Held,
-                );
-                if login.eq_ignore_ascii_case(account.as_declared()) {
-                    return Ok(estates::Reached::signed_in_through_a_fake(account.clone()));
-                }
-                Err(estates::SignInRefused::SignedInAsAnother {
-                    account: account.clone(),
-                    login,
-                })
-            }
-            Some(ScriptedSignIn::OutOfTime) => Err(estates::SignInRefused::OutOfTime {
-                account: account.clone(),
-                within,
-            }),
-            Some(ScriptedSignIn::Ended) => Err(estates::SignInRefused::NotSignedIn {
-                account: account.clone(),
-            }),
+            Some(ScriptedSignIn::OutOfTime) => Err(estates::SignInRefused::OutOfTime { within }),
+            Some(ScriptedSignIn::Ended) => Err(estates::SignInRefused::NotSignedIn),
             None => Err(estates::SignInRefused::NotRun {
-                account: account.clone(),
                 cause: "no sign-in was scripted".to_owned(),
             }),
         }

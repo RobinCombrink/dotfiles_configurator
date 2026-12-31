@@ -1,5 +1,5 @@
 use crate::{
-    declarations::{Reporting, enacted, manifest_for, rendered},
+    declarations::{Reporting, enacted, manifest_for, plan, rendered},
     fake_machine::{FakeMachine, home_directory_path},
     planned_run::holding_a_version_1_manifest,
 };
@@ -7,11 +7,8 @@ use machine_manifest_document::EitherGeneration;
 use {
     configuration::{Host, Labels, MachineClass, MachineManifest},
     dotfiles_configurator::{
-        convergence::{DriftReason, plan},
-        desired_state::DesiredState,
-        planned_run::PlannedRun,
-        reporting::RunKind,
-        subcommand::Apply,
+        convergence::DriftReason, desired_state::DesiredState, planned_run::PlannedRun,
+        reporting::RunKind, subcommand::Apply,
     },
 };
 

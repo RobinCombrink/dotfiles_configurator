@@ -3,8 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use estates::{Account, EstateFile, Reached, Read};
-use machine_manifest_document::EstateName;
+use estates::{Account, Answer, Reached, Read, SignInRefused, Sought, Unsigned};
 
 use {
     crate::{
@@ -12,7 +11,7 @@ use {
         confirmation::Asking,
         desired_state::SourceLocation,
         machine::{HeadUnread, ReadMachine, SourceHead, WriteMachine},
-        prerequisite::{self, PrerequisiteUnmet, SignInUnmet, gh_within},
+        prerequisite::{EstateUnread, SignInCheck},
     },
     configuration::GitHubRepository,
 };
@@ -90,33 +89,34 @@ pub enum SourceUnpinned {
         .0.reader
     )]
     NoOneToAsk(AwaitedSignIn),
-    #[error("signing in an account that can read {repository} was abandoned")]
-    Abandoned { repository: GitHubRepository },
+    #[error("{repository} needs {reader} signed in: {refused}")]
+    Unsigned {
+        repository: GitHubRepository,
+        reader: AwaitedReader,
+        refused: SignInRefused,
+    },
     #[error(transparent)]
     HeldUnread(estates::HeldUnread),
     #[error(transparent)]
-    AnyoneRefused(estates::AnyoneRefused),
-    #[error(transparent)]
-    EstatesUnread(PrerequisiteUnmet),
+    EstatesUnread(EstateUnread),
     #[error("the sign-in of {account} could not be assessed: {cause}")]
-    Unassessed {
-        account: Account,
-        cause: estates::TokenRefused,
-    },
-    #[error(transparent)]
-    SignIn(SignInUnmet),
+    Unassessed { account: Account, cause: String },
     #[error("{account} cannot read {repository}: {cause}")]
     Unreadable {
         repository: GitHubRepository,
         account: Account,
         cause: String,
     },
-    #[error("whether {account} can read {repository} could not be asked: {cause}")]
-    HeadUnasked {
-        repository: GitHubRepository,
-        account: Account,
-        cause: String,
-    },
+    #[error(transparent)]
+    HeadUnasked(HeadUnasked),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("whether {account} can read {repository} could not be asked: {cause}")]
+pub struct HeadUnasked {
+    pub repository: GitHubRepository,
+    pub account: Account,
+    pub cause: String,
 }
 
 impl SourceUnpinned {
@@ -128,11 +128,11 @@ impl SourceUnpinned {
                 account,
                 cause,
             },
-            HeadUnread::Unasked(cause) => Self::HeadUnasked {
+            HeadUnread::Unasked(cause) => Self::HeadUnasked(HeadUnasked {
                 repository,
                 account,
                 cause,
-            },
+            }),
         }
     }
 }
@@ -209,24 +209,46 @@ enum Assessed {
     Needs(AwaitedSignIn),
 }
 
-struct SourcePhase<'machine, Machine> {
+struct AnyoneReading<'machine, Machine> {
     machine: &'machine Machine,
-    gh: PathBuf,
-    estates: Vec<(EstateName, EstateFile)>,
+    repository: &'machine GitHubRepository,
 }
 
-impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
-    fn of(machine: &'machine Machine) -> Result<Self, SourceUnpinned> {
-        Ok(Self {
-            machine,
-            gh: gh_within(machine.home_directory()),
-            estates: prerequisite::installed_estate_files(machine)
-                .map_err(SourceUnpinned::EstatesUnread)?,
-        })
+impl<Machine: ReadMachine> Sought for AnyoneReading<'_, Machine> {
+    type Satisfaction = SourceHead;
+    type Obstacle = HeadUnasked;
+
+    fn as_whom(&self) -> String {
+        format!("with an account that can read {}", self.repository)
     }
 
+    async fn answered_by(&self, reached: Reached<Read>) -> Result<Answer<SourceHead>, HeadUnasked> {
+        match self.machine.source_head(self.repository, &reached).await {
+            Ok(head) => Ok(Answer::Satisfied(head)),
+            Err(HeadUnread::Unreadable(cause)) => Ok(Answer::AskAgain {
+                because: format!(
+                    "{} cannot read {}: {cause}",
+                    reached.account(),
+                    self.repository
+                ),
+            }),
+            Err(HeadUnread::Unasked(cause)) => Err(HeadUnasked {
+                repository: self.repository.clone(),
+                account: reached.account().clone(),
+                cause,
+            }),
+        }
+    }
+}
+
+struct SourcePhase<'run, Machine> {
+    machine: &'run Machine,
+    sign_ins: &'run mut SignInCheck,
+}
+
+impl<Machine: ReadMachine> SourcePhase<'_, Machine> {
     async fn assessed_each(
-        &self,
+        &mut self,
         sources: &[ConfigurationSource],
     ) -> (Vec<Assessed>, Vec<SourceUnpinned>) {
         let mut assessed = Vec::new();
@@ -240,7 +262,7 @@ impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
         (assessed, failures)
     }
 
-    async fn assessed(&self, source: &ConfigurationSource) -> Result<Assessed, SourceUnpinned> {
+    async fn assessed(&mut self, source: &ConfigurationSource) -> Result<Assessed, SourceUnpinned> {
         match source {
             ConfigurationSource::LocalDirectory(directory) => {
                 PinnedSource::in_a_checkout(directory).map(Assessed::Readable)
@@ -253,14 +275,18 @@ impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
     }
 
     async fn assessed_on_github(
-        &self,
+        &mut self,
         repository: &GitHubRepository,
         directory: &str,
     ) -> Result<Assessed, SourceUnpinned> {
-        let (head, reader) = match self.estates_account(repository) {
+        let estates_account = self
+            .sign_ins
+            .account_reaching(&repository.owner)
+            .map_err(SourceUnpinned::EstatesUnread)?;
+        let (head, reader) = match estates_account {
             Some(account) => (
-                self.head_as(account, repository).await?,
-                AwaitedReader::EstatesAccount(account.clone()),
+                self.head_as(&account, repository).await?,
+                AwaitedReader::EstatesAccount(account),
             ),
             None => (
                 self.head_as_anyone_held(repository).await?,
@@ -282,21 +308,14 @@ impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
         })
     }
 
-    fn estates_account(&self, repository: &GitHubRepository) -> Option<&Account> {
-        self.estates
-            .iter()
-            .find(|(_, declared)| declared.owners().contains(&repository.owner))
-            .map(|(_, declared)| declared.account())
-    }
-
     async fn head_as(
-        &self,
+        &mut self,
         account: &Account,
         repository: &GitHubRepository,
     ) -> Result<Option<SourceHead>, SourceUnpinned> {
         let held = self
-            .machine
-            .signed_in_reach(&self.gh, account)
+            .sign_ins
+            .reached(account, self.machine)
             .map_err(|cause| SourceUnpinned::Unassessed {
                 account: account.clone(),
                 cause,
@@ -313,19 +332,19 @@ impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
         repository: &GitHubRepository,
     ) -> Result<SourceHead, SourceUnpinned> {
         self.machine
-            .source_head(&self.gh, repository, reached)
+            .source_head(repository, reached)
             .await
             .map_err(|unread| SourceUnpinned::of_head(repository, reached.account(), unread))
     }
 
     async fn head_as_anyone_held(
-        &self,
+        &mut self,
         repository: &GitHubRepository,
     ) -> Result<Option<SourceHead>, SourceUnpinned> {
         let mut unasked = None;
         for login in self
             .machine
-            .held_logins(&self.gh)
+            .held_logins()
             .map_err(SourceUnpinned::HeldUnread)?
         {
             match self.head_as(&login, repository).await {
@@ -345,75 +364,67 @@ impl<'machine, Machine: ReadMachine> SourcePhase<'machine, Machine> {
 
 impl<Machine: WriteMachine> SourcePhase<'_, Machine> {
     async fn signed_in(
-        &self,
+        &mut self,
         awaited: AwaitedSignIn,
-        asking: Asking,
         announce: &mut impl FnMut(&str),
     ) -> Result<PinnedSource, SourceUnpinned> {
-        let AwaitedSignIn {
-            repository,
-            directory,
-            reader,
-        } = awaited;
-        let head = match reader {
+        let head = match &awaited.reader {
             AwaitedReader::EstatesAccount(account) => {
-                let reached =
-                    prerequisite::signed_in(self.machine, &self.gh, asking, &account, announce)
-                        .map_err(SourceUnpinned::SignIn)?;
-                self.head_reached(&reached, &repository).await?
+                match self
+                    .sign_ins
+                    .signing_in(account, self.machine, announce)
+                    .await
+                {
+                    Ok(reached) => self.head_reached(&reached, &awaited.repository).await?,
+                    Err(Unsigned::Refused(refused)) => {
+                        return Err(SourceUnpinned::Unsigned {
+                            repository: awaited.repository,
+                            reader: awaited.reader,
+                            refused,
+                        });
+                    }
+                }
             }
             AwaitedReader::AnyoneWhoCanRead => {
-                self.head_as_whoever_signs_in(&repository, announce).await?
+                let anyone = AnyoneReading {
+                    machine: self.machine,
+                    repository: &awaited.repository,
+                };
+                match self
+                    .sign_ins
+                    .signing_in(&anyone, self.machine, announce)
+                    .await
+                {
+                    Ok(head) => head,
+                    Err(Unsigned::Refused(refused)) => {
+                        return Err(SourceUnpinned::Unsigned {
+                            repository: awaited.repository,
+                            reader: awaited.reader,
+                            refused,
+                        });
+                    }
+                    Err(Unsigned::Obstructed(unasked)) => {
+                        return Err(SourceUnpinned::HeadUnasked(unasked));
+                    }
+                }
             }
         };
         Ok(PinnedSource(Pin::Commit {
-            repository,
-            directory,
+            repository: awaited.repository,
+            directory: awaited.directory,
             head,
         }))
-    }
-
-    async fn head_as_whoever_signs_in(
-        &self,
-        repository: &GitHubRepository,
-        announce: &mut impl FnMut(&str),
-    ) -> Result<SourceHead, SourceUnpinned> {
-        loop {
-            announce(&format!(
-                "Sign in to GitHub with an account that can read {repository}"
-            ));
-            let reached = match self
-                .machine
-                .sign_in_anyone(&self.gh, prerequisite::SIGN_IN_DEADLINE)
-            {
-                Ok(reached) => reached,
-                Err(
-                    estates::AnyoneRefused::OutOfTime { .. } | estates::AnyoneRefused::NotSignedIn,
-                ) => {
-                    return Err(SourceUnpinned::Abandoned {
-                        repository: repository.clone(),
-                    });
-                }
-                Err(refused) => return Err(SourceUnpinned::AnyoneRefused(refused)),
-            };
-            match self.head_reached(&reached, repository).await {
-                Err(unreadable @ SourceUnpinned::Unreadable { .. }) => announce(&format!(
-                    "{unreadable}. gh keeps {}; sign in with another account.",
-                    reached.account()
-                )),
-                settled => return settled,
-            }
-        }
     }
 }
 
 pub async fn pinned_applying(
     sources: &[ConfigurationSource],
     machine: &impl WriteMachine,
+    sign_ins: &mut SignInCheck,
     asking: Asking,
     announce: &mut impl FnMut(&str),
 ) -> Result<Vec<PinnedSource>, SourcesUnpinned> {
-    let phase = SourcePhase::of(machine)?;
+    let mut phase = SourcePhase { machine, sign_ins };
     let (assessed, mut failures) = phase.assessed_each(sources).await;
     if asking == Asking::Impossible {
         failures.extend(assessed.iter().filter_map(|answer| match answer {
@@ -439,7 +450,7 @@ pub async fn pinned_applying(
         match answer {
             Assessed::Readable(source) => pinned.push(source),
             Assessed::Needs(awaited) => {
-                pinned.push(phase.signed_in(awaited, asking, announce).await?);
+                pinned.push(phase.signed_in(awaited, announce).await?);
                 someone_signed_in = true;
             }
         }
@@ -456,8 +467,10 @@ pub enum PlannedSources {
 pub async fn pinned_planning(
     sources: &[ConfigurationSource],
     machine: &impl ReadMachine,
+    sign_ins: &mut SignInCheck,
 ) -> Result<PlannedSources, SourcesUnpinned> {
-    let (assessed, failures) = SourcePhase::of(machine)?.assessed_each(sources).await;
+    let mut phase = SourcePhase { machine, sign_ins };
+    let (assessed, failures) = phase.assessed_each(sources).await;
     if let Some(unpinned) = SourcesUnpinned::of(failures) {
         return Err(unpinned);
     }

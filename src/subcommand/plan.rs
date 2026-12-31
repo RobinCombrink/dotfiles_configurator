@@ -8,7 +8,7 @@ use {
         machine::local::LocalMachine,
         pinned_source::{PlannedSources, pinned_planning},
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
-        prerequisite::{self, Prerequisites},
+        prerequisite::{self, SignInCheck},
         reporting::{RunKind, RunReport},
     },
     anyhow::Result,
@@ -32,13 +32,14 @@ impl Subcommand for Plan {
             surroundings.tool_directory.clone(),
         )?;
         let planned = PlannedRun::resolved::<Self>(arguments.labels, arguments.sources, &machine)?;
-        let prerequisites = prerequisite::assessed(&machine)?;
-        print!("{prerequisites}");
-        if let Prerequisites::GhAbsent { .. } = prerequisites {
-            println!();
+        if let Err(absent) = prerequisite::present(&machine) {
+            println!("  {absent}\n");
             return Ok(Convergence::Unconverged);
         }
-        let sources = match pinned_planning(&planned.sources, &machine).await? {
+        let mut check = SignInCheck::made_on(&machine);
+        let standings = check.standings();
+        print!("{standings}");
+        let sources = match pinned_planning(&planned.sources, &machine, &mut check).await? {
             PlannedSources::Pinned(sources) => sources,
             PlannedSources::SignInFirst(sign_ins) => {
                 for sign_in in sign_ins {
@@ -55,8 +56,8 @@ impl Subcommand for Plan {
             &surroundings.home_directory,
         )
         .await?;
-        let (change_set, _) = plan(&desired_state, &machine, report).await?;
+        let (change_set, _) = plan(&desired_state, &machine, report, &standings).await?;
         println!("{change_set}");
-        Ok(prerequisites.convergence_of_a_plan(&change_set))
+        Ok(standings.convergence_of_a_plan(&change_set))
     }
 }

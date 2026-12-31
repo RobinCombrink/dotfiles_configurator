@@ -18,7 +18,9 @@ use {
             Answered, Batched, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement,
             PrivilegeRefusal, ReadMachine, WriteMachine, build_reading::BuiltMember,
         },
-        prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
+        prerequisite::{
+            EstateUnread, SignInCheck, SignInStandings, SigningIn, UnassessedSignIn, UnsignedIn,
+        },
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
     anyhow::{Context, anyhow},
@@ -59,6 +61,7 @@ pub struct WorkDone {
     pub migrated: Vec<Migration>,
     pub unsigned: Vec<UnsignedIn>,
     pub unassessed: Vec<UnassessedSignIn>,
+    pub estate_unread: Option<EstateUnread>,
     pub passes: usize,
 }
 
@@ -82,12 +85,23 @@ impl WorkDone {
             && self.held.is_empty()
             && self.unsigned.is_empty()
             && self.unassessed.is_empty()
+            && self.estate_unread.is_none()
+    }
+
+    fn checked(&mut self, standings: SignInStandings) {
+        (self.unassessed, self.estate_unread) = match standings {
+            SignInStandings::Checked { unassessed, .. } => (unassessed, None),
+            SignInStandings::Unchecked(unread) => (Vec::new(), Some(unread)),
+        };
     }
 
     fn closing(&self) -> Closing {
         Closing {
             converged: self.converged.len(),
-            failed: self.failed.len() + self.unsigned.len() + self.unassessed.len(),
+            failed: self.failed.len()
+                + self.unsigned.len()
+                + self.unassessed.len()
+                + usize::from(self.estate_unread.is_some()),
             held: self.held.len(),
             removed: self.removed.len(),
             migrated: self.migrated.iter().map(ToString::to_string).collect(),
@@ -97,6 +111,7 @@ impl WorkDone {
                 .map(ToString::to_string)
                 .chain(self.unsigned.iter().map(ToString::to_string))
                 .chain(self.unassessed.iter().map(ToString::to_string))
+                .chain(self.estate_unread.iter().map(ToString::to_string))
                 .collect(),
             passes: self.passes,
             left_standing: None,
@@ -202,7 +217,9 @@ pub async fn apply(
         machine.sweep_superseded_images();
     }
 
-    let (first_change_set, first_readings) = plan(desired_state, machine, report)
+    let first_check = SignInCheck::made_on(machine);
+    let first_standings = first_check.standings();
+    let (first_change_set, first_readings) = plan(desired_state, machine, report, &first_standings)
         .await
         .context("Nothing was applied")?;
 
@@ -219,7 +236,7 @@ pub async fn apply(
         ..WorkDone::default()
     };
     let mut signed_in: Vec<Account> = Vec::new();
-    let mut signed_in_or_tried: BTreeSet<String> = BTreeSet::new();
+    let mut signed_in_or_tried: BTreeSet<Account> = BTreeSet::new();
     let mut handled: BTreeSet<Handled> = BTreeSet::new();
     let mut attempted_withdrawals: BTreeSet<Withdrawal> = BTreeSet::new();
 
@@ -228,28 +245,34 @@ pub async fn apply(
         machine.rewrite(migration)?;
     }
 
+    let mut first_check = Some(first_check);
     let mut first_planned = Some((first_change_set, first_readings));
     let change_set = loop {
-        let sign_ins_of_this_pass =
-            sign_ins.converged_in_pass(machine, &mut signed_in_or_tried, &mut |line| {
+        let mut check = match first_check.take() {
+            Some(check) => check,
+            None => SignInCheck::made_on(machine),
+        };
+        let sign_ins_of_this_pass = sign_ins
+            .converged_in_pass(machine, &mut check, &mut signed_in_or_tried, &mut |line| {
                 report.announce(line)
-            });
+            })
+            .await;
         work.unsigned.extend(sign_ins_of_this_pass.unsigned);
         signed_in.extend(sign_ins_of_this_pass.signed_in);
-        work.unassessed = sign_ins_of_this_pass.unassessed;
-        let (change_set, readings) =
-            match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
-                (Some(already_planned), false) => already_planned,
-                _ => match plan(desired_state, machine, report).await {
-                    Ok(planned) => planned,
-                    Err(unplanned) => {
-                        work.notices
-                            .extend(notice_of_an_environment_change(&work.converged));
-                        report.conclude(work.closing());
-                        return Err(unplanned);
-                    }
-                },
-            };
+        let standings = check.standings();
+        work.checked(standings.clone());
+        let (change_set, readings) = match (first_planned.take(), standings == first_standings) {
+            (Some(already_planned), true) => already_planned,
+            _ => match plan(desired_state, machine, report, &standings).await {
+                Ok(planned) => planned,
+                Err(unplanned) => {
+                    work.notices
+                        .extend(notice_of_an_environment_change(&work.converged));
+                    report.conclude(work.closing());
+                    return Err(unplanned);
+                }
+            },
+        };
         work.passes += 1;
         let yes = match confirmed.take() {
             Some(yes) => yes,

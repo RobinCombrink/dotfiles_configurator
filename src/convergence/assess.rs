@@ -21,7 +21,7 @@ use {
             release_reading::ReleaseReading,
             workspace_reading::WorkspaceReading,
         },
-        prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
+        prerequisite::{SignIn, SignInStanding, SignInStandings},
     },
     configuration::{
         Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command, CrateVersion,
@@ -59,17 +59,15 @@ pub struct SourceReadings {
     newest_crates: BTreeMap<PackageName, SourceReading<CrateVersion>>,
     dart_mirrors: SourceReading<DartMirrors>,
     search_path: SourceReading<SearchPathReading>,
-    sign_ins: SourceReading<SignInReadings>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct SignInReadings {
-    assessed: Vec<SignIn>,
-    unassessed: Vec<UnassessedSignIn>,
+    sign_ins: SignInStandings,
 }
 
 impl SourceReadings {
-    pub async fn read_for(desired_state: &DesiredState, machine: &impl ReadMachine) -> Self {
+    pub async fn read_for(
+        desired_state: &DesiredState,
+        machine: &impl ReadMachine,
+        sign_ins: &SignInStandings,
+    ) -> Self {
         let mut winget_is_needed = false;
         let mut winget_upgrades_are_needed = false;
         let mut uv_is_needed = false;
@@ -236,7 +234,7 @@ impl SourceReadings {
                     }
                 },
             },
-            sign_ins: read_sign_ins(machine),
+            sign_ins: sign_ins.clone(),
         }
     }
 
@@ -249,25 +247,9 @@ impl SourceReadings {
     }
 
     pub fn sign_in_of(&self, account: &Account) -> Result<Option<&SignIn>, Impediment> {
-        let readings = self.sign_ins.read()?;
-        if let Some(unassessed) = readings
-            .unassessed
-            .iter()
-            .find(|unassessed| unassessed.account == *account)
-        {
-            return Err(Impediment::ActualStateUnreadable(
-                UnreadableReason::SignInsUnassessed {
-                    cause: format!(
-                        "{} could not be assessed: {}",
-                        unassessed.account, unassessed.cause
-                    ),
-                },
-            ));
-        }
-        Ok(readings
-            .assessed
-            .iter()
-            .find(|sign_in| sign_in.account == *account))
+        self.sign_ins
+            .sign_in_of(account)
+            .map_err(Impediment::ActualStateUnreadable)
     }
 
     pub fn search_path(&self) -> Result<&SearchPathReading, Impediment> {
@@ -684,23 +666,6 @@ fn assess_declared(
             assess_machine_manifest(manifest, machine)
         }
         Resource::Command(command) => assess_command(command, machine),
-    }
-}
-
-fn read_sign_ins(machine: &impl ReadMachine) -> SourceReading<SignInReadings> {
-    match prerequisite::assessed(machine) {
-        Ok(Prerequisites::Ready {
-            sign_ins,
-            unassessed,
-            ..
-        }) => SourceReading::Read(SignInReadings {
-            assessed: sign_ins,
-            unassessed,
-        }),
-        Ok(Prerequisites::GhAbsent { .. }) => SourceReading::Read(SignInReadings::default()),
-        Err(unmet) => SourceReading::Unreadable(UnreadableReason::SignInsUnassessed {
-            cause: format!("every estate's account could not be assessed: {unmet}"),
-        }),
     }
 }
 

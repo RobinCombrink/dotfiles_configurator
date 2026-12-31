@@ -1,14 +1,10 @@
 use {
     crate::{
-        declarations::{Reporting, declaring},
+        declarations::{Reporting, declaring, plan},
         fake_machine::FakeMachine,
     },
     configuration::{DartPackage, DartReference, DartSource, Package, Resource},
-    dotfiles_configurator::{
-        convergence::{ChangeSet, plan},
-        machine::ReadMachine,
-        reporting::RunKind,
-    },
+    dotfiles_configurator::{convergence::ChangeSet, machine::ReadMachine, reporting::RunKind},
 };
 
 fn dart_package(name: &str) -> Resource {

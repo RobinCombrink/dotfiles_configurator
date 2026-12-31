@@ -185,6 +185,8 @@ fn an_unset_or_empty_cargo_home_is_the_one_under_the_home_directory() {
 
 fn a_machine_in<'report>(directory: &Path, report: &'report RunReport) -> LocalMachine<'report> {
     LocalMachine {
+        gh: gh_at(Path::new("gh")),
+        reading_clients: ReadingClients::default(),
         home_directory: directory.to_path_buf(),
         tool_directory: directory.to_path_buf(),
         installers: Mutex::default(),
@@ -1553,4 +1555,34 @@ fn a_gh_the_configurator_starts_runs_without_its_own_configuration_directory() {
     let cleared: Vec<&std::ffi::OsStr> = gh.cleared().collect();
 
     assert_eq!(cleared, vec![std::ffi::OsStr::new("GH_CONFIG_DIR")]);
+}
+
+fn a_client() -> Result<Arc<octocrab::Octocrab>, String> {
+    octocrab::Octocrab::builder()
+        .build()
+        .map(Arc::new)
+        .map_err(|failure| failure.to_string())
+}
+
+#[tokio::test]
+async fn an_account_reads_github_through_one_client() {
+    let alice = estates::Account::try_from("Alice").unwrap();
+    let clients = ReadingClients::default();
+
+    let first = clients.kept_or(&alice, a_client).unwrap();
+    let second = clients.kept_or(&alice, a_client).unwrap();
+
+    assert!(Arc::ptr_eq(&first, &second));
+}
+
+#[tokio::test]
+async fn an_account_signed_in_again_reads_github_through_a_new_client() {
+    let alice = estates::Account::try_from("Alice").unwrap();
+    let clients = ReadingClients::default();
+
+    let before = clients.kept_or(&alice, a_client).unwrap();
+    clients.forget(&alice);
+    let after = clients.kept_or(&alice, a_client).unwrap();
+
+    assert!(!Arc::ptr_eq(&before, &after));
 }

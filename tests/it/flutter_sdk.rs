@@ -1,6 +1,6 @@
 use {
     crate::{
-        declarations::{Reporting, declaring, enacted},
+        declarations::{Reporting, declaring, enacted, plan},
         fake_machine::{
             FVM_CANNOT_REACH_THE_RELEASE_LIST, FakeMachine, SetUp, Step, fvm_default_link,
             fvm_version_directory,
@@ -12,7 +12,7 @@ use {
     },
     dotfiles_configurator::{
         convergence::{
-            ApplyOutcome, ChangeSet, DriftReason, Impediment, UnreadableReason, plan,
+            ApplyOutcome, ChangeSet, DriftReason, Impediment, UnreadableReason,
             source_reading::ReadFailure,
         },
         ending::Convergence,

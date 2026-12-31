@@ -1,18 +1,18 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt::{self, Display},
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use estates::{Account, EstateFile, Reached, Read, SignInRefused};
+use estates::{Account, Assessment, EstateFile, Reached, Read, SignInRefused, Sought, Unsigned};
 use github_owner::Owner;
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
 use {
     crate::{
         confirmation::Asking,
-        convergence::ChangeSet,
+        convergence::{ChangeSet, UnreadableReason},
         ending::Convergence,
         machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
     },
@@ -103,6 +103,16 @@ impl Display for SignInStanding {
     }
 }
 
+impl From<&Assessment> for SignInStanding {
+    fn from(assessment: &Assessment) -> Self {
+        match assessment {
+            Assessment::Held(_) => Self::Held,
+            Assessment::Expired => Self::Expired,
+            Assessment::Absent => Self::Absent,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignIn {
     pub estate: EstateName,
@@ -127,46 +137,28 @@ impl Display for UnassessedSignIn {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the {estate} estate's estate.json could not be read: {cause}")]
+pub struct EstateUnread {
+    pub estate: String,
+    pub cause: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Prerequisites {
-    GhAbsent {
-        gh: PathBuf,
-    },
-    Ready {
-        gh: PathBuf,
+pub enum SignInStandings {
+    Checked {
         sign_ins: Vec<SignIn>,
         unassessed: Vec<UnassessedSignIn>,
     },
+    Unchecked(EstateUnread),
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum PrerequisiteUnmet {
-    #[error("gh's latest release could not be read: {0}")]
-    ReleaseUnread(ReleaseReadFailure),
-    #[error("gh has published no release")]
-    NothingPublished,
-    #[error("gh publishes no release for {os} on {arch}")]
-    NoPlatformRelease { os: String, arch: String },
-    #[error("gh's latest release holds no {0}")]
-    NoAsset(AssetPattern),
-    #[error("gh could not be installed at {}: {cause:#}", .gh.display())]
-    NotInstalled { gh: PathBuf, cause: anyhow::Error },
-    #[error("the {estate} estate's estate.json could not be read: {cause}")]
-    EstateUnread { estate: String, cause: String },
-}
-
-impl Display for Prerequisites {
+impl Display for SignInStandings {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::GhAbsent { gh } => write!(
-                formatter,
-                "  install gh from cli/cli's latest release at {}",
-                gh.display()
-            ),
-            Self::Ready {
+            Self::Checked {
                 sign_ins,
                 unassessed,
-                ..
             } => {
                 for sign_in in sign_ins {
                     let verb = match sign_in.standing {
@@ -184,25 +176,27 @@ impl Display for Prerequisites {
                 }
                 Ok(())
             }
+            Self::Unchecked(unread) => {
+                writeln!(formatter, "  no sign-in could be checked: {unread}")
+            }
         }
     }
 }
 
-impl Prerequisites {
+impl SignInStandings {
     pub fn convergence_of_a_plan(&self, change_set: &ChangeSet) -> Convergence {
-        match change_set.is_converged() && self.are_met() {
+        match change_set.is_converged() && self.are_all_held() {
             true => Convergence::Converged,
             false => Convergence::Unconverged,
         }
     }
 
-    pub fn are_met(&self) -> bool {
+    pub fn are_all_held(&self) -> bool {
         match self {
-            Self::GhAbsent { .. } => false,
-            Self::Ready {
+            Self::Unchecked(_) => false,
+            Self::Checked {
                 sign_ins,
                 unassessed,
-                ..
             } => {
                 unassessed.is_empty()
                     && sign_ins
@@ -211,42 +205,176 @@ impl Prerequisites {
             }
         }
     }
-}
 
-pub fn assessed(machine: &impl ReadMachine) -> Result<Prerequisites, PrerequisiteUnmet> {
-    let gh = gh_within(machine.home_directory());
-    if !machine.path_exists(&gh) {
-        return Ok(Prerequisites::GhAbsent { gh });
-    }
-    let mut sign_ins = Vec::new();
-    let mut unassessed = Vec::new();
-    for (estate, account) in installed_estates(machine)? {
-        match machine.sign_in_standing(&gh, &account) {
-            Ok(standing) => sign_ins.push(SignIn {
-                estate,
-                account,
-                standing,
+    pub fn sign_in_of(&self, account: &Account) -> Result<Option<&SignIn>, UnreadableReason> {
+        let (sign_ins, unassessed) = match self {
+            Self::Checked {
+                sign_ins,
+                unassessed,
+            } => (sign_ins, unassessed),
+            Self::Unchecked(unread) => {
+                return Err(UnreadableReason::SignInsUnassessed {
+                    cause: format!("every estate's account could not be assessed: {unread}"),
+                });
+            }
+        };
+        match unassessed
+            .iter()
+            .find(|sign_in| sign_in.account == *account)
+        {
+            Some(sign_in) => Err(UnreadableReason::SignInsUnassessed {
+                cause: format!(
+                    "{} could not be assessed: {}",
+                    sign_in.account, sign_in.cause
+                ),
             }),
-            Err(cause) => unassessed.push(UnassessedSignIn {
-                estate,
-                account,
-                cause: cause.to_string(),
-            }),
+            None => Ok(sign_ins.iter().find(|sign_in| sign_in.account == *account)),
         }
     }
-    Ok(Prerequisites::Ready {
-        gh,
-        sign_ins,
-        unassessed,
-    })
 }
 
-pub async fn installed(machine: &impl WriteMachine) -> Result<Prerequisites, PrerequisiteUnmet> {
-    let gh = gh_within(machine.home_directory());
-    if !machine.path_exists(&gh) {
-        install_gh(machine, &gh).await?;
+// ADR 0055
+#[derive(Debug)]
+pub struct SignInCheck {
+    estates: Result<Vec<(EstateName, EstateFile)>, EstateUnread>,
+    assessed: BTreeMap<Account, Result<Assessment, String>>,
+}
+
+impl SignInCheck {
+    pub fn made_on(machine: &impl ReadMachine) -> Self {
+        let estates = installed_estate_files(machine);
+        let mut assessed = BTreeMap::new();
+        for (_, declared) in estates.iter().flatten() {
+            assessed
+                .entry(declared.account().clone())
+                .or_insert_with(|| assessment_of(declared.account(), machine));
+        }
+        Self { estates, assessed }
     }
-    assessed(machine)
+
+    pub fn standings(&self) -> SignInStandings {
+        let estates = match &self.estates {
+            Ok(estates) => estates,
+            Err(unread) => return SignInStandings::Unchecked(unread.clone()),
+        };
+        let mut sign_ins = Vec::new();
+        let mut unassessed = Vec::new();
+        for (estate, declared) in estates {
+            let (estate, account) = (estate.clone(), declared.account().clone());
+            match &self.assessed[&account] {
+                Ok(assessment) => sign_ins.push(SignIn {
+                    estate,
+                    account,
+                    standing: assessment.into(),
+                }),
+                Err(cause) => unassessed.push(UnassessedSignIn {
+                    estate,
+                    account,
+                    cause: cause.clone(),
+                }),
+            }
+        }
+        SignInStandings::Checked {
+            sign_ins,
+            unassessed,
+        }
+    }
+
+    pub(crate) fn account_reaching(&self, owner: &Owner) -> Result<Option<Account>, EstateUnread> {
+        let estates = self.estates.as_ref().map_err(Clone::clone)?;
+        Ok(estates
+            .iter()
+            .find(|(_, declared)| declared.owners().contains(owner))
+            .map(|(_, declared)| declared.account().clone()))
+    }
+
+    pub(crate) fn reached(
+        &mut self,
+        account: &Account,
+        machine: &impl ReadMachine,
+    ) -> Result<Option<Reached<Read>>, String> {
+        match self
+            .assessed
+            .entry(account.clone())
+            .or_insert_with(|| assessment_of(account, machine))
+        {
+            Ok(Assessment::Held(reached)) => Ok(Some(reached.clone())),
+            Ok(Assessment::Expired | Assessment::Absent) => Ok(None),
+            Err(cause) => Err(cause.clone()),
+        }
+    }
+
+    pub(crate) async fn signing_in<Kind: Sought>(
+        &mut self,
+        sought: &Kind,
+        machine: &impl WriteMachine,
+        announce: &mut impl FnMut(&str),
+    ) -> Result<Kind::Satisfaction, Unsigned<Kind::Obstacle>> {
+        estates::sign_in(
+            sought,
+            SIGN_IN_DEADLINE,
+            |within| {
+                let reached = machine.sign_in(within)?;
+                self.assessed.insert(
+                    reached.account().clone(),
+                    Ok(Assessment::Held(reached.clone())),
+                );
+                Ok(reached)
+            },
+            announce,
+        )
+        .await
+    }
+
+    fn next_due(&self, attempted: &BTreeSet<Account>) -> Option<SignIn> {
+        match self.standings() {
+            SignInStandings::Checked { sign_ins, .. } => sign_ins.into_iter().find(|sign_in| {
+                sign_in.standing != SignInStanding::Held && !attempted.contains(&sign_in.account)
+            }),
+            SignInStandings::Unchecked(_) => None,
+        }
+    }
+}
+
+fn assessment_of(account: &Account, machine: &impl ReadMachine) -> Result<Assessment, String> {
+    machine
+        .assess_sign_in(account)
+        .map_err(|refused| refused.to_string())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PrerequisiteUnmet {
+    #[error("gh's latest release could not be read: {0}")]
+    ReleaseUnread(ReleaseReadFailure),
+    #[error("gh has published no release")]
+    NothingPublished,
+    #[error("gh publishes no release for {os} on {arch}")]
+    NoPlatformRelease { os: String, arch: String },
+    #[error("gh's latest release holds no {0}")]
+    NoAsset(AssetPattern),
+    #[error("gh could not be installed at {}: {cause:#}", .gh.display())]
+    NotInstalled { gh: PathBuf, cause: anyhow::Error },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("install gh from cli/cli's latest release at {}", .gh.display())]
+pub struct GhAbsent {
+    pub gh: PathBuf,
+}
+
+pub fn present(machine: &impl ReadMachine) -> Result<(), GhAbsent> {
+    let gh = gh_within(machine.home_directory());
+    match machine.path_exists(&gh) {
+        true => Ok(()),
+        false => Err(GhAbsent { gh }),
+    }
+}
+
+pub async fn installed(machine: &impl WriteMachine) -> Result<(), PrerequisiteUnmet> {
+    match present(machine) {
+        Ok(()) => Ok(()),
+        Err(GhAbsent { gh }) => install_gh(machine, &gh).await,
+    }
 }
 
 async fn install_gh(machine: &impl WriteMachine, gh: &Path) -> Result<(), PrerequisiteUnmet> {
@@ -274,24 +402,15 @@ async fn install_gh(machine: &impl WriteMachine, gh: &Path) -> Result<(), Prereq
         })
 }
 
-fn installed_estates(
+fn installed_estate_files(
     machine: &impl ReadMachine,
-) -> Result<Vec<(EstateName, Account)>, PrerequisiteUnmet> {
-    Ok(installed_estate_files(machine)?
-        .into_iter()
-        .map(|(name, declared)| (name, declared.account().clone()))
-        .collect())
-}
-
-pub(crate) fn installed_estate_files(
-    machine: &impl ReadMachine,
-) -> Result<Vec<(EstateName, EstateFile)>, PrerequisiteUnmet> {
+) -> Result<Vec<(EstateName, EstateFile)>, EstateUnread> {
     let home = machine.home_directory();
     let estates_directory = estates::estates_directory_within(home);
     if !machine.path_exists(&estates_directory) {
         return Ok(Vec::new());
     }
-    let unread = |estate: &Path, cause: String| PrerequisiteUnmet::EstateUnread {
+    let unread = |estate: &Path, cause: String| EstateUnread {
         estate: estate.display().to_string(),
         cause,
     };
@@ -325,52 +444,12 @@ pub(crate) fn installed_estate_files(
     Ok(installed)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum SignInFailure {
-    #[error("signing in {account} was abandoned before gh finished it")]
-    Abandoned { account: Account },
-    #[error("{account} needs signing in, and this run has no terminal to ask at: run it from one")]
-    NoOneToAsk { account: Account },
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum SignInUnmet {
-    #[error(transparent)]
-    Failed(SignInFailure),
+    #[error("this run has no terminal to ask at: run it from one")]
+    NoOneToAsk,
     #[error(transparent)]
     Refused(SignInRefused),
-}
-
-pub fn signed_in(
-    machine: &impl WriteMachine,
-    gh: &Path,
-    asking: Asking,
-    account: &Account,
-    announce: &mut impl FnMut(&str),
-) -> Result<Reached<Read>, SignInUnmet> {
-    if asking == Asking::Impossible {
-        return Err(SignInUnmet::Failed(SignInFailure::NoOneToAsk {
-            account: account.clone(),
-        }));
-    }
-    loop {
-        announce(&format!(
-            "Sign in to GitHub as {account}: gh opens the browser, and gives up after {} minutes",
-            SIGN_IN_DEADLINE.as_secs() / 60
-        ));
-        match machine.sign_in(gh, account, SIGN_IN_DEADLINE) {
-            Ok(reached) => return Ok(reached),
-            Err(SignInRefused::OutOfTime { .. } | SignInRefused::NotSignedIn { .. }) => {
-                return Err(SignInUnmet::Failed(SignInFailure::Abandoned {
-                    account: account.clone(),
-                }));
-            }
-            Err(SignInRefused::SignedInAsAnother { login, .. }) => announce(&format!(
-                "That signed in {login}, not {account}. gh keeps {login}; sign in as {account}."
-            )),
-            Err(refused) => return Err(SignInUnmet::Refused(refused)),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -396,10 +475,8 @@ pub struct SigningIn {
 
 #[derive(Debug, Default)]
 pub struct PassSignIns {
-    pub signed_any_in: bool,
     pub signed_in: Vec<Account>,
     pub unsigned: Vec<UnsignedIn>,
-    pub unassessed: Vec<UnassessedSignIn>,
 }
 
 impl SigningIn {
@@ -411,36 +488,29 @@ impl SigningIn {
         Self::asking(Asking::Impossible)
     }
 
-    pub fn converged_in_pass(
+    pub async fn converged_in_pass(
         &self,
         machine: &impl WriteMachine,
-        attempted: &mut BTreeSet<String>,
+        check: &mut SignInCheck,
+        attempted: &mut BTreeSet<Account>,
         announce: &mut impl FnMut(&str),
     ) -> PassSignIns {
         let mut pass = PassSignIns::default();
-        let Ok(Prerequisites::Ready {
-            gh,
-            sign_ins,
-            unassessed,
-        }) = assessed(machine)
-        else {
-            return pass;
-        };
-        pass.unassessed = unassessed;
-        for sign_in in sign_ins
-            .into_iter()
-            .filter(|sign_in| sign_in.standing != SignInStanding::Held)
-        {
-            if !attempted.insert(sign_in.account.as_declared().to_ascii_lowercase()) {
-                continue;
-            }
-            match signed_in(machine, &gh, self.asking, &sign_in.account, announce) {
-                Ok(_) => {
-                    pass.signed_any_in = true;
-                    pass.signed_in.push(sign_in.account);
+        while let Some(sign_in) = check.next_due(attempted) {
+            attempted.insert(sign_in.account.clone());
+            let unmet = match self.asking {
+                Asking::Impossible => SignInUnmet::NoOneToAsk,
+                Asking::Possible => {
+                    match check.signing_in(&sign_in.account, machine, announce).await {
+                        Ok(_) => {
+                            pass.signed_in.push(sign_in.account);
+                            continue;
+                        }
+                        Err(Unsigned::Refused(refused)) => SignInUnmet::Refused(refused),
+                    }
                 }
-                Err(unmet) => pass.unsigned.push(UnsignedIn { sign_in, unmet }),
-            }
+            };
+            pass.unsigned.push(UnsignedIn { sign_in, unmet });
         }
         pass
     }
