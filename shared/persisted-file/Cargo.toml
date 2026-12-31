@@ -24,6 +24,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 chrono = { workspace = true, features = ["std"] }
 clock = { path = "../clock", features = ["fake"] }
 git-seeding = { path = "../git-seeding" }

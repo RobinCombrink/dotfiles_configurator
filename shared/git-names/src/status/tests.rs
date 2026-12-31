@@ -1,4 +1,5 @@
 use super::*;
+use proptest::prelude::*;
 
 const BLOB: &str = "814f4a422927b82f5f8a43f8fab6d3839e3983f2";
 const OTHER_BLOB: &str = "2b1ff0e2a8c4d1b0c6f1e5d4a3b2c1d0e9f8a7b6";
@@ -119,4 +120,41 @@ fn a_rename_without_its_source_is_unreadable() {
             record: format!("2 R. N... 100644 100644 100644 {BLOB} {BLOB} R100 new.rs")
         })
     );
+}
+
+fn a_record_of_fields() -> impl Strategy<Value = Vec<String>> {
+    let blobs = |count: usize| vec![BLOB; count].join(" ");
+    let modes = |count: usize| vec!["100644"; count].join(" ");
+    let ordinary = format!("1 .M N... {} {}", modes(3), blobs(2));
+    let moved = format!("2 R. N... {} {} R100", modes(3), blobs(2));
+    let unmerged = format!("u UU N... {} {}", modes(4), blobs(3));
+    (
+        prop::sample::select(vec![ordinary, moved, unmerged]),
+        "[a-z]{1,8}\\.rs",
+    )
+        .prop_map(|(fields, path)| fields.split(' ').map(str::to_owned).chain([path]).collect())
+}
+
+fn said_by_git(fields: &[String]) -> String {
+    format!("{}\0source.rs\0", fields.join(" "))
+}
+
+proptest! {
+    #[test]
+    fn any_text_is_read_or_refused(said in any::<String>()) {
+        let _answered = changes_in(&said);
+    }
+
+    #[test]
+    fn a_record_missing_any_one_field_is_refused(
+        mut fields in a_record_of_fields(),
+        lost in any::<prop::sample::Index>(),
+    ) {
+        fields.remove(lost.index(fields.len()));
+
+        prop_assert_eq!(
+            changes_in(&said_by_git(&fields)),
+            Err(UnreadableStatus { record: fields.join(" ") })
+        );
+    }
 }

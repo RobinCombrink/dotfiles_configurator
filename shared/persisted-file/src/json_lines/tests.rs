@@ -1,5 +1,6 @@
 use super::*;
 use crate::seeders::{byte_other_than_a_newline, nul_padding, record, records, version};
+use proptest::prelude::*;
 
 fn numbers(_: u64, text: &str) -> Result<Decoded<u32>, std::num::ParseIntError> {
     text.parse().map(Decoded::Record)
@@ -186,4 +187,51 @@ fn an_append_to_a_file_ending_mid_line_starts_on_a_line_of_its_own() {
     assert!(ends_unterminated(Some(byte_other_than_a_newline(
         &mut seeding
     ))));
+}
+
+proptest! {
+    #[test]
+    fn any_bytes_are_read_with_every_line_a_record_or_named(bytes in any::<Vec<u8>>()) {
+        let read = read_whole(&bytes);
+
+        let holding_something = bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| {
+                std::str::from_utf8(line).map_or(true, |text| {
+                    !text
+                        .trim_matches(|character: char| character == '\0' || character.is_whitespace())
+                        .is_empty()
+                })
+            })
+            .count();
+        prop_assert_eq!(read.records.len() + read.unreadable.len(), holding_something);
+    }
+
+    #[test]
+    fn a_damaged_line_is_named_and_costs_no_other_record(
+        lines in prop::collection::vec(prop::result::maybe_ok(any::<u32>(), "[a-z]{1,8}"), 0..12),
+    ) {
+        let log: String = lines
+            .iter()
+            .map(|line| match line {
+                Ok(record) => format!("{record}\n"),
+                Err(damage) => format!("{damage}\n"),
+            })
+            .collect();
+
+        let read = read_whole(log.as_bytes());
+
+        let records: Vec<u32> = lines.iter().flatten().copied().collect();
+        let damaged: Vec<u64> = lines
+            .iter()
+            .zip(1..)
+            .filter(|(line, _)| line.is_err())
+            .map(|(_, number)| number)
+            .collect();
+        prop_assert_eq!(read.records, records);
+        prop_assert_eq!(
+            read.unreadable.iter().map(|unreadable| unreadable.number).collect::<Vec<_>>(),
+            damaged
+        );
+    }
 }
