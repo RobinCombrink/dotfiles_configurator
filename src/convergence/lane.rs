@@ -1,11 +1,12 @@
 use {
     crate::desired_state::ChangeSetResource,
     configuration::{Application, Package, Resource},
-    std::fmt::Display,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::Display)]
+#[strum(serialize_all = "lowercase")]
 pub enum Lane {
+    #[strum(to_string = "self")]
     Replacement,
     Repositories,
     Cargo,
@@ -48,19 +49,5 @@ impl Lane {
     }
 }
 
-impl Display for Lane {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.pad(match self {
-            Lane::Replacement => "self",
-            Lane::Repositories => "repositories",
-            Lane::Cargo => "cargo",
-            Lane::Install => "install",
-            Lane::Uv => "uv",
-            Lane::Dotnet => "dotnet",
-            Lane::Dart => "dart",
-            Lane::Fvm => "fvm",
-            Lane::Instant => "instant",
-            Lane::Commands => "commands",
-        })
-    }
-}
+#[cfg(test)]
+mod tests;
