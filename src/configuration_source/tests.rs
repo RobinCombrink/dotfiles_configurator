@@ -143,6 +143,35 @@ fn a_local_source_named_relative_to_the_working_directory_is_read_from_under_it(
 }
 
 #[test]
+fn a_local_source_recorded_without_its_directory_in_full_is_refused_by_name() {
+    let recorded = RecordedSource::from("local:config".to_owned());
+
+    let refusal = ConfigurationSource::of_recorded(&recorded).unwrap_err();
+
+    assert!(refusal.contains("\"local:config\""), "{refusal}");
+}
+
+#[test]
+fn an_editor_checks_every_configuration_file_against_the_committed_configuration_schema() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    };
+
+    let settings = read(&repository.join(".vscode").join("settings.json"));
+
+    let [schema] = settings["json.schemas"].as_array().unwrap().as_slice() else {
+        panic!("expected one schema, got {settings}");
+    };
+    assert_eq!(
+        schema["fileMatch"],
+        serde_json::json!([format!("**/*{CONFIGURATION_SUFFIX}")])
+    );
+    let checked_against = read(&repository.join(schema["url"].as_str().unwrap()));
+    assert_eq!(checked_against["title"], "Configuration");
+}
+
+#[test]
 fn a_local_source_named_in_full_is_read_where_it_names_whatever_the_working_directory() {
     let checkout = env::temp_dir().join("alices_checkout").join("config");
 

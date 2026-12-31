@@ -107,6 +107,25 @@ fn a_source_whose_owner_github_would_not_name_is_refused() {
 }
 
 #[test]
+fn a_github_source_naming_no_directory_is_refused() {
+    let refusal =
+        ConfigurationSource::named("github:Alice/dotfiles", &working_directory()).unwrap_err();
+
+    assert!(refusal.contains("names no directory"), "{refusal}");
+}
+
+#[test]
+fn a_source_of_a_kind_that_is_neither_local_nor_github_is_refused_by_that_kind() {
+    let refusal = ConfigurationSource::named("gitlab:Alice/dotfiles/config", &working_directory())
+        .unwrap_err();
+
+    assert!(
+        refusal.contains("\"gitlab\" is not a source kind"),
+        "{refusal}"
+    );
+}
+
+#[test]
 fn a_windows_directory_keeps_the_colon_in_its_drive_letter() {
     let source = ConfigurationSource::named(
         "local:C:\\Repositories\\dotfiles\\config",
