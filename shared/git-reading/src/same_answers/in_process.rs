@@ -2,7 +2,7 @@ use git_names::Commit;
 use gix::hash::Kind;
 
 use super::{Answers, Disagreement, tracked_spelled};
-use crate::{Change, Entry, Repository, Tracking, Tree};
+use crate::{Change, Entry, Presence, Repository, Tracking, Tree};
 
 const NO_MODE: &str = "000000";
 
@@ -19,6 +19,21 @@ pub(super) fn tracked(repository: &Repository) -> Result<Option<Vec<u8>>, Disagr
         )),
         Tracking::Untracked(_) => None,
     })
+}
+
+pub(super) fn kind(
+    repository: &Repository,
+    object: &Commit,
+) -> Result<Option<Vec<u8>>, Disagreement> {
+    Ok(match repository.presence(object)? {
+        Presence::Present => Some(b"commit".to_vec()),
+        Presence::NotACommit { kind } => Some(kind.to_string().into_bytes()),
+        Presence::Absent => None,
+    })
+}
+
+pub(super) fn shallowness(repository: &Repository) -> Result<Option<Vec<u8>>, Disagreement> {
+    Ok(Some(repository.is_shallow()?.to_string().into_bytes()))
 }
 
 pub(super) fn listing(repository: &Repository, commit: &Commit) -> Result<Answers, Disagreement> {

@@ -41,6 +41,10 @@ if let Some(head) = repository.resolve(&Revision::Head)?
   branch, or its tracking ref is not there or names something other than a commit. Following a
   local branch counts as following no remote one. A tracking ref naming a missing object is
   unreadable.
+- `presence` answers whether the repository holds a commit: present, absent, or the id of a blob,
+  tree or tag. A tag is not peeled.
+- `is_shallow` answers whether the history is cut short, as `git rev-parse
+  --is-shallow-repository` does.
 - `tree` answers a commit's `Tree`, which borrows its repository.
 - `Tree::blob` reads the content at a path separated by `/`; a symbolic link's content is the
   path it points at.
@@ -78,7 +82,9 @@ this crate and through `git` processes, and reports every difference. At each fi
 commit of `HEAD` it compares the commit and its first parent as resolved, the recursive tree
 listing, the difference from the first parent, the content of every blob that difference names,
 and the merge base with the previous commit and between a merge's parents. It reads every ref
-once, and the tracked commit once. It writes nothing to the repository: the git it asks never fetches, so a partial clone is
+once, the tracked commit once, and whether the history is shallow once. It asks for the presence
+of each of those commits, of every object a ref names or `HEAD` lists, and of an id no object
+has. It writes nothing to the repository: the git it asks never fetches, so a partial clone is
 reported to differ at each object it has not fetched. It is run by hand:
 
 ```sh

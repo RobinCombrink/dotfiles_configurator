@@ -69,6 +69,8 @@ fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
             (ReadKind::MergeBase, 5),
             (ReadKind::TreeDiff, 4),
             (ReadKind::TrackedCommit, 1),
+            (ReadKind::Presence, 12),
+            (ReadKind::Shallowness, 1),
         ]
         .map(|(kind, reads)| {
             let reads = NonZeroUsize::new(reads).expect("at least one read");
@@ -115,6 +117,8 @@ fn a_difference_planted_in_each_kind_of_read_is_reported_under_that_kind() {
         )
     });
     git(&asked, &["replace", &one, &two]);
+    std::fs::write(asked.join(".git/shallow"), format!("{first}\n"))
+        .expect("the shallow boundary is writable");
 
     let comparison = compared_between(read.path(), &asked);
 
@@ -362,6 +366,7 @@ fn a_commit_git_reading_does_not_hold_is_a_difference_in_every_read_of_it() {
             ReadKind::Blob,
             ReadKind::TreeListing,
             ReadKind::Reference,
+            ReadKind::Presence,
         ]
     );
 }

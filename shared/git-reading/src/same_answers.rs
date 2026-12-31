@@ -3,7 +3,7 @@ mod ended;
 mod in_process;
 mod spawned;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +17,8 @@ pub use comparison::{Comparison, Difference, Disagreement, ReadKind, Verdict};
 pub use ended::Ended;
 pub use spawned::GitUnanswered;
 use spawned::Lineage;
+
+const HELD_NOWHERE: &str = "0000000000000000000000000000000000000000";
 
 type Answers = BTreeMap<Vec<u8>, Vec<u8>>;
 
@@ -74,6 +76,8 @@ impl Sides<'_> {
         let mut comparison = self.references()?;
         self.compare_tracked_commits(&mut comparison)?;
         let history = spawned::first_parent_history(self.asked)?;
+        self.compare_presences(&history, &mut comparison)?;
+        self.compare_shallowness(&mut comparison)?;
         let next = AtomicUsize::new(0);
         let workers = thread::available_parallelism().map_or(1, usize::from);
         let shares = thread::scope(|scope| {
@@ -115,6 +119,47 @@ impl Sides<'_> {
             Revision::Head.to_string(),
             in_process::tracked(&Repository::open(self.read)?),
             spawned::tracked(self.asked)?,
+        );
+        Ok(())
+    }
+
+    fn compare_presences(
+        &self,
+        history: &[Lineage],
+        comparison: &mut Comparison,
+    ) -> Result<(), NotCompared> {
+        let repository = Repository::open(self.read)?;
+        let mut asked: BTreeSet<Commit> = history
+            .iter()
+            .map(|lineage| lineage.commit.clone())
+            .collect();
+        asked.insert(Commit::try_from(HELD_NOWHERE).map_err(GitUnanswered::from)?);
+        for object in spawned::references(self.asked)?.into_values() {
+            asked.insert(spawned::object_named(&object)?);
+        }
+        if let Some(head) = history.first() {
+            asked.extend(spawned::objects_listed(&spawned::listing(
+                self.asked,
+                &head.commit,
+            )?)?);
+        }
+        for (object, kind) in spawned::kinds(self.asked, asked)? {
+            comparison.compare(
+                ReadKind::Presence,
+                object.to_string(),
+                in_process::kind(&repository, &object),
+                kind,
+            );
+        }
+        Ok(())
+    }
+
+    fn compare_shallowness(&self, comparison: &mut Comparison) -> Result<(), NotCompared> {
+        comparison.compare(
+            ReadKind::Shallowness,
+            "the repository".to_owned(),
+            in_process::shallowness(&Repository::open(self.read)?),
+            Some(spawned::shallowness(self.asked)?),
         );
         Ok(())
     }

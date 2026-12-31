@@ -107,6 +107,35 @@ faults_of_reading_an_object!(
     EntryFault,
 );
 
+macro_rules! faults_of_the_store_alone {
+    ($($fault:ident),+ $(,)?) => {
+        $(
+            #[derive(Debug, Clone)]
+            pub enum $fault {
+                Store(StoreError),
+            }
+
+            impl fmt::Display for $fault {
+                fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    match self {
+                        $fault::Store(error) => error.fmt(formatter),
+                    }
+                }
+            }
+
+            impl Error for $fault {
+                fn source(&self) -> Option<&(dyn Error + 'static)> {
+                    match self {
+                        $fault::Store(error) => Some(error.raised()),
+                    }
+                }
+            }
+        )+
+    };
+}
+
+faults_of_the_store_alone!(PresenceFault, ShallownessFault);
+
 #[derive(Debug, Clone)]
 pub enum RepositoryFault {
     Store(StoreError),

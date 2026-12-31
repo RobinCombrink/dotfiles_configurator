@@ -11,8 +11,8 @@ use crate::tree_id::TreeId;
 pub(crate) use faults::ObjectFault;
 pub use faults::{
     ComparisonError, DifferenceFault, EntriesFault, EntryFault, HeadFault, MergeBaseFault,
-    ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault, StoreError, TreeFault,
-    UpstreamFault,
+    PresenceFault, ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault,
+    ShallownessFault, StoreError, TreeFault, UpstreamFault,
 };
 
 /// Why one reading of a repository failed, holding only the faults that reading can have.
@@ -62,6 +62,13 @@ pub enum Unreadable {
         of: BranchName,
         fault: UpstreamFault,
     },
+    Presence {
+        of: Commit,
+        fault: PresenceFault,
+    },
+    Shallowness {
+        fault: ShallownessFault,
+    },
     RemoteUrl {
         remote: RemoteName,
         fault: RemoteUrlFault,
@@ -99,6 +106,8 @@ impl Unreadable {
             Unreadable::Reference { fault, .. } => fault,
             Unreadable::Head { fault } => fault,
             Unreadable::Upstream { fault, .. } => fault,
+            Unreadable::Presence { fault, .. } => fault,
+            Unreadable::Shallowness { fault } => fault,
             Unreadable::RemoteUrl { fault, .. } => fault,
             Unreadable::MergeBase { fault, .. } => fault,
             Unreadable::Tree { fault, .. } => fault,
@@ -119,6 +128,10 @@ impl fmt::Display for Unreadable {
             Unreadable::Reference { reference, .. } => write!(formatter, "the ref {reference}"),
             Unreadable::Head { .. } => formatter.write_str("HEAD"),
             Unreadable::Upstream { of, .. } => write!(formatter, "the upstream of {of}"),
+            Unreadable::Presence { of, .. } => write!(formatter, "the presence of {of}"),
+            Unreadable::Shallowness { .. } => {
+                formatter.write_str("whether the repository is shallow")
+            }
             Unreadable::RemoteUrl { remote, .. } => {
                 write!(formatter, "the URL of the remote {remote}")
             }

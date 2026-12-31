@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 use std::process::Command;
@@ -13,6 +13,7 @@ use crate::ObjectId;
 const NAMES_NOTHING: i32 = 1;
 const NO_MERGE_BASE: i32 = 1;
 const BLOB: &str = "blob";
+const MISSING: &str = "missing";
 const THIS_REPOSITORY: &str = ".";
 
 #[derive(Debug)]
@@ -270,6 +271,60 @@ pub(super) fn blobs_listed(
         }
     }
     Ok(blobs)
+}
+
+pub(super) fn object_named(object: &[u8]) -> Result<Commit, GitUnanswered> {
+    let spelled = std::str::from_utf8(object).map_err(|_| unrecognised(object))?;
+    Ok(Commit::try_from(spelled)?)
+}
+
+pub(super) fn objects_listed(listing: &Answers) -> Result<BTreeSet<Commit>, GitUnanswered> {
+    listing
+        .values()
+        .map(|entry| {
+            let object = entry
+                .rsplit(|byte| *byte == b' ')
+                .next()
+                .ok_or_else(|| unrecognised(entry))?;
+            object_named(object)
+        })
+        .collect()
+}
+
+pub(super) fn kinds(
+    repository: &Path,
+    objects: BTreeSet<Commit>,
+) -> Result<BTreeMap<Commit, Option<Vec<u8>>>, GitUnanswered> {
+    let asked: String = objects.iter().map(|object| format!("{object}\n")).collect();
+    let answered = ask_feeding(
+        &mut never_fetching(
+            repository,
+            &["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        ),
+        asked.as_bytes(),
+    )?
+    .required()?;
+    let mut lines = answered.said()?.lines();
+    objects
+        .into_iter()
+        .map(|object| {
+            let line = lines
+                .next()
+                .ok_or_else(|| unrecognised(object.as_str().as_bytes()))?;
+            let kind = line
+                .strip_prefix(object.as_str())
+                .and_then(|after| after.strip_prefix(' '))
+                .ok_or_else(|| unrecognised(line.as_bytes()))?;
+            let held = (kind != MISSING).then(|| kind.as_bytes().to_vec());
+            Ok((object, held))
+        })
+        .collect()
+}
+
+pub(super) fn shallowness(repository: &Path) -> Result<Vec<u8>, GitUnanswered> {
+    let arguments = ["rev-parse", "--is-shallow-repository"];
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
+    Ok(answered.said()?.trim().as_bytes().to_vec())
 }
 
 pub(super) fn contents(
