@@ -81,6 +81,15 @@ pub enum Subject {
     Unowned,
 }
 
+impl From<Option<Owner>> for Subject {
+    fn from(named: Option<Owner>) -> Self {
+        match named {
+            Some(owner) => Self::Owner(owner),
+            None => Self::Unowned,
+        }
+    }
+}
+
 impl fmt::Display for Subject {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -132,3 +141,6 @@ impl Reached<Read> {
 pub(crate) fn answered<A: Access>(reached: Option<Reached<A>>, subject: Subject) -> A::Answer {
     <A as sealed::Answering>::answered(reached, subject)
 }
+
+#[cfg(test)]
+mod tests;
