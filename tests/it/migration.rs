@@ -5,14 +5,12 @@ use {
         BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
     },
     dotfiles_configurator::{
-        configuration_source::{
-            AbsoluteDirectory, ConfigurationSource, LoadFailure, load_desired_state,
-        },
+        configuration_source::{AbsoluteDirectory, LoadFailure, load_desired_state},
         convergence::plan,
         desired_state::DesiredState,
         machine::local::rewrite_unless_edited,
+        pinned_source::PinnedSource,
         reporting::RunKind,
-        source_reader::SourceReaders,
     },
     std::{
         fs,
@@ -69,17 +67,17 @@ fn personal_document(checkout: &Path) -> String {
 
 async fn attempt_to_load(checkout: &Path) -> Result<DesiredState, LoadFailure> {
     load_desired_state(
-        &[ConfigurationSource::LocalDirectory(
-            AbsoluteDirectory::of(checkout.join("config"))
+        &[PinnedSource::in_a_checkout(
+            &AbsoluteDirectory::of(checkout.join("config"))
                 .expect("a temporary directory is absolute"),
-        )],
+        )
+        .expect("a source inside a checkout")],
         Labels {
             class: MachineClass::Personal,
             host: Host::Workstation,
         },
         &crate::fake_machine::repositories_root(),
         &crate::fake_machine::home_directory_path(),
-        &SourceReaders::local(),
     )
     .await
 }

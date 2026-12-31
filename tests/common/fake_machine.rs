@@ -21,8 +21,8 @@ use {
             ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
             HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
             ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Removal,
-            UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VersionReportFailure,
-            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            SourceHead, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
+            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_reading::CloneReadFailure,
@@ -2375,22 +2375,6 @@ impl ReadMachine for FakeMachine {
             .then(|| estates::Reached::signed_in_through_a_fake(account.clone())))
     }
 
-    fn reading_client(
-        &self,
-        _gh: &Path,
-        reached: &estates::Reached<estates::Read>,
-    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
-        self.state
-            .borrow_mut()
-            .reading_clients
-            .push(reached.account().clone());
-        octocrab::Octocrab::builder()
-            .base_uri("https://example.invalid")
-            .and_then(|builder| builder.build())
-            .map(std::sync::Arc::new)
-            .map_err(|failure| failure.to_string())
-    }
-
     fn held_logins(&self, _gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
         Ok(self
             .state
@@ -2404,13 +2388,13 @@ impl ReadMachine for FakeMachine {
             .collect())
     }
 
-    async fn source_head_commit(
+    async fn source_head(
         &self,
         _gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<configuration::GitCommit, HeadUnread> {
-        let state = self.state.borrow();
+    ) -> Result<SourceHead, HeadUnread> {
+        let mut state = self.state.borrow_mut();
         let login = reached.account().as_declared().to_ascii_lowercase();
         if state
             .unaskable_sources
@@ -2422,7 +2406,16 @@ impl ReadMachine for FakeMachine {
         }
         match state.readable_sources.get(repository) {
             Some(readers) if readers.contains(&login) => {
-                Ok(configuration::GitCommit::try_from(SOURCE_HEAD).expect("a commit"))
+                state.reading_clients.push(reached.account().clone());
+                Ok(SourceHead {
+                    at: configuration::GitCommit::try_from(SOURCE_HEAD).expect("a commit"),
+                    client: std::sync::Arc::new(
+                        octocrab::Octocrab::builder()
+                            .base_uri("https://example.invalid")
+                            .and_then(|builder| builder.build())
+                            .expect("a client"),
+                    ),
+                })
             }
             _ => Err(HeadUnread::Unreadable(format!(
                 "{login} cannot read {repository} (HTTP 404)"

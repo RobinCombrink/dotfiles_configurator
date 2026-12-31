@@ -1,27 +1,26 @@
 use {
     crate::{
         desired_state::{
-            DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, SourceLocation,
-            Unplaced,
+            DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, Unplaced,
         },
         github,
-        source_reader::SourceReaders,
+        machine::SourceHead,
+        pinned_source::{Pin, PinnedSource},
     },
     anyhow::{Result, anyhow},
     configuration::{
         Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
-        GitCommit, GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate,
-        Reading, RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled,
-        Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
+        GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate, Reading,
+        RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled, Unreadable,
+        parse_configuration, resolve_estates, resolve_slots_per_bank,
     },
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
-    octocrab::{Octocrab, models::repos::Content},
+    octocrab::models::repos::Content,
     std::{
         fmt::{Display, Formatter},
         fs, io,
         path::{Component, Path, PathBuf},
-        sync::Arc,
     },
 };
 
@@ -54,7 +53,7 @@ impl AbsoluteDirectory {
         Self::of(self.0.join(path))
     }
 
-    fn enclosing_checkout(&self) -> Option<Self> {
+    pub(crate) fn enclosing_checkout(&self) -> Option<Self> {
         self.0
             .ancestors()
             .find(|ancestor| ancestor.join(".git").exists())
@@ -180,55 +179,33 @@ fn is_configuration_file(path: &str) -> bool {
 }
 
 pub async fn load_desired_state(
-    sources: &[ConfigurationSource],
+    sources: &[PinnedSource],
     labels: Labels,
     repositories_root: &RepositoriesRoot,
     home_directory: &Path,
-    readers: &SourceReaders,
 ) -> Result<DesiredState, LoadFailure> {
-    let mut per_source: Vec<(
-        &ConfigurationSource,
-        PinnedSource<'_>,
-        Vec<ParsedConfiguration>,
-    )> = Vec::new();
+    let mut read: Vec<(ParsedConfiguration, &PinnedSource)> = Vec::new();
     let mut failures: Vec<SourceFailure> = Vec::new();
     for source in sources {
-        let pinned = match source.pinned(readers).await {
-            Ok(pinned) => pinned,
-            Err(failure) => {
-                failures.push(failure);
-                continue;
-            }
-        };
-        let mut from_this_source: Vec<ParsedConfiguration> = Vec::new();
-        for attempt in pinned.load(readers).await {
+        for attempt in source.load().await {
             match attempt {
-                Ok(configuration) => from_this_source.push(configuration),
+                Ok(configuration) => read.push((configuration, source)),
                 Err(failure) => failures.push(failure),
             }
         }
-        per_source.push((source, pinned, from_this_source));
     }
 
     if let Some(refusal) = refusal_of(failures) {
         return Err(refusal);
     }
 
-    let mut read: Vec<(ParsedConfiguration, ReadFrom)> = Vec::new();
-    for (_, pinned, from_this_source) in per_source {
-        let read_from = pinned.files_come_from()?;
-        read.extend(
-            from_this_source
-                .into_iter()
-                .map(|parsed| (parsed, read_from.clone())),
-        );
-    }
-
     if read.is_empty() {
-        return Err(LoadFailure::NoConfigurationFound(sources.to_vec()));
+        return Err(LoadFailure::NoConfigurationFound(
+            sources.iter().map(PinnedSource::named).collect(),
+        ));
     }
 
-    let parsed_applicable: Vec<(ParsedConfiguration, ReadFrom)> = read
+    let parsed_applicable: Vec<(ParsedConfiguration, &PinnedSource)> = read
         .into_iter()
         .filter(|(parsed, _)| parsed.reading.configuration.applies_to.selects(labels))
         .collect();
@@ -237,11 +214,11 @@ pub async fn load_desired_state(
         return Err(LoadFailure::NoneAppliesTo(labels));
     }
 
-    let mut applicable: Vec<(LoadedConfiguration, ReadFrom)> = Vec::new();
+    let mut applicable: Vec<(LoadedConfiguration, &PinnedSource)> = Vec::new();
     let mut failures: Vec<SourceFailure> = Vec::new();
-    for (parsed, read_from) in parsed_applicable {
-        match parsed.settled(&read_from, readers).await {
-            Ok(loaded) => applicable.push((loaded, read_from)),
+    for (parsed, source) in parsed_applicable {
+        match parsed.settled(source).await {
+            Ok(loaded) => applicable.push((loaded, source)),
             Err(failure) => failures.push(failure),
         }
     }
@@ -270,7 +247,7 @@ pub async fn load_desired_state(
     let estate_names = estates.names().cloned().collect();
     let roots = EstateRoots::of(estates).map_err(LoadFailure::RepositoriesRoot)?;
     let mut resolved: Vec<ResolvedConfiguration> = Vec::new();
-    for (loaded, read_from) in applicable {
+    for (loaded, source) in applicable {
         match loaded.pending {
             Pending::Nothing => {}
             Pending::Rewriting(migration) => migrations.push(migration),
@@ -280,7 +257,7 @@ pub async fn load_desired_state(
             ResolvedConfiguration::read(
                 loaded.name,
                 loaded.configuration,
-                read_from.location(),
+                source.location(),
                 &roots,
             )
             .map_err(LoadFailure::Unplaced)?,
@@ -289,7 +266,10 @@ pub async fn load_desired_state(
 
     let machine_manifest = RenderedManifest::try_from(MachineManifest {
         labels,
-        configuration_sources: sources.iter().map(ConfigurationSource::recorded).collect(),
+        configuration_sources: sources
+            .iter()
+            .map(|source| source.named().recorded())
+            .collect(),
         repositories_root: repositories_root.clone(),
         estates: estate_names,
         slots_per_bank,
@@ -313,18 +293,11 @@ pub enum EnvironmentFailure {
         path: PathBuf,
         failure: io::Error,
     },
-    NoReader {
-        repository: GitHubRepository,
-    },
 }
 
 impl Display for EnvironmentFailure {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            EnvironmentFailure::NoReader { repository } => write!(
-                formatter,
-                "no account was settled to read {repository} before its configuration was read"
-            ),
             EnvironmentFailure::GitHubFetch { path, failure } => {
                 write!(formatter, "Could not read {path}")?;
                 write_causes(formatter, failure)
@@ -418,7 +391,6 @@ pub enum LoadFailure {
     },
     NoConfigurationFound(Vec<ConfigurationSource>),
     NoneAppliesTo(Labels),
-    SourceOutsideACheckout(PathBuf),
     Estates(EstateConflict),
     RepositoriesRoot(estates::DirectoryRefused),
     Unplaced(Unplaced),
@@ -444,7 +416,6 @@ impl LoadFailure {
             | LoadFailure::NoConfigurationFound(_)
             | LoadFailure::NoneAppliesTo(_)
             | LoadFailure::Unplaced(_)
-            | LoadFailure::SourceOutsideACheckout(_)
             | LoadFailure::Estates(_)
             | LoadFailure::RepositoriesRoot(_)
             | LoadFailure::SlotsPerBank(_)
@@ -480,12 +451,6 @@ impl Display for LoadFailure {
                 formatter,
                 "No configuration in any of the sources given applies to a {} machine on a {} host",
                 labels.class, labels.host
-            ),
-            LoadFailure::SourceOutsideACheckout(directory) => write!(
-                formatter,
-                "{} is inside no checkout, so there is nothing to read a configuration's files \
-                 out of. Read it from the repository it was written in instead.",
-                directory.display()
             ),
             LoadFailure::Estates(conflict) => Display::fmt(conflict, formatter),
             LoadFailure::RepositoriesRoot(refused) => {
@@ -556,82 +521,15 @@ impl ConfigurationSource {
     }
 }
 
-impl ConfigurationSource {
-    async fn pinned(&self, readers: &SourceReaders) -> Result<PinnedSource<'_>, SourceFailure> {
-        match self {
-            ConfigurationSource::LocalDirectory(directory) => {
-                Ok(PinnedSource::LocalDirectory(directory))
-            }
-            ConfigurationSource::GitHubRepository {
+impl PinnedSource {
+    async fn load(&self) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
+        match self.pin() {
+            Pin::Checkout { directory, .. } => Self::load_local(directory.as_ref()),
+            Pin::Commit {
                 repository,
                 directory,
-            } => {
-                let client = readers.client_for(repository)?;
-                let at = github::head_commit(repository, client).await?;
-                Ok(PinnedSource::GitHubRepository {
-                    repository,
-                    directory,
-                    at,
-                })
-            }
-        }
-    }
-}
-
-#[derive(Debug)]
-enum PinnedSource<'source> {
-    LocalDirectory(&'source AbsoluteDirectory),
-    GitHubRepository {
-        repository: &'source GitHubRepository,
-        directory: &'source str,
-        at: GitCommit,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ReadFrom {
-    Checkout(AbsoluteDirectory),
-    Repository {
-        repository: GitHubRepository,
-        at: GitCommit,
-    },
-}
-
-impl ReadFrom {
-    fn location(self) -> SourceLocation {
-        match self {
-            ReadFrom::Checkout(checkout) => SourceLocation::Checkout(checkout),
-            ReadFrom::Repository { repository, .. } => SourceLocation::Repository(repository),
-        }
-    }
-}
-
-impl PinnedSource<'_> {
-    // ADR 0025
-    fn files_come_from(&self) -> Result<ReadFrom, LoadFailure> {
-        match self {
-            PinnedSource::GitHubRepository { repository, at, .. } => Ok(ReadFrom::Repository {
-                repository: (*repository).clone(),
-                at: at.clone(),
-            }),
-            PinnedSource::LocalDirectory(directory) => directory
-                .enclosing_checkout()
-                .map(ReadFrom::Checkout)
-                .ok_or_else(|| LoadFailure::SourceOutsideACheckout(directory.as_ref().into())),
-        }
-    }
-
-    async fn load(
-        &self,
-        readers: &SourceReaders,
-    ) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
-        match self {
-            PinnedSource::LocalDirectory(directory) => Self::load_local(directory.as_ref()),
-            PinnedSource::GitHubRepository {
-                repository,
-                directory,
-                at,
-            } => Self::load_from_github(repository, directory, at, readers).await,
+                head,
+            } => Self::load_from_github(repository, directory, head).await,
         }
     }
 
@@ -681,14 +579,8 @@ impl PinnedSource<'_> {
     async fn load_from_github(
         repository: &GitHubRepository,
         directory: &str,
-        at: &GitCommit,
-        readers: &SourceReaders,
+        SourceHead { at, client }: &SourceHead,
     ) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
-        let client = match readers.client_for(repository) {
-            Ok(client) => client,
-            Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
-        };
-
         let entries = match github::list_directory(repository, directory, at, client).await {
             Ok(entries) => entries,
             Err(failure) => return vec![Err(SourceFailure::Environment(failure))],
@@ -766,11 +658,7 @@ impl Pending {
 }
 
 impl ParsedConfiguration {
-    async fn settled(
-        self,
-        read_from: &ReadFrom,
-        readers: &SourceReaders,
-    ) -> Result<LoadedConfiguration, SourceFailure> {
+    async fn settled(self, source: &PinnedSource) -> Result<LoadedConfiguration, SourceFailure> {
         let Self {
             name,
             reading,
@@ -778,7 +666,7 @@ impl ParsedConfiguration {
         } = self;
         let estate = match &reading.configuration.estate {
             None => None,
-            Some(declaration) => Some(read_estate(declaration, read_from, readers).await?),
+            Some(declaration) => Some(read_estate(declaration, source).await?),
         };
 
         let pending = Pending::of(&name, &reading, written)?;
@@ -794,15 +682,13 @@ impl ParsedConfiguration {
 
 async fn read_estate(
     declaration: &EstateDeclaration,
-    read_from: &ReadFrom,
-    readers: &SourceReaders,
+    source: &PinnedSource,
 ) -> Result<ReadEstate, SourceFailure> {
-    match read_from {
-        ReadFrom::Checkout(checkout) => estate_in_checkout(declaration, checkout),
-        ReadFrom::Repository { repository, at } => {
-            let client = readers.client_for(repository)?;
-            estate_on_github(declaration, repository, at, client).await
-        }
+    match source.pin() {
+        Pin::Checkout { checkout, .. } => estate_in_checkout(declaration, checkout),
+        Pin::Commit {
+            repository, head, ..
+        } => estate_on_github(declaration, repository, head).await,
     }
 }
 
@@ -824,8 +710,7 @@ fn estate_in_checkout(
 async fn estate_on_github(
     declaration: &EstateDeclaration,
     repository: &GitHubRepository,
-    at: &GitCommit,
-    client: &Arc<Octocrab>,
+    SourceHead { at, client }: &SourceHead,
 ) -> Result<ReadEstate, SourceFailure> {
     let file_path = declaration.file_within_the_repository().to_string();
     let file = EstateFileName::from(repository.path_named(&file_path));
@@ -861,15 +746,3 @@ fn decoded_estate(
 
 #[cfg(test)]
 mod tests;
-
-impl SourceReaders {
-    fn client_for(
-        &self,
-        repository: &GitHubRepository,
-    ) -> Result<&Arc<Octocrab>, EnvironmentFailure> {
-        self.client(repository)
-            .ok_or_else(|| EnvironmentFailure::NoReader {
-                repository: repository.clone(),
-            })
-    }
-}

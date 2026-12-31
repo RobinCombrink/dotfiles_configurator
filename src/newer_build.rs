@@ -9,12 +9,11 @@ use {
         desired_state::DesiredState,
         handover::Handover,
         machine::{Placement, WriteMachine},
-        planned_run::PlannedRun,
+        pinned_source::PinnedSource,
         reporting::RunReport,
-        source_reader::SourceReaders,
     },
     anyhow::{Result, anyhow, bail},
-    configuration::Version,
+    configuration::{Labels, Version},
     machine_manifest_document::RepositoriesRoot,
     std::fmt::Display,
 };
@@ -39,21 +38,15 @@ pub enum Loaded {
 // ADR 0019
 pub async fn load_after_updating_if_it_must(
     self_replacement: &SelfReplacement,
-    applied: &PlannedRun,
+    sources: &[PinnedSource],
+    labels: Labels,
     machine: &impl WriteMachine,
     repositories_root: &RepositoriesRoot,
-    readers: &SourceReaders,
     report: &RunReport,
     operator: &impl Confirm,
 ) -> Result<Loaded> {
-    let loaded = load_desired_state(
-        &applied.sources,
-        applied.labels,
-        repositories_root,
-        machine.home_directory(),
-        readers,
-    )
-    .await;
+    let loaded =
+        load_desired_state(sources, labels, repositories_root, machine.home_directory()).await;
     let refusal = match loaded {
         Ok(desired_state) => return Ok(Loaded::Read(desired_state)),
         Err(refusal) => refusal,

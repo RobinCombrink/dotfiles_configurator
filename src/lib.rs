@@ -12,13 +12,13 @@ pub mod github;
 pub mod handover;
 pub mod machine;
 pub mod newer_build;
+pub mod pinned_source;
 pub mod planned_run;
 pub mod prerequisite;
 pub mod reporting;
 pub mod repositories_root;
 #[cfg(test)]
 mod seeders;
-pub mod source_reader;
 pub mod subcommand;
 #[cfg(test)]
 mod test_support;

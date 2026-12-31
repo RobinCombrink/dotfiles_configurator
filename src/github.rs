@@ -29,22 +29,20 @@ impl TryFrom<String> for NamedCommit {
 pub async fn head_commit(
     repository: &GitHubRepository,
     octocrab: &Arc<Octocrab>,
-) -> Result<GitCommit, EnvironmentFailure> {
+) -> Result<GitCommit, HeadUnread> {
     let route = format!(
         "/repos/{}/{}/commits/HEAD",
         repository.owner, repository.repository
     );
-    let head: HeadCommit = octocrab.get(route, None::<&()>).await.map_err(|failure| {
-        EnvironmentFailure::GitHubFetch {
-            path: format!("the head commit of {repository}"),
-            failure,
-        }
-    })?;
+    let head: HeadCommit = octocrab
+        .get(route, None::<&()>)
+        .await
+        .map_err(|failure| head_unread_of(&failure))?;
 
     Ok(head.sha.0)
 }
 
-pub fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
+fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
     let detail = told_with_causes(failure);
     match failure {
         octocrab::Error::GitHub { source, .. }

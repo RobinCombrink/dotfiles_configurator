@@ -6,10 +6,10 @@ use {
         convergence::plan,
         ending::Convergence,
         machine::local::LocalMachine,
+        pinned_source::{PlannedSources, pinned_planning},
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
         prerequisite::{self, Prerequisites},
         reporting::{RunKind, RunReport},
-        source_reader::{PlannedReaders, readers_planning},
     },
     anyhow::Result,
 };
@@ -38,9 +38,9 @@ impl Subcommand for Plan {
             println!();
             return Ok(Convergence::Unconverged);
         }
-        let readers = match readers_planning(&planned.sources, &machine).await? {
-            PlannedReaders::Ready(readers) => readers,
-            PlannedReaders::SignInFirst(sign_ins) => {
+        let sources = match pinned_planning(&planned.sources, &machine).await? {
+            PlannedSources::Pinned(sources) => sources,
+            PlannedSources::SignInFirst(sign_ins) => {
                 for sign_in in sign_ins {
                     println!("  {sign_in}");
                 }
@@ -49,11 +49,10 @@ impl Subcommand for Plan {
             }
         };
         let desired_state = load_desired_state(
-            &planned.sources,
+            &sources,
             planned.labels,
             &surroundings.repositories_root,
             &surroundings.home_directory,
-            &readers,
         )
         .await?;
         let (change_set, _) = plan(&desired_state, &machine, report).await?;

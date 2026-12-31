@@ -10,25 +10,33 @@ so while it reads its configuration source it has no estates yet. Reading a GitH
 needs a credential when the source is private, and nothing in the source has been parsed at the
 moment the credential is needed.
 
-A run therefore has two phases, each a type. The source phase holds only a source reader, which is
-one of three:
+A run therefore has two phases. The source phase takes each source from named to pinned, and only a
+pinned source can be loaded. A pinned source holds everything loading it needs:
 
-- **Local**, for a `local:` source, needing no credential.
-- **Estated**, as the account of an estate installed under `~/.dotconfig/estates` whose owners
-  include the source's owner, found by reading each installed `estate.json` through the `estates`
-  crate's tolerant decoder. Where gh does not hold that account, or holds it expired, the account is
-  signed in.
-- **Signed in**, otherwise: an account gh already holds that can read the source's head commit, else
-  one the person signs in with when asked to sign in with an account that can read the source's
-  repository. An account that cannot read it is reported, left in gh, and the question is asked
-  again.
+- **A `local:` source** holds the checkout it lies in, and needs no credential.
+- **A `github:` source** holds its head commit and the GitHub client that read it, so every file is
+  read at that one commit as that one account.
 
-The source phase's only credential is the `Reached<Read>` its source reader holds, for an account
-gh holds or the person signs in with; what builds one is
+The account that reads a `github:` source is found in one of two ways:
+
+- **An estate's account**, where an estate installed under `~/.dotconfig/estates` has the source's
+  owner among its owners, found by reading each installed `estate.json` through the `estates` crate's
+  tolerant decoder. Where gh does not hold that account, or holds it expired, the source needs that
+  account signed in.
+- **Anyone who can read it**, otherwise: an account gh already holds that can read the source's head
+  commit, else the source needs a sign-in as an account that can read its repository. An account that
+  signs in and cannot read it is reported, left in gh, and the question is asked again.
+
+Assessing a source answers that it is readable, and so pinned, or which sign-in it needs. A plan
+reports the sign-ins and makes none; an apply makes them. Every source is assessed before anyone is
+asked to sign in, and every source that cannot be pinned is reported together.
+
+The source phase's only credential is the `Reached<Read>` of an account gh holds or the person signs
+in with; what builds one is
 [ADR 0052](0052-an-estate-json-holds-its-owners-and-account-and-estates-choose-every-credential.md)'s.
-The source reader is built only by parsing the source and by gh. The estated phase that follows
-holds the run's own `Estates`, built from what the source phase read, and reaches GitHub only
-through `Estates::credential_for`. Neither phase reads the machine manifest for a credential.
+The estated phase that follows holds the run's own `Estates`, built from what the source phase read,
+and reaches GitHub only through `Estates::credential_for`. Neither phase reads the machine manifest
+for a credential.
 
 ## Considered options
 
@@ -37,6 +45,10 @@ through `Estates::credential_for`. Neither phase reads the machine manifest for 
 - **Reading the source through the estates the machine manifest records.** Rejected: the manifest
   is written by an earlier apply, so a fresh machine has none and an estate changed since is read as
   it was.
+- **Keeping the clients in a list beside the sources, looked up by repository.** Rejected: every
+  lookup needs an answer for a source with no client, which cannot happen.
+- **One source type with its stage as a type parameter.** As strict. Rejected: it lengthens every
+  signature that takes a source, for two stages.
 
 ## Consequences
 

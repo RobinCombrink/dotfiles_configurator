@@ -52,9 +52,9 @@ use {
             },
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
+        pinned_source::{PinnedSource, PlannedSources, SourcesUnpinned, pinned_planning},
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
         reporting::{RunKind, RunReport},
-        source_reader::SourceReaders,
         subcommand::{Apply, Plan},
     },
     estates::ReadAnswer,
@@ -2658,19 +2658,19 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
 #[when(expr = "Alice applies, reading her configurations before anything else")]
 async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld) {
     world.fingerprint_before = Some(world.machine.fingerprint());
-    let applied = PlannedRun {
-        labels: on_a_workstation(MachineClass::Personal),
-        sources: write_the_configurations_alice_names(world),
-    };
+    let sources = write_the_configurations_alice_names(world);
+    let sources = pinned(&sources, &world.machine)
+        .await
+        .expect("sources Alice can read");
 
     let report = world.open_a_report(RunKind::Apply);
     world.loaded_after_updating = Some(
         load_after_updating_if_it_must(
             &world.self_replacement,
-            &applied,
+            &sources,
+            on_a_workstation(MachineClass::Personal),
             &world.machine,
             &repositories_root(),
-            &SourceReaders::local(),
             &report,
             &world.answering,
         )
@@ -2786,14 +2786,30 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
     sources
 }
 
+async fn pinned(
+    sources: &[ConfigurationSource],
+    machine: &FakeMachine,
+) -> Result<Vec<PinnedSource>, SourcesUnpinned> {
+    match pinned_planning(sources, machine).await? {
+        PlannedSources::Pinned(sources) => Ok(sources),
+        PlannedSources::SignInFirst(awaited) => panic!("no sign-in was declared: {awaited:?}"),
+    }
+}
+
 async fn alice_loads(world: &mut MachineWorld, machine: MachineClass) {
     let sources = write_the_configurations_alice_names(world);
+    let sources = match pinned(&sources, &world.machine).await {
+        Ok(sources) => sources,
+        Err(unpinned) => {
+            world.loading_error = Some(unpinned.to_string());
+            return;
+        }
+    };
     match load_desired_state(
         &sources,
         on_a_workstation(machine),
         &repositories_root(),
         world.machine.home_directory(),
-        &SourceReaders::local(),
     )
     .await
     {

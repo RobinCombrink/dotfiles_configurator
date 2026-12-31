@@ -1099,34 +1099,19 @@ impl ReadMachine for LocalMachine<'_> {
         })
     }
 
-    fn reading_client(
-        &self,
-        gh: &Path,
-        reached: &estates::Reached<estates::Read>,
-    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String> {
-        client_reading(gh, reached)
-    }
-
     fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread> {
         gh_at(gh).held_logins()
     }
 
-    async fn source_head_commit(
+    async fn source_head(
         &self,
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<configuration::GitCommit, crate::machine::HeadUnread> {
+    ) -> Result<crate::machine::SourceHead, crate::machine::HeadUnread> {
         let client = client_reading(gh, reached).map_err(crate::machine::HeadUnread::Unasked)?;
-        crate::github::head_commit(repository, &client)
-            .await
-            .map_err(|failure| match &failure {
-                crate::configuration_source::EnvironmentFailure::GitHubFetch {
-                    failure: fetched,
-                    ..
-                } => crate::github::head_unread_of(fetched),
-                _ => crate::machine::HeadUnread::Unasked(failure.to_string()),
-            })
+        let at = crate::github::head_commit(repository, &client).await?;
+        Ok(crate::machine::SourceHead { at, client })
     }
 
     async fn newest_published_crate(

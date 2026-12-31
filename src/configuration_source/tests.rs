@@ -2,11 +2,13 @@ use super::*;
 use crate::test_support::{
     HOME_DIRECTORY, content_github_could_send, other_than_what_every_change_set_carries,
 };
+use crate::{desired_state::SourceLocation, machine::HeadUnread};
 use configuration::{
-    BUILD_GENERATION, Generation, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration,
-    Resource, WithinTheRepository,
+    BUILD_GENERATION, Generation, GitCommit, Host, MachineClass, OLDEST_READABLE_GENERATION,
+    Registration, Resource, WithinTheRepository,
 };
-use std::{env, fs::File, io::Write};
+use octocrab::Octocrab;
+use std::{env, fs::File, io::Write, sync::Arc};
 use tempfile::TempDir;
 
 const REPOSITORIES_ROOT: &str = if cfg!(windows) {
@@ -26,44 +28,44 @@ fn on_a_workstation(class: MachineClass) -> Labels {
     }
 }
 
-async fn files_root_of(source: &ConfigurationSource) -> ReadFrom {
-    source
-        .pinned(&SourceReaders::local())
-        .await
-        .expect("a local source is read where it lies")
-        .files_come_from()
-        .expect("a source inside a checkout")
+fn pinned(source: &ConfigurationSource) -> PinnedSource {
+    let ConfigurationSource::LocalDirectory(directory) = source else {
+        panic!("{source} is not read from this machine");
+    };
+    PinnedSource::in_a_checkout(directory).expect("a source inside a checkout")
 }
 
-#[tokio::test]
-async fn a_local_source_resolves_its_files_root_by_walking_up_to_a_checkout() {
+fn pinned_in(directory: PathBuf) -> PinnedSource {
+    pinned(&ConfigurationSource::LocalDirectory(absolute(directory)))
+}
+
+#[test]
+fn a_local_source_resolves_its_files_root_by_walking_up_to_a_checkout() {
     let temporary = temporary_checkout();
     let checkout = temporary.path();
 
-    let read_from = files_root_of(&ConfigurationSource::LocalDirectory(absolute(
-        checkout.join("config"),
-    )))
-    .await;
+    let source = pinned_in(checkout.join("config"));
 
     assert_eq!(
-        read_from,
-        ReadFrom::Checkout(absolute(checkout.to_path_buf()))
+        source.location(),
+        SourceLocation::Checkout(absolute(checkout.to_path_buf()))
     );
 }
 
-#[tokio::test]
-async fn a_local_source_named_up_through_a_checkout_inside_another_resolves_to_the_outer_one() {
+#[test]
+fn a_local_source_named_up_through_a_checkout_inside_another_resolves_to_the_outer_one() {
     let temporary = temporary_checkout();
     let outer = temporary.path();
     let inner = outer.join("tools").join("inner");
     fs::create_dir_all(inner.join(".git")).unwrap();
     fs::create_dir_all(outer.join("tools").join("config")).unwrap();
 
-    let read_from =
-        files_root_of(&ConfigurationSource::named("local:../config", &absolute(inner)).unwrap())
-            .await;
+    let source = pinned(&ConfigurationSource::named("local:../config", &absolute(inner)).unwrap());
 
-    assert_eq!(read_from, ReadFrom::Checkout(absolute(outer.to_path_buf())));
+    assert_eq!(
+        source.location(),
+        SourceLocation::Checkout(absolute(outer.to_path_buf()))
+    );
 }
 
 #[test]
@@ -102,22 +104,6 @@ const HEAD: &str = "3bd27908c1a2b3c4d5e6f708192a3b4c5d6e7f80";
 
 fn head() -> GitCommit {
     GitCommit::try_from(HEAD).expect("a full commit hash")
-}
-
-#[test]
-fn a_github_source_resolves_its_files_root_to_the_clone_of_that_repository() {
-    let repository = alices_dotfiles();
-
-    let location = PinnedSource::GitHubRepository {
-        repository: &repository,
-        directory: "config",
-        at: head(),
-    }
-    .files_come_from()
-    .unwrap()
-    .location();
-
-    assert_eq!(location, SourceLocation::Repository(alices_dotfiles()));
 }
 
 fn absolute(path: PathBuf) -> AbsoluteDirectory {
@@ -347,14 +333,14 @@ async fn a_run_counts_only_the_configurations_whose_content_could_not_be_read() 
 
 #[tokio::test]
 async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
+    let temporary = temporary_checkout();
     let error = load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            env::temp_dir().join("no").join("such").join("directory"),
-        ))],
+        &[pinned_in(
+            temporary.path().join("no").join("such").join("directory"),
+        )],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         Path::new(HOME_DIRECTORY),
-        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -435,13 +421,10 @@ fn command(argument: &str) -> String {
 
 async fn load_from(checkout: &Path, machine: MachineClass) -> Result<DesiredState, LoadFailure> {
     load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            checkout.join("config"),
-        ))],
+        &[pinned_in(checkout.join("config"))],
         on_a_workstation(machine),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         Path::new(HOME_DIRECTORY),
-        &SourceReaders::local(),
     )
     .await
 }
@@ -455,15 +438,13 @@ fn rendered_other_than_what_every_change_set_carries(desired_state: &DesiredStat
 
 #[tokio::test]
 async fn a_directory_that_does_not_exist_is_reported_by_path() {
+    let temporary = temporary_checkout();
     let missing = Path::new("no").join("such").join("directory");
     let error = load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            env::temp_dir().join(&missing),
-        ))],
+        &[pinned_in(temporary.path().join(&missing))],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         Path::new(HOME_DIRECTORY),
-        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -496,13 +477,10 @@ async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
     write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
 
     let error = load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            checkout.join("config"),
-        ))],
+        &[pinned_in(checkout.join("config"))],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from("/repositories")),
         Path::new(HOME_DIRECTORY),
-        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -521,13 +499,10 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
     write_configuration(checkout, "personal.dotconfig.json", "personal", "");
 
     let error = load_desired_state(
-        &[ConfigurationSource::LocalDirectory(absolute(
-            checkout.join("config"),
-        ))],
+        &[pinned_in(checkout.join("config"))],
         on_a_workstation(MachineClass::Personal),
         &rooted(a_directory_not_spelled_in_utf8()),
         Path::new(HOME_DIRECTORY),
-        &SourceReaders::local(),
     )
     .await
     .unwrap_err();
@@ -740,7 +715,7 @@ fn a_local_source_whose_estate_folder_is_absent_names_the_file_it_could_not_read
 }
 
 struct GitHubAnswering {
-    client: Arc<Octocrab>,
+    head: SourceHead,
     request_line: tokio::task::JoinHandle<String>,
 }
 
@@ -779,7 +754,10 @@ async fn github_answering(status: &'static str, body: String) -> GitHubAnswering
         .unwrap();
 
     GitHubAnswering {
-        client: Arc::new(client),
+        head: SourceHead {
+            at: head(),
+            client: Arc::new(client),
+        },
         request_line,
     }
 }
@@ -798,14 +776,9 @@ async fn a_github_source_reads_an_estate_from_the_folder_in_its_repository() {
     )
     .await;
 
-    let estate = estate_on_github(
-        &personal_estate(),
-        &alices_dotfiles(),
-        &head(),
-        &github.client,
-    )
-    .await
-    .unwrap();
+    let estate = estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
+        .await
+        .unwrap();
 
     assert_eq!(keyed_owners(&estate), vec!["Alice", "AliceTools"]);
     assert_eq!(
@@ -824,14 +797,9 @@ async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configuration
     )
     .await;
 
-    estate_on_github(
-        &personal_estate(),
-        &alices_dotfiles(),
-        &head(),
-        &github.client,
-    )
-    .await
-    .unwrap();
+    estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
+        .await
+        .unwrap();
 
     assert_eq!(
         github.request_line.await.unwrap(),
@@ -845,9 +813,14 @@ async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configuration
 async fn a_github_source_lists_its_configurations_at_the_commit_it_was_pinned_to() {
     let github = github_answering("200 OK", "[]".to_owned()).await;
 
-    github::list_directory(&alices_dotfiles(), "config", &head(), &github.client)
-        .await
-        .unwrap();
+    github::list_directory(
+        &alices_dotfiles(),
+        "config",
+        &github.head.at,
+        &github.head.client,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         github.request_line.await.unwrap(),
@@ -894,8 +867,12 @@ fn a_file_of_a_github_source_that_cannot_be_read_leaves_the_files_after_it_read(
     let files = vec![
         FetchedFile {
             path: "config/unfetched.dotconfig.json".to_owned(),
-            documents: Err(EnvironmentFailure::NoReader {
-                repository: alices_dotfiles(),
+            documents: Err(EnvironmentFailure::GitHubFetch {
+                path: "config/unfetched.dotconfig.json".to_owned(),
+                failure: octocrab::Error::Other {
+                    source: Box::new(io::Error::other("the connection was reset")),
+                    backtrace: std::backtrace::Backtrace::disabled(),
+                },
             }),
         },
         fetched(
@@ -915,7 +892,7 @@ fn a_file_of_a_github_source_that_cannot_be_read_leaves_the_files_after_it_read(
     let parsed = parsed_from_github(&alices_dotfiles(), files);
 
     let [
-        Err(SourceFailure::Environment(EnvironmentFailure::NoReader { .. })),
+        Err(SourceFailure::Environment(EnvironmentFailure::GitHubFetch { .. })),
         Err(SourceFailure::Unreadable(_)),
         Err(SourceFailure::Unreadable(_)),
         Ok(readable),
@@ -1000,7 +977,7 @@ fn an_estate_path_github_answers_with_other_than_one_file_is_refused() {
 async fn a_github_source_is_pinned_to_the_commit_its_default_branch_heads() {
     let github = github_answering("200 OK", format!(r#"{{ "sha": "{HEAD}" }}"#)).await;
 
-    let at = github::head_commit(&alices_dotfiles(), &github.client)
+    let at = github::head_commit(&alices_dotfiles(), &github.head.client)
         .await
         .unwrap();
 
@@ -1015,18 +992,14 @@ async fn a_github_source_is_pinned_to_the_commit_its_default_branch_heads() {
 async fn a_head_github_names_by_something_other_than_a_full_hash_is_refused() {
     let github = github_answering("200 OK", r#"{ "sha": "3bd2790" }"#.to_owned()).await;
 
-    let failure = github::head_commit(&alices_dotfiles(), &github.client)
+    let failure = github::head_commit(&alices_dotfiles(), &github.head.client)
         .await
         .unwrap_err();
 
-    let EnvironmentFailure::GitHubFetch {
-        path,
-        failure: octocrab::Error::Json { .. },
-    } = failure
-    else {
-        panic!("expected the head to be refused as undecodable, got: {failure:?}");
-    };
-    assert_eq!(path, "the head commit of Alice/dotfiles");
+    assert!(
+        matches!(&failure, HeadUnread::Unasked(detail) if detail.contains("40-character hash")),
+        "{failure:?}"
+    );
 }
 
 #[tokio::test]
@@ -1038,14 +1011,9 @@ async fn a_github_source_whose_estate_folder_holds_no_estate_file_names_the_file
     )
     .await;
 
-    let failure = estate_on_github(
-        &personal_estate(),
-        &alices_dotfiles(),
-        &head(),
-        &github.client,
-    )
-    .await
-    .unwrap_err();
+    let failure = estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
+        .await
+        .unwrap_err();
 
     let SourceFailure::Environment(EnvironmentFailure::GitHubFetch { path, .. }) = failure else {
         panic!("expected the estate file to be unreadable, got: {failure:?}");
@@ -1101,11 +1069,10 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
         ),
     ] {
         let desired_state = load_desired_state(
-            std::slice::from_ref(&source),
+            &[pinned(&source)],
             Labels { class, host },
             &rooted(PathBuf::from(REPOSITORIES_ROOT)),
             Path::new(HOME_DIRECTORY),
-            &SourceReaders::local(),
         )
         .await
         .unwrap();

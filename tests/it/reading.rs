@@ -14,7 +14,7 @@ use {
         Resource, UvToolPackage, Version,
     },
     dotfiles_configurator::{
-        configuration_source::{AbsoluteDirectory, ConfigurationSource},
+        configuration_source::AbsoluteDirectory,
         confirmation::{Asking, Operator},
         convergence::plan,
         currency::{SelfReplacement, own_release_repository},
@@ -27,9 +27,8 @@ use {
             },
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
-        planned_run::PlannedRun,
+        pinned_source::PinnedSource,
         reporting::RunKind,
-        source_reader::SourceReaders,
     },
     estates::{Reach, ReadAnswer},
     machine_manifest_document::{Host, Labels, MachineClass},
@@ -606,6 +605,7 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
     let machine = FakeMachine::default();
     machine.publish_a_newer_configurator("999.0.0");
     let checkout = tempfile::tempdir().expect("a directory to hold the configurations");
+    std::fs::create_dir(checkout.path().join(".git")).expect("a checkout");
     std::fs::write(
         checkout.path().join("00.dotconfig.json"),
         serde_json::json!({
@@ -616,23 +616,21 @@ async fn the_newer_build_a_configuration_needs_is_found_without_an_account() {
         .to_string(),
     )
     .expect("a configuration written");
-    let applied = PlannedRun {
-        labels: Labels {
-            class: MachineClass::Personal,
-            host: Host::Workstation,
-        },
-        sources: vec![ConfigurationSource::LocalDirectory(
-            AbsoluteDirectory::of(checkout.path().to_path_buf()).expect("an absolute directory"),
-        )],
-    };
+    let source = PinnedSource::in_a_checkout(
+        &AbsoluteDirectory::of(checkout.path().to_path_buf()).expect("an absolute directory"),
+    )
+    .expect("a source inside a checkout");
     let reporting = Reporting::opening(RunKind::Apply);
 
     let loaded = load_after_updating_if_it_must(
         &SelfReplacement::Available,
-        &applied,
+        &[source],
+        Labels {
+            class: MachineClass::Personal,
+            host: Host::Workstation,
+        },
         &machine,
         &repositories_root(),
-        &SourceReaders::local(),
         reporting.report(),
         &Operator::of(true, Asking::Impossible).expect("a run answered in advance"),
     )

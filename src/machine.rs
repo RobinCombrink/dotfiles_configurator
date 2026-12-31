@@ -198,6 +198,12 @@ pub fn incoming_name(destination: &Path) -> PathBuf {
     destination.with_added_extension(INCOMING_EXTENSION)
 }
 
+#[derive(Debug, Clone)]
+pub struct SourceHead {
+    pub at: configuration::GitCommit,
+    pub client: std::sync::Arc<octocrab::Octocrab>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HeadUnread {
     #[error("{0}")]
@@ -411,20 +417,14 @@ pub trait ReadMachine {
         account: &estates::Account,
     ) -> Result<Option<estates::Reached<estates::Read>>, estates::TokenRefused>;
 
-    fn reading_client(
-        &self,
-        gh: &Path,
-        reached: &estates::Reached<estates::Read>,
-    ) -> Result<std::sync::Arc<octocrab::Octocrab>, String>;
-
     fn held_logins(&self, gh: &Path) -> Result<Vec<estates::Account>, estates::HeldUnread>;
 
-    fn source_head_commit(
+    fn source_head(
         &self,
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> impl std::future::Future<Output = Result<configuration::GitCommit, HeadUnread>>;
+    ) -> impl std::future::Future<Output = Result<SourceHead, HeadUnread>>;
 
     fn newest_published_crate(
         &self,

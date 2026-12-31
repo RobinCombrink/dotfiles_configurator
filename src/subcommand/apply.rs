@@ -10,10 +10,10 @@ use {
         handover::Handover,
         machine::{ReadMachine, local::LocalMachine},
         newer_build::{Loaded, load_after_updating_if_it_must},
+        pinned_source::pinned_applying,
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
         prerequisite::{self, SigningIn},
         reporting::{RunKind, RunReport},
-        source_reader::readers_applying,
     },
     anyhow::{Context, Result, anyhow},
 };
@@ -68,12 +68,12 @@ impl Subcommand for Apply {
                 return Ok(ApplyEnding::DidNothing);
             }
         };
-        let readers = match readers_applying(&applied.sources, &machine, asking, &mut |line| {
+        let sources = match pinned_applying(&applied.sources, &machine, asking, &mut |line| {
             report.announce(line)
         })
         .await
         {
-            Ok(readers) => readers,
+            Ok(sources) => sources,
             Err(unmet) => {
                 report.announce(&format!("Nothing was applied: {unmet}"));
                 return Ok(ApplyEnding::DidNothing);
@@ -81,10 +81,10 @@ impl Subcommand for Apply {
         };
         let desired_state = match load_after_updating_if_it_must(
             &arguments.self_replacement,
-            &applied,
+            &sources,
+            applied.labels,
             &machine,
             &surroundings.repositories_root,
-            &readers,
             report,
             &operator,
         )
