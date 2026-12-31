@@ -24,12 +24,13 @@ use {
             placing::{RunningImages, failure_after},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_names,
-            workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::{SignInStanding, gh_within},
         reporting::{Advancing, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
+    cargo_workspace::Fingerprint,
     child_answer::search_path::{executable_extensions, find_program},
     configuration::{
         Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateVersion,
@@ -82,7 +83,7 @@ pub struct LocalMachine<'report> {
     home_directory: PathBuf,
     tool_directory: PathBuf,
     installers: Mutex<Vec<DownloadedFile>>,
-    cargo_binaries_directory: PathBuf,
+    cargo_home: PathBuf,
     http_client: Client,
     report: &'report RunReport,
     elevated: bool,
@@ -96,7 +97,7 @@ impl<'report> LocalMachine<'report> {
     ) -> Result<Self> {
         Ok(Self {
             installers: Mutex::default(),
-            cargo_binaries_directory: cargo_binaries_directory(&home_directory),
+            cargo_home: cargo_home(&home_directory),
             home_directory,
             tool_directory,
             http_client: client_giving_up_after(SILENCE_ENDING_A_DOWNLOAD)?,
@@ -837,10 +838,10 @@ fn this_process_is_elevated() -> Result<bool> {
     Ok(false)
 }
 
-fn cargo_binaries_directory(home_directory: &Path) -> PathBuf {
+fn cargo_home(home_directory: &Path) -> PathBuf {
     match env::var_os("CARGO_HOME") {
-        Some(cargo_home) => PathBuf::from(cargo_home).join("bin"),
-        None => home_directory.join(".cargo").join("bin"),
+        Some(cargo_home) => PathBuf::from(cargo_home),
+        None => home_directory.join(".cargo"),
     }
 }
 
@@ -946,10 +947,7 @@ impl ReadMachine for LocalMachine<'_> {
     }
 
     fn displacement_directories(&self) -> Vec<PathBuf> {
-        vec![
-            self.cargo_binaries_directory.clone(),
-            self.binaries_directory(),
-        ]
+        vec![self.cargo_binaries_directory(), self.binaries_directory()]
     }
 
     fn path_exists(&self, path: &Path) -> bool {
@@ -998,7 +996,7 @@ impl ReadMachine for LocalMachine<'_> {
         &self,
         repository_path: &Path,
     ) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
-        workspace::read(repository_path)
+        workspace::read(repository_path, &self.cargo_home, self.report)
     }
 
     fn read_cargo_workspace_at(
@@ -1006,7 +1004,7 @@ impl ReadMachine for LocalMachine<'_> {
         repository_path: &Path,
         revision: &Commit,
     ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
-        workspace::read_at(repository_path, revision)
+        workspace::read_at(repository_path, revision, &self.cargo_home, self.report)
     }
 
     fn resolve_commit(
@@ -1018,7 +1016,7 @@ impl ReadMachine for LocalMachine<'_> {
     }
 
     fn cargo_binaries_directory(&self) -> PathBuf {
-        self.cargo_binaries_directory.clone()
+        self.cargo_home.join("bin")
     }
 
     fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure> {
@@ -1484,7 +1482,7 @@ impl WriteMachine for LocalMachine<'_> {
         member_build::install(
             install,
             &self.build_cache_directory(),
-            &self.cargo_binaries_directory,
+            &self.cargo_binaries_directory(),
             self.report,
         )
         .await
@@ -1494,7 +1492,7 @@ impl WriteMachine for LocalMachine<'_> {
         let files: Vec<PathBuf> = untracking
             .binary_files
             .iter()
-            .map(|file| self.cargo_binaries_directory.join(file))
+            .map(|file| self.cargo_binaries_directory().join(file))
             .collect();
         let kept = kept_aside(&files)?;
 
@@ -1538,7 +1536,7 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>> {
-        member_build::place(built, &self.cargo_binaries_directory)
+        member_build::place(built, &self.cargo_binaries_directory())
     }
 
     async fn remove_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<Removal> {

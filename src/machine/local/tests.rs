@@ -175,7 +175,7 @@ fn a_machine_in<'report>(directory: &Path, report: &'report RunReport) -> LocalM
         home_directory: directory.to_path_buf(),
         tool_directory: directory.to_path_buf(),
         installers: Mutex::default(),
-        cargo_binaries_directory: directory.to_path_buf(),
+        cargo_home: directory.to_path_buf(),
         http_client: Client::default(),
         report,
         elevated: false,
@@ -426,17 +426,19 @@ fn every_program_of_a_member_that_cannot_be_moved_aside_is_named_and_the_others_
 #[test]
 fn superseded_images_are_found_in_every_directory_the_program_can_displace_into() {
     let home_directory = tempfile::tempdir().unwrap();
-    let cargo_directory = tempfile::tempdir().unwrap();
+    let cargo_home = tempfile::tempdir().unwrap();
+    let cargo_directory = cargo_home.path().join("bin");
     let tool_directory = crate::tool_directory_within(home_directory.path());
     let tool_binaries_directory = tool_directory.join("bin");
     fs::create_dir_all(&tool_binaries_directory).unwrap();
+    fs::create_dir_all(&cargo_directory).unwrap();
     a_binary_at(
         &tool_binaries_directory,
         "dotfiles_configurator.exe.superseded",
         "an old tool image",
     );
     a_binary_at(
-        cargo_directory.path(),
+        &cargo_directory,
         "claude-session.exe.superseded",
         "an old cargo image",
     );
@@ -444,14 +446,14 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
     let report = RunReport::open_in(home_directory.path(), RunKind::Apply).unwrap();
     let machine = LocalMachine {
         tool_directory,
-        cargo_binaries_directory: cargo_directory.path().to_path_buf(),
+        cargo_home: cargo_home.path().to_path_buf(),
         ..a_machine_in(home_directory.path(), &report)
     };
 
     let images = machine.superseded_images();
 
     assert!(
-        images.contains(&cargo_directory.path().join("claude-session.exe.superseded")),
+        images.contains(&cargo_directory.join("claude-session.exe.superseded")),
         "{images:?}"
     );
     assert!(

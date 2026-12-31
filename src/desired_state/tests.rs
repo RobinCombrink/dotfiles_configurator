@@ -632,12 +632,7 @@ fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
             PackageName::try_from("claude-session").expect("a package name"),
             crate::machine::workspace_reading::MemberReading {
                 directory: PathBuf::from("tools/claude-session"),
-                desired: crate::machine::workspace_reading::Fingerprint {
-                    crate_subtree: crate::machine::workspace_reading::ObjectHash::from("a tree"),
-                    workspace_bindings: BTreeMap::new(),
-                    lock_closure: crate::machine::workspace_reading::ObjectHash::from("a lock"),
-                    dependency_subtrees: BTreeMap::new(),
-                },
+                desired: crate::machine::workspace_reading::tests::an_empty_crates_fingerprint(),
                 binaries: std::collections::BTreeSet::new(),
             },
         )]),

@@ -1,6 +1,8 @@
 use {
     super::*,
-    crate::machine::workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+    crate::machine::workspace_reading::{
+        MemberReading, WorkspaceReading, tests::an_empty_crates_fingerprint,
+    },
     git_names::Commit,
     std::collections::BTreeSet,
 };
@@ -30,12 +32,7 @@ fn workspace_of(members: &[(&str, &[&str])]) -> WorkspaceReading {
                     PackageName::try_from(*name).expect("a package name"),
                     MemberReading {
                         directory: std::path::Path::new("tools").join(name),
-                        desired: Fingerprint {
-                            crate_subtree: ObjectHash::from("aaa"),
-                            workspace_bindings: BTreeMap::new(),
-                            lock_closure: ObjectHash::from("ccc"),
-                            dependency_subtrees: BTreeMap::new(),
-                        },
+                        desired: an_empty_crates_fingerprint(),
                         binaries: binaries
                             .iter()
                             .map(|binary| BinaryName::try_from(*binary).unwrap())

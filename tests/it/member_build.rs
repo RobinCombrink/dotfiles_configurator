@@ -59,6 +59,22 @@ fn building_in_a_process_of_its_own(test: &str, scenario: impl AsyncFnOnce()) {
     );
 }
 
+fn cargo_home() -> PathBuf {
+    std::env::var_os("CARGO_HOME")
+        .expect("the cargo home this process was given")
+        .into()
+}
+
+fn workspace_read_from(clone: &Path) -> WorkspaceReading {
+    workspace::read(
+        clone,
+        &cargo_home(),
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .expect("a workspace that reads")
+    .expect("a clone")
+}
+
 const STAMPING: &str = r#"
 fn main() {
     let watched = [".", "../../Cargo.toml", "../../Cargo.lock"];
@@ -179,9 +195,7 @@ impl Fixture {
         );
         git(&clone, &["push", "--quiet", "origin", "main"]);
 
-        workspace::read(&clone)
-            .expect("a workspace that reads")
-            .expect("a clone")
+        workspace_read_from(&clone)
     }
 
     async fn installed(
@@ -356,9 +370,7 @@ fn a_member_installs_its_own_clones_commit_while_the_worktree_is_at_another_clon
             fixture.move_the_helper_to("helped");
             let ours = fixture.publish();
             let another = fixture.another_clone_of_the_same_name_whose_reporter_says("theirs");
-            let theirs = workspace::read(&another)
-                .expect("a workspace that reads")
-                .expect("a clone");
+            let theirs = workspace_read_from(&another);
 
             let mut said = Vec::new();
             for (clone, reading) in [(another, &theirs), (fixture.clone(), &ours)] {

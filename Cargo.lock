@@ -778,6 +778,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "cargo-names",
+ "cargo-workspace",
  "child-answer",
  "chrono",
  "clap",
@@ -819,14 +820,11 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "toml 1.1.6+spec-1.1.0",
  "url",
  "windows-registry",
  "windows-result",
  "windows-sys 0.61.2",
  "winresource",
- "workspace-lock",
- "workspace-members",
  "zip",
 ]
 
@@ -4752,14 +4750,6 @@ name = "workspace-lock"
 version = "0.1.0"
 dependencies = [
  "cargo-lock",
- "toml 1.1.6+spec-1.1.0",
-]
-
-[[package]]
-name = "workspace-members"
-version = "0.1.0"
-dependencies = [
- "serde",
  "toml 1.1.6+spec-1.1.0",
 ]
 

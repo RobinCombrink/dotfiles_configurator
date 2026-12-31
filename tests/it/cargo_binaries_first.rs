@@ -1,7 +1,8 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, declaring, dotfiles_repository, enacted, winget_package,
+            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted,
+            winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root},
     },
@@ -18,7 +19,7 @@ use {
         machine::{
             ReadMachine,
             environment_reading::{RegistryKey, RegistryReadFailure},
-            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+            workspace_reading::{MemberReading, WorkspaceReading},
         },
         reporting::RunKind,
     },
@@ -101,12 +102,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
                 PackageName::try_from("gh-routed").expect("a package name"),
                 MemberReading {
                     directory: std::path::PathBuf::from("tools/gh-routed"),
-                    desired: Fingerprint {
-                        crate_subtree: ObjectHash::from("gh-routed"),
-                        workspace_bindings: BTreeMap::new(),
-                        lock_closure: ObjectHash::from("the lock closure"),
-                        dependency_subtrees: BTreeMap::new(),
-                    },
+                    desired: content_named("gh-routed"),
                     binaries: BTreeSet::from([BinaryName::try_from("gh").expect("a binary name")]),
                 },
             )]),

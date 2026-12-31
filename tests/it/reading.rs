@@ -1,7 +1,7 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, declaring, enacted, named_repository,
+            Reporting, cargo_package, content_named, declaring, enacted, named_repository,
             read_from_alice_and_her_employer,
             read_from_alice_and_the_configuration_of_the_work_estate,
             reporting_its_version_in_the_second_word, winget_package,
@@ -22,7 +22,7 @@ use {
         machine::{
             ReadInvocation,
             release_reading::ReleaseReading,
-            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+            workspace_reading::{MemberReading, WorkspaceReading},
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::PinnedSource,
@@ -31,10 +31,7 @@ use {
     estates::{Reach, ReadAnswer},
     git_names::Commit,
     machine_manifest_document::{Host, Labels, MachineClass},
-    std::{
-        collections::{BTreeMap, BTreeSet},
-        num::NonZeroU32,
-    },
+    std::{collections::BTreeSet, num::NonZeroU32},
 };
 
 fn desired_state(resources: Vec<Resource>) -> DesiredState {
@@ -163,12 +160,7 @@ fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
                     PackageName::try_from(*crate_name).expect("a package name"),
                     MemberReading {
                         directory: std::path::Path::new("tools").join(crate_name),
-                        desired: Fingerprint {
-                            crate_subtree: ObjectHash::from(*crate_name),
-                            workspace_bindings: BTreeMap::new(),
-                            lock_closure: ObjectHash::from("the lock closure"),
-                            dependency_subtrees: BTreeMap::new(),
-                        },
+                        desired: content_named(crate_name),
                         binaries: BTreeSet::from([
                             BinaryName::try_from(*crate_name).expect("a binary name")
                         ]),
@@ -272,12 +264,7 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
         workspace.clone(),
         Commit::try_from(EARLIER_REVISION).expect("a full commit"),
         PackageName::try_from("behind").expect("a package name"),
-        Fingerprint {
-            crate_subtree: ObjectHash::from("what behind held before"),
-            workspace_bindings: BTreeMap::new(),
-            lock_closure: ObjectHash::from("the lock closure"),
-            dependency_subtrees: BTreeMap::new(),
-        },
+        content_named("what behind held before"),
     );
     for (binary, build) in [
         ("current", WORKSPACE_REVISION),

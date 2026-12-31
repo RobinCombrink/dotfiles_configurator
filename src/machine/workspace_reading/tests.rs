@@ -1,218 +1,40 @@
-use super::*;
+use {super::*, git_reading::ObjectKind};
 
-#[test]
-fn a_member_is_known_by_the_name_its_own_manifest_gives_it() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-        version = "0.1.0"
-    "#;
+const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-    assert_eq!(
-        read_member_manifest(manifest).unwrap().name,
-        PackageName::try_from("session-mining").expect("a package name")
-    );
-}
-
-fn binaries_of(manifest: &str, tree: &MemberTree) -> Vec<String> {
-    read_member_manifest(manifest)
-        .unwrap()
-        .binaries(tree)
-        .iter()
-        .map(BinaryName::to_string)
-        .collect()
-}
-
-fn under_binaries_directory(stems: &[&str]) -> MemberTree {
-    MemberTree {
-        holds_a_main_file: false,
-        inferable_binaries: stems
-            .iter()
-            .map(|stem| InferableBinary {
-                path: format!("src/bin/{stem}.rs"),
-                name: BinaryName::try_from(*stem).expect("a binary name"),
-            })
-            .collect(),
+pub(crate) fn an_empty_crates_fingerprint() -> Fingerprint {
+    Fingerprint {
+        crate_subtree: EMPTY_TREE.parse().expect("a tree id"),
+        workspace_bindings: BTreeMap::new(),
+        lock_closure: std::iter::empty().collect(),
+        pinned_packages: Vec::new(),
+        dependency_subtrees: BTreeMap::new(),
     }
 }
 
-#[test]
-fn a_member_whose_package_name_cargo_refuses_is_unparsable() {
-    let manifest = r#"
-        [package]
-        name = "session mining"
-    "#;
-
-    let refusal = read_member_manifest(manifest).unwrap_err();
-
-    assert!(
-        matches!(refusal, MemberManifestRefusal::Unparsable(_)),
-        "{refusal}"
-    );
+fn found_as(presence: Presence) -> String {
+    WorkspaceReadFailure::NotACommitHere {
+        commit: Commit::try_from(COMMIT).expect("a full commit"),
+        presence,
+    }
+    .to_string()
 }
 
 #[test]
-fn a_binary_section_naming_a_path_in_place_of_a_name_is_unparsable() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-
-        [[bin]]
-        name = "bin/session-census"
-    "#;
-
-    let refusal = read_member_manifest(manifest).unwrap_err();
-
-    assert!(
-        matches!(refusal, MemberManifestRefusal::Unparsable(_)),
-        "{refusal}"
-    );
-}
-
-#[test]
-fn a_member_is_known_by_the_binaries_its_manifest_names() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-
-        [[bin]]
-        name = "session-census"
-        path = "src/bin/session_census.rs"
-    "#;
-
+fn a_commit_the_clone_does_not_hold_is_said_to_be_missing_and_nothing_more() {
     assert_eq!(
-        binaries_of(manifest, &MemberTree::default()),
-        vec!["session-census".to_owned()]
+        found_as(Presence::Absent),
+        format!("{COMMIT} is not in this clone")
     );
 }
 
 #[test]
-fn a_member_holding_a_main_file_builds_a_binary_named_for_the_package() {
-    let manifest = r#"
-        [package]
-        name = "stop-gate"
-    "#;
-    let tree = MemberTree {
-        holds_a_main_file: true,
-        inferable_binaries: Vec::new(),
-    };
-
-    assert_eq!(binaries_of(manifest, &tree), vec!["stop-gate".to_owned()]);
-}
-
-#[test]
-fn a_member_builds_a_binary_for_every_file_under_its_binaries_directory() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-    "#;
-
+fn an_id_naming_another_object_says_which_kind_it_names() {
     assert_eq!(
-        binaries_of(
-            manifest,
-            &under_binaries_directory(&["sweep-status", "reach"])
-        ),
-        vec!["reach".to_owned(), "sweep-status".to_owned()]
-    );
-}
-
-#[test]
-fn a_file_a_binary_section_already_claims_does_not_also_build_one_named_for_its_stem() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-
-        [[bin]]
-        name = "tool-use-statistics"
-        path = "src/bin/tool_use_statistics.rs"
-    "#;
-
-    assert_eq!(
-        binaries_of(
-            manifest,
-            &under_binaries_directory(&["tool_use_statistics"])
-        ),
-        vec!["tool-use-statistics".to_owned()]
-    );
-}
-
-#[test]
-fn a_main_file_a_binary_section_already_claims_does_not_also_build_one_named_for_the_package() {
-    let manifest = r#"
-        [package]
-        name = "claude-session"
-
-        [[bin]]
-        name = "claude-live-set"
-        path = "src/main.rs"
-    "#;
-    let tree = MemberTree {
-        holds_a_main_file: true,
-        inferable_binaries: Vec::new(),
-    };
-
-    assert_eq!(
-        binaries_of(manifest, &tree),
-        vec!["claude-live-set".to_owned()]
-    );
-}
-
-#[test]
-fn a_binary_section_naming_no_path_does_not_double_the_file_it_infers() {
-    let manifest = r#"
-        [package]
-        name = "session-mining"
-
-        [[bin]]
-        name = "sweep"
-    "#;
-
-    assert_eq!(
-        binaries_of(manifest, &under_binaries_directory(&["sweep"])),
-        vec!["sweep".to_owned()]
-    );
-}
-
-#[test]
-fn a_member_holding_only_a_library_builds_no_binary() {
-    let manifest = r#"
-        [package]
-        name = "shared"
-
-        [lib]
-        path = "src/lib.rs"
-    "#;
-
-    assert!(binaries_of(manifest, &MemberTree::default()).is_empty());
-}
-
-#[test]
-fn a_fingerprint_matching_another_reports_no_difference() {
-    let fingerprint = Fingerprint {
-        crate_subtree: ObjectHash::from("aaa"),
-        workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("ccc"),
-        dependency_subtrees: BTreeMap::new(),
-    };
-
-    assert_eq!(fingerprint.difference_from(&fingerprint), None);
-}
-
-#[test]
-fn a_fingerprint_differing_only_in_its_lock_closure_names_the_dependencies() {
-    let installed = Fingerprint {
-        crate_subtree: ObjectHash::from("aaa"),
-        workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("ccc"),
-        dependency_subtrees: BTreeMap::new(),
-    };
-    let desired = Fingerprint {
-        lock_closure: ObjectHash::from("ddd"),
-        ..installed.clone()
-    };
-
-    assert_eq!(
-        desired.difference_from(&installed),
-        Some(FingerprintDifference::Dependencies)
+        found_as(Presence::NotACommit {
+            kind: ObjectKind::Tree
+        }),
+        format!("{COMMIT} names a tree in this clone rather than a commit")
     );
 }

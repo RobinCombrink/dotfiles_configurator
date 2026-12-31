@@ -4,11 +4,10 @@ use {
         machine::{
             CommandOutput, ReadMachine, VERSION_ARGUMENT, VersionReportFailure,
             environment_reading::SearchPathReading,
-            workspace_reading::{
-                Fingerprint, FingerprintDifference, WorkspaceReadFailure, WorkspaceReading,
-            },
+            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
     },
+    cargo_workspace::{Fingerprint, FingerprintDifference},
     configuration::{BinaryName, PackageName, path_folding},
     git_names::Commit,
     std::{

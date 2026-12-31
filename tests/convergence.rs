@@ -20,7 +20,7 @@ use {
     },
     cucumber::{World, given, then, when},
     declarations::{
-        CapturedScreen, dotfiles_repository, manifest_for, named_repository,
+        CapturedScreen, content_named, dotfiles_repository, manifest_for, named_repository,
         read_from_alice_and_her_employer, read_out_of_a_checkout,
         read_out_of_the_dotfiles_repository, rendered, reporting_its_version_in_the_second_word,
     },
@@ -47,7 +47,7 @@ use {
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::SetVariable,
             release_reading::{ReleaseAsset, ReleaseReading},
-            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+            workspace_reading::{MemberReading, WorkspaceReading},
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::{PinnedSource, PlannedSources, SourcesUnpinned, pinned_planning},
@@ -2511,15 +2511,6 @@ fn installed_from_older_content(world: &mut MachineWorld, crate_name: String) {
 #[given(expr = "cargo installed {string} from content the dotfiles repository cannot account for")]
 fn installed_from_an_unreadable_revision(world: &mut MachineWorld, crate_name: String) {
     built_from(world, &crate_name, UNKNOWN_REVISION);
-}
-
-fn content_named(content: &str) -> Fingerprint {
-    Fingerprint {
-        crate_subtree: ObjectHash::from(content),
-        workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("the lock closure"),
-        dependency_subtrees: BTreeMap::new(),
-    }
 }
 
 #[when(expr = "Alice plans")]

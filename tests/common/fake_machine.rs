@@ -4,6 +4,7 @@
 
 use {
     anyhow::{Result, anyhow, bail},
+    cargo_workspace::Fingerprint,
     configuration::{
         Answer, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
         ClaudeMcpServer, CloneDepth, CrateVersion, DartPackage, DartPackageName, DotnetToolId,
@@ -35,7 +36,7 @@ use {
             placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
-            workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::gh_within,
         tool_directory_within,
@@ -2253,13 +2254,9 @@ impl ReadMachine for FakeMachine {
             .get(&(repository_path.to_path_buf(), revision.clone()))
         {
             Some(members) => Ok(members.clone()),
-            None => Err(WorkspaceReadFailure::RevisionNotInClone {
-                revision: revision.clone(),
-                error: Arc::new(git2::Error::new(
-                    git2::ErrorCode::NotFound,
-                    git2::ErrorClass::Reference,
-                    format!("revspec '{revision}' not found"),
-                )),
+            None => Err(WorkspaceReadFailure::NotACommitHere {
+                commit: revision.clone(),
+                presence: Presence::Absent,
             }),
         }
     }

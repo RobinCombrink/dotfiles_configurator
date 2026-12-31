@@ -14,7 +14,6 @@ members = [
     "crates/github-owner",
     "crates/machine-manifest-document",
     "crates/workspace-lock",
-    "crates/workspace-members",
     "shared/build-stamp",
     "shared/child-answer",
     "shared/claude-home",
@@ -113,15 +112,13 @@ serde_json.workspace = true
 serde-saphyr.workspace = true
 strum = { workspace = true, features = ["derive"] }
 futures.workspace = true
-toml.workspace = true
 zip = { workspace = true, features = ["deflate"] }
 semver.workspace = true
 clock = { path = "shared/clock" }
 console.workspace = true
 cargo-names = { path = "crates/cargo-names" }
+cargo-workspace = { path = "crates/cargo-workspace", features = ["at-commit"] }
 configuration = { path = "crates/configuration" }
-workspace-lock = { path = "crates/workspace-lock" }
-workspace-members = { path = "crates/workspace-members" }
 persisted-file = { path = "shared/persisted-file" }
 platform = { path = "shared/platform" }
 child-answer = { path = "shared/child-answer" }

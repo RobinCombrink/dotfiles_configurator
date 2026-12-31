@@ -1,10 +1,9 @@
 use super::*;
 use crate::machine::{
     Exited,
-    workspace_reading::{Fingerprint, MemberReading, ObjectHash},
+    workspace_reading::{MemberReading, tests::an_empty_crates_fingerprint},
 };
 use configuration::CrateVersion;
-use std::collections::BTreeMap;
 
 fn cargo_said(standard_error: &str) -> CommandOutput {
     CommandOutput {
@@ -257,12 +256,7 @@ fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
         members: members
             .iter()
             .map(|name| {
-                let fingerprint = Fingerprint {
-                    crate_subtree: ObjectHash::from("aaa"),
-                    workspace_bindings: BTreeMap::new(),
-                    lock_closure: ObjectHash::from("ccc"),
-                    dependency_subtrees: BTreeMap::new(),
-                };
+                let fingerprint = an_empty_crates_fingerprint();
                 (
                     PackageName::try_from(*name).expect("a package name"),
                     MemberReading {

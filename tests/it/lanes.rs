@@ -1,8 +1,8 @@
 use {
     crate::{
         declarations::{
-            Reporting, declaring, dotfiles_repository, enacted_signing_in, named_repository,
-            reporting_its_version_in_the_second_word,
+            Reporting, content_named, declaring, dotfiles_repository, enacted_signing_in,
+            named_repository, reporting_its_version_in_the_second_word,
         },
         fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
@@ -23,7 +23,7 @@ use {
         ending::Convergence,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
-            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+            workspace_reading::{MemberReading, WorkspaceReading},
         },
         reporting::RunKind,
     },
@@ -124,12 +124,7 @@ fn machine_lacking_every_entry() -> FakeMachine {
                 PackageName::try_from("claude-session").expect("a package name"),
                 MemberReading {
                     directory: std::path::PathBuf::from("tools/claude-session"),
-                    desired: Fingerprint {
-                        crate_subtree: ObjectHash::from("what the workspace holds now"),
-                        workspace_bindings: BTreeMap::new(),
-                        lock_closure: ObjectHash::from("the lock closure"),
-                        dependency_subtrees: BTreeMap::new(),
-                    },
+                    desired: content_named("what the workspace holds now"),
                     binaries: BTreeSet::from([
                         BinaryName::try_from("claude-session").expect("a binary name")
                     ]),

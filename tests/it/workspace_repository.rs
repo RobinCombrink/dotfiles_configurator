@@ -1,15 +1,24 @@
 use {
+    crate::declarations::Reporting,
+    cargo_workspace::Fingerprint,
     configuration::{BinaryName, PackageName},
-    dotfiles_configurator::machine::{
-        clone_reading::CloneReadFailure,
-        local::{clone, workspace},
-        workspace_reading::WorkspaceReadFailure,
+    dotfiles_configurator::{
+        machine::{
+            clone_reading::CloneReadFailure,
+            local::{clone, workspace},
+            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
+        },
+        reporting::RunKind,
     },
     git_names::Commit,
     git_reading::{Presence, Unreadable, Why},
     git2::{IndexAddOption, Repository, Signature},
-    std::{fs, path::Path, sync::Arc},
-    workspace_lock::{LockRefusal, ManifestRefusal},
+    seeding::Seeding,
+    std::{
+        collections::BTreeMap,
+        fs,
+        path::{Path, PathBuf},
+    },
 };
 
 struct TemporaryRepository {
@@ -153,17 +162,370 @@ fn workspace_holding_a_binary_and_a_library() -> TemporaryRepository {
     );
     repository.write(
         "tools/alpha/Cargo.toml",
-        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/alpha/src/main.rs", "fn main() {}\n");
     repository.write(
         "tools/beta/Cargo.toml",
-        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/beta/src/lib.rs", "pub fn beta() {}\n");
     repository.commit("the workspace");
     repository.push();
     repository
+}
+
+fn read(clone: &Path) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
+    workspace::read(
+        clone,
+        &clone.join("no-cargo-home"),
+        Reporting::opening(RunKind::Plan).report(),
+    )
+}
+
+fn read_at(
+    clone: &Path,
+    commit: &Commit,
+) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
+    workspace::read_at(
+        clone,
+        commit,
+        &clone.join("no-cargo-home"),
+        Reporting::opening(RunKind::Plan).report(),
+    )
+}
+
+fn refused(repository: &TemporaryRepository, relative: &str, contents: &str) -> String {
+    repository.write(relative, contents);
+    repository.commit("what the workspace is refused for");
+    repository.push();
+
+    read(repository.path()).unwrap_err().to_string()
+}
+
+#[test]
+fn a_member_of_another_edition_refuses_the_whole_workspace_in_its_own_words() {
+    let said = refused(
+        &workspace_holding_a_binary_and_a_library(),
+        "tools/beta/Cargo.toml",
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+
+    assert_eq!(
+        said,
+        "tools/beta/Cargo.toml states the edition \"2021\", where the one edition supported is 2024"
+    );
+}
+
+#[test]
+fn a_member_inheriting_what_the_workspace_manifest_does_not_hold_refuses_the_workspace() {
+    let said = refused(
+        &workspace_holding_a_binary_and_a_library(),
+        "tools/beta/Cargo.toml",
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [dependencies]\nghost = { workspace = true }\n",
+    );
+
+    assert!(
+        said.contains("tools/beta/Cargo.toml") && said.contains("workspace.dependencies.ghost"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_lock_naming_a_dependency_it_holds_no_entry_for_refuses_the_workspace() {
+    let said = refused(
+        &workspace_holding_a_binary_and_a_library(),
+        "Cargo.lock",
+        &lock_of(&[
+            member_entry("alpha", &["ghost 1.0.0"]),
+            member_entry("beta", &[]),
+        ]),
+    );
+
+    assert!(
+        said.contains("ghost") && said.contains("holds no entry for it"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_lock_holding_no_entry_for_a_member_refuses_the_workspace() {
+    let said = refused(
+        &workspace_holding_a_binary_and_a_library(),
+        "Cargo.lock",
+        &lock_of(&[member_entry("beta", &[])]),
+    );
+
+    assert_eq!(
+        said,
+        "Cargo.lock holds 0 entries for the member alpha, where it holds exactly one"
+    );
+}
+
+#[test]
+fn a_workspace_holding_no_lock_is_refused_naming_the_commit() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    fs::remove_file(repository.path().join("Cargo.lock")).unwrap();
+    repository
+        .repository
+        .index()
+        .and_then(|mut index| {
+            index.remove_path(Path::new("Cargo.lock"))?;
+            index.write()
+        })
+        .unwrap();
+    let commit = repository.commit("the lock goes");
+    repository.push();
+
+    let failure = read(repository.path()).unwrap_err();
+
+    assert_eq!(
+        failure.to_string(),
+        format!("it holds no Cargo.lock at {commit}")
+    );
+}
+
+#[test]
+fn a_file_no_section_declares_is_no_binary_where_inference_is_switched_off() {
+    let repository = TemporaryRepository::create();
+    repository.write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"tools/mining\"]\n",
+    );
+    repository.write("Cargo.lock", &lock_of(&[member_entry("mining", &[])]));
+    repository.write(
+        "tools/mining/Cargo.toml",
+        "[package]\nname = \"mining\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+         autobins = false\n\n[[bin]]\nname = \"sweep\"\npath = \"src/bin/sweep.rs\"\n",
+    );
+    for name in ["sweep", "scratch"] {
+        repository.write(&format!("tools/mining/src/bin/{name}.rs"), "fn main() {}\n");
+    }
+    repository.commit("the workspace");
+    repository.push();
+
+    let reading = read(repository.path()).unwrap().unwrap();
+
+    let binaries: Vec<&BinaryName> = reading
+        .members
+        .values()
+        .flat_map(|member| &member.binaries)
+        .collect();
+    assert_eq!(binaries, [&BinaryName::try_from("sweep").unwrap()]);
+}
+
+struct MovedPin {
+    repository: TemporaryRepository,
+    cargo_home: tempfile::TempDir,
+    pins: [Commit; 2],
+    commits: [Commit; 2],
+}
+
+impl MovedPin {
+    fn between_equal_contents(seeding: &mut Seeding) -> Self {
+        let shared = git_seeding::a_repository(seeding);
+        fs::write(
+            shared.path().join("Cargo.toml"),
+            "[package]\nname = \"clock\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .unwrap();
+        git_seeding::git(shared.path(), &["add", "--all"]);
+        let first = git_seeding::a_commit(seeding)
+            .holding("src/lib.rs", "")
+            .made_in(shared.path());
+        let second = git_seeding::a_commit(seeding)
+            .empty()
+            .made_in(shared.path());
+        let cargo_home = tempfile::tempdir().unwrap();
+        let database = cargo_home.path().join("git").join("db").join("shared-0");
+        fs::create_dir_all(&database).unwrap();
+        git_seeding::git(
+            &database,
+            &[
+                "clone",
+                "--quiet",
+                "--bare",
+                &git_seeding::file_url_of(shared.path()),
+                ".",
+            ],
+        );
+        let repository = workspace_holding_a_binary_and_a_library();
+        let commits = [&first, &second].map(|pin| alpha_pinning_clock_at(&repository, pin));
+        Self {
+            repository,
+            cargo_home,
+            pins: [first, second],
+            commits,
+        }
+    }
+
+    fn database(&self, name: &str) -> PathBuf {
+        self.cargo_home.path().join("git").join("db").join(name)
+    }
+
+    fn compared_through(&self, cargo_home: &Path) -> PinComparison {
+        let reporting = Reporting::opening(RunKind::Plan);
+        let [before, after] = self.commits.each_ref().map(|commit| {
+            workspace::read_at(
+                self.repository.path(),
+                commit,
+                cargo_home,
+                reporting.report(),
+            )
+            .unwrap()
+        });
+        PinComparison {
+            equal: before == after,
+            faults: fs::read_to_string(reporting.report().log_path())
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains("could not be read"))
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+}
+
+struct PinComparison {
+    equal: bool,
+    faults: Vec<String>,
+}
+
+impl PinComparison {
+    #[track_caller]
+    fn names_a_fault_for_each_pin(&self, pins: &[Commit; 2], at: &Path) {
+        assert_eq!(self.faults.len(), 2, "{:?}", self.faults);
+        for (fault, pin) in self.faults.iter().zip(pins) {
+            assert!(fault.contains(&pin.to_string()), "{fault}");
+            assert!(fault.contains(&at.display().to_string()), "{fault}");
+        }
+    }
+}
+
+fn alpha_pinning_clock_at(repository: &TemporaryRepository, pin: &Commit) -> Commit {
+    let address = "https://example.invalid/shared";
+    repository.write(
+        "tools/alpha/Cargo.toml",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [dependencies]\nclock = { workspace = true }\n",
+    );
+    repository.write(
+        "Cargo.toml",
+        &format!(
+            "[workspace]\nresolver = \"2\"\nmembers = [\"tools/alpha\", \"tools/beta\"]\n\n\
+             [workspace.dependencies]\nclock = {{ git = \"{address}\", rev = \"{pin}\" }}\n"
+        ),
+    );
+    repository.write(
+        "Cargo.lock",
+        &lock_of(&[
+            member_entry("alpha", &["clock"]),
+            member_entry("beta", &[]),
+            format!(
+                "[[package]]\nname = \"clock\"\nversion = \"0.1.0\"\n\
+                 source = \"git+{address}?rev={pin}#{pin}\"\n"
+            ),
+        ]),
+    );
+    repository.commit("the pin moves")
+}
+
+#[test]
+fn a_moved_pin_is_compared_by_what_cargo_fetched_and_by_its_commit_where_cargo_holds_none() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+
+    let fetched = moved.compared_through(moved.cargo_home.path());
+    let never_fetched = moved.compared_through(&moved.cargo_home.path().join("empty"));
+
+    assert!(fetched.equal);
+    assert!(!never_fetched.equal);
+    assert_eq!(fetched.faults, Vec::<String>::new());
+    assert_eq!(never_fetched.faults, Vec::<String>::new());
+}
+
+#[test]
+fn a_damaged_database_is_no_fault_where_another_holds_the_pin() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+    fs::create_dir_all(moved.database("damaged-0")).unwrap();
+
+    let compared = moved.compared_through(moved.cargo_home.path());
+
+    assert!(compared.equal);
+    assert_eq!(compared.faults, Vec::<String>::new());
+}
+
+#[test]
+fn a_damaged_database_is_logged_with_the_pin_no_other_holds() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+    let database = moved.database("shared-0");
+    fs::remove_file(database.join("HEAD")).unwrap();
+
+    let compared = moved.compared_through(moved.cargo_home.path());
+
+    assert!(!compared.equal);
+    compared.names_a_fault_for_each_pin(&moved.pins, &database);
+}
+
+#[test]
+fn a_damaged_database_beneath_another_repository_is_not_answered_for_by_it() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+    let database = moved.database("shared-0");
+    let enclosing = moved.cargo_home.path().join(".git");
+    git_seeding::git(&database, &["config", "core.bare", "false"]);
+    fs::rename(&database, &enclosing).unwrap();
+    fs::create_dir_all(&database).unwrap();
+
+    let compared = moved.compared_through(moved.cargo_home.path());
+
+    assert!(!compared.equal);
+    compared.names_a_fault_for_each_pin(&moved.pins, &database);
+}
+
+#[test]
+fn databases_that_cannot_be_listed_are_logged_with_the_pin() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+    let databases = moved
+        .cargo_home
+        .path()
+        .join("no-folder")
+        .join("git")
+        .join("db");
+    fs::create_dir_all(databases.parent().unwrap()).unwrap();
+    fs::write(&databases, "").unwrap();
+
+    let compared = moved.compared_through(&moved.cargo_home.path().join("no-folder"));
+
+    assert!(!compared.equal);
+    compared.names_a_fault_for_each_pin(&moved.pins, &databases);
+}
+
+#[test]
+fn a_commit_absent_from_the_clone_cannot_be_read() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    let absent =
+        Commit::try_from("0123456789abcdef0123456789abcdef01234567").expect("a full commit");
+
+    let failure = read_at(repository.path(), &absent).unwrap_err();
+
+    assert_eq!(
+        failure.to_string(),
+        "0123456789abcdef0123456789abcdef01234567 is not in this clone"
+    );
+}
+
+#[test]
+fn an_id_naming_a_tree_cannot_be_read_as_a_commit() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    let tree = git_seeding::git(repository.path(), &["rev-parse", "HEAD^{tree}"]);
+    let named = Commit::try_from(tree.clone()).expect("a full id");
+
+    let failure = read_at(repository.path(), &named).unwrap_err();
+
+    assert_eq!(
+        failure.to_string(),
+        format!("{tree} names a tree in this clone rather than a commit")
+    );
 }
 
 fn built_from_what_the_workspace_holds(
@@ -172,8 +534,8 @@ fn built_from_what_the_workspace_holds(
     built_from: &Commit,
 ) -> bool {
     let crate_name = PackageName::try_from(crate_name).expect("a package name");
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
-    let built = workspace::read_at(repository.path(), built_from).unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
+    let built = read_at(repository.path(), built_from).unwrap();
 
     built.get(&crate_name) == Some(&reading.members[&crate_name].desired)
 }
@@ -186,7 +548,7 @@ fn alpha(repository: &TemporaryRepository, built_from: &Commit) -> bool {
 fn the_desired_revision_is_the_commit_the_tracked_remote_branch_names() {
     let repository = workspace_holding_a_binary_and_a_library();
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     assert_eq!(reading.revision, repository.head_revision());
 }
@@ -201,7 +563,7 @@ fn a_commit_that_has_not_been_pushed_is_not_what_a_crate_is_installed_from() {
     );
     let unpushed = repository.commit("work in progress");
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     assert_eq!(reading.revision, pushed);
     assert_ne!(reading.revision, unpushed);
@@ -233,7 +595,7 @@ fn a_new_version_of_a_dependency_several_levels_beneath_it_drifts_it() {
     let repository = workspace_holding_a_binary_and_a_library();
     repository.write(
         "tools/alpha/Cargo.toml",
-        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n\n[dependencies]\nleft-pad = \"1\"\n",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nleft-pad = \"1\"\n",
     );
     repository.write(
         "Cargo.lock",
@@ -260,12 +622,12 @@ fn workspace_of_two_tools() -> TemporaryRepository {
     );
     repository.write(
         "tools/alpha/Cargo.toml",
-        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/alpha/src/main.rs", "fn main() {}\n");
     repository.write(
         "tools/delta/Cargo.toml",
-        "[package]\nname = \"delta\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"delta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/delta/src/main.rs", "fn main() {}\n");
     repository.write(
@@ -286,7 +648,7 @@ fn tools_converged_once_the_workspace_manifest_reads(
     repository.write("Cargo.toml", manifest);
     repository.write(
         "tools/epsilon/Cargo.toml",
-        "[package]\nname = \"epsilon\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"epsilon\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/epsilon/src/main.rs", "fn main() {}\n");
     let entries: Vec<String> = locked_members
@@ -335,7 +697,7 @@ fn alpha_once_the_left_pad_beta_inherits_changes(alpha_dependency_sections: &str
     repository.write("Cargo.toml", &workspace_depending_on("1.3.0"));
     repository.write(
         "tools/beta/Cargo.toml",
-        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\n\n\
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
          [dependencies]\nleft-pad = { workspace = true }\n",
     );
     repository.commit("beta inherits left-pad");
@@ -360,70 +722,11 @@ fn an_edit_to_what_a_crate_it_depends_on_by_path_inherits_drifts_it() {
     ));
 }
 
-#[test]
-fn a_member_inheriting_what_the_workspace_manifest_does_not_hold_refuses_the_workspace() {
-    let repository = workspace_holding_a_binary_and_a_library();
-    repository.write(
-        "tools/beta/Cargo.toml",
-        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\n\n\
-         [dependencies]\nghost = { workspace = true }\n",
-    );
-    repository.commit("beta inherits what the workspace does not hold");
-    repository.push();
-
-    let failure = workspace::read(repository.path()).unwrap_err();
-
-    let WorkspaceReadFailure::BindingRefused { directory, error } = &failure else {
-        panic!("{failure:?}");
-    };
-    assert_eq!(directory, Path::new("tools/beta"));
-    let ManifestRefusal::InheritsWhatTheWorkspaceDoesNotHold(key) = error.as_ref() else {
-        panic!("{failure:?}");
-    };
-    assert_eq!(key, "workspace.dependencies.ghost");
-}
-
-fn refusal_of(lock: &str) -> Arc<LockRefusal> {
-    let repository = workspace_holding_a_binary_and_a_library();
-    repository.write("Cargo.lock", lock);
-    repository.commit("a lock cargo did not write");
-    repository.push();
-
-    let failure = workspace::read(repository.path()).unwrap_err();
-    let WorkspaceReadFailure::LockRefused(refusal) = failure else {
-        panic!("{failure:?}");
-    };
-    refusal
-}
-
-#[test]
-fn a_lock_naming_a_dependency_it_holds_no_entry_for_refuses_the_workspace() {
-    let refusal = refusal_of(&lock_of(&[
-        member_entry("alpha", &["ghost 1.0.0"]),
-        member_entry("beta", &[]),
-    ]));
-
-    assert!(
-        matches!(refusal.as_ref(), LockRefusal::Unresolvable(_)),
-        "{refusal:?}"
-    );
-}
-
-#[test]
-fn a_lock_holding_no_entry_for_a_member_refuses_the_workspace() {
-    let refusal = refusal_of(&lock_of(&[member_entry("beta", &[])]));
-
-    let LockRefusal::NotExactlyOneEntryFor(member) = refusal.as_ref() else {
-        panic!("{refusal:?}");
-    };
-    assert_eq!(member, "alpha");
-}
-
 fn workspace_where_alpha_declares(dependency_sections: &str) -> TemporaryRepository {
     let repository = workspace_holding_a_binary_and_a_library();
     repository.write(
         "tools/alpha/Cargo.toml",
-        &format!("[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n\n{dependency_sections}"),
+        &format!("[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n{dependency_sections}"),
     );
     repository.commit("alpha declares its dependencies");
     repository.push();
@@ -456,9 +759,17 @@ fn a_commit_changing_a_crate_its_dependency_depends_on_drifts_it() {
         workspace_where_alpha_declares("[dependencies]\ngamma = { path = \"../gamma\" }\n");
     repository.write(
         "tools/gamma/Cargo.toml",
-        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\n\n[dependencies]\nbeta = { path = \"../beta\" }\n",
+        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbeta = { path = \"../beta\" }\n",
     );
     repository.write("tools/gamma/src/lib.rs", "pub fn gamma() {}\n");
+    repository.write(
+        "Cargo.lock",
+        &lock_of(&[
+            member_entry("alpha", &["gamma"]),
+            member_entry("beta", &[]),
+            member_entry("gamma", &["beta"]),
+        ]),
+    );
     repository.commit("gamma sits between alpha and beta");
     repository.push();
 
@@ -508,7 +819,7 @@ fn a_commit_changing_a_crate_only_its_tests_depend_on_leaves_it_converged() {
 fn a_member_that_builds_no_binary_is_not_reported_as_a_member() {
     let repository = workspace_holding_a_binary_and_a_library();
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     assert!(
         reading
@@ -527,11 +838,14 @@ fn a_branch_that_tracks_no_remote_is_refused_rather_than_read_from_the_local_com
     let repository = TemporaryRepository::create();
     repository.write("Cargo.toml", "[workspace]\nmembers = [\"tools/alpha\"]\n");
     repository.write("Cargo.lock", "version = 4\n");
-    repository.write("tools/alpha/Cargo.toml", "[package]\nname = \"alpha\"\n");
+    repository.write(
+        "tools/alpha/Cargo.toml",
+        "[package]\nname = \"alpha\"\nedition = \"2024\"\n",
+    );
     repository.write("tools/alpha/src/main.rs", "fn main() {}\n");
     repository.commit("never pushed");
 
-    let failure = workspace::read(repository.path()).unwrap_err();
+    let failure = read(repository.path()).unwrap_err();
 
     let WorkspaceReadFailure::Untracked {
         clone,
@@ -549,7 +863,7 @@ fn a_clone_checked_out_at_a_commit_rather_than_a_branch_is_refused_naming_the_cl
     let head = repository.repository.head().unwrap().target().unwrap();
     repository.repository.set_head_detached(head).unwrap();
 
-    let failure = workspace::read(repository.path()).unwrap_err();
+    let failure = read(repository.path()).unwrap_err();
 
     assert_eq!(
         failure.to_string(),
@@ -602,6 +916,30 @@ fn a_directory_beneath_a_clone_is_not_itself_a_clone() {
 }
 
 #[test]
+fn a_clone_whose_git_directory_is_damaged_never_answers_from_the_repository_enclosing_it() {
+    let enclosing = workspace_holding_a_binary_and_a_library();
+    let held = enclosing.head_revision();
+    let damaged = enclosing.path().join("clones").join("damaged");
+    fs::create_dir_all(damaged.join(".git")).unwrap();
+
+    let refusals = [
+        read(&damaged).unwrap_err().to_string(),
+        read_at(&damaged, &held).unwrap_err().to_string(),
+        workspace::resolve_commit(&damaged, &held)
+            .unwrap_err()
+            .to_string(),
+        clone::is_shallow(&damaged).unwrap_err().to_string(),
+    ];
+
+    for refusal in refusals {
+        assert!(
+            refusal.contains(&damaged.display().to_string()),
+            "{refusal}"
+        );
+    }
+}
+
+#[test]
 fn a_directory_holding_no_clone_is_refused_naming_it_rather_than_read_as_whole() {
     let not_a_clone = tempfile::tempdir().unwrap();
 
@@ -609,20 +947,6 @@ fn a_directory_holding_no_clone_is_refused_naming_it_rather_than_read_as_whole()
 
     let CloneReadFailure::Unopened { clone, .. } = failure;
     assert_eq!(clone, not_a_clone.path());
-}
-
-#[test]
-fn a_commit_absent_from_the_clone_cannot_be_read() {
-    let repository = workspace_holding_a_binary_and_a_library();
-    let absent =
-        Commit::try_from("0123456789012345678901234567890123456789").expect("a full commit");
-
-    let failure = workspace::read_at(repository.path(), &absent).unwrap_err();
-
-    let WorkspaceReadFailure::RevisionNotInClone { revision, .. } = failure else {
-        panic!("{failure:?}");
-    };
-    assert_eq!(revision, absent);
 }
 
 #[test]
@@ -635,7 +959,7 @@ fn a_member_is_read_with_every_binary_it_declares() {
     repository.write("Cargo.lock", &lock_of(&[member_entry("mining", &[])]));
     repository.write(
         "tools/mining/Cargo.toml",
-        "[package]\nname = \"mining\"\nversion = \"0.1.0\"\n\n\
+        "[package]\nname = \"mining\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
          [[bin]]\nname = \"sweep\"\npath = \"src/bin/sweep/main.rs\"\n\n\
          [[bin]]\nname = \"tool-use-statistics\"\npath = \"src/bin/tool_use_statistics.rs\"\n",
     );
@@ -647,7 +971,7 @@ fn a_member_is_read_with_every_binary_it_declares() {
     repository.commit("the workspace");
     repository.push();
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     let binaries: Vec<String> = reading.members
         [&PackageName::try_from("mining").expect("a package name")]
@@ -671,13 +995,13 @@ fn a_members_directory_is_the_one_its_workspace_lists_it_in_whatever_its_crate_i
     );
     repository.write(
         "apps/third/Cargo.toml",
-        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("apps/third/src/main.rs", "fn main() {}\n");
     repository.commit("a member under a glob");
     repository.push();
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     let directories: Vec<(&str, &std::path::Path)> = reading
         .members
@@ -697,7 +1021,7 @@ fn a_members_directory_is_the_one_its_workspace_lists_it_in_whatever_its_crate_i
 fn a_member_holding_no_binaries_directory_is_read_rather_than_refused() {
     let repository = workspace_holding_a_binary_and_a_library();
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     assert!(
         reading
@@ -707,22 +1031,7 @@ fn a_member_holding_no_binaries_directory_is_read_rather_than_refused() {
 }
 
 #[test]
-fn a_member_whose_binaries_directory_cannot_be_read_as_one_refuses_the_workspace() {
-    let repository = workspace_holding_a_binary_and_a_library();
-    repository.write("tools/alpha/src/bin", "not a directory at all\n");
-    repository.commit("a file where the binaries directory belongs");
-    repository.push();
-
-    let failure = workspace::read(repository.path()).unwrap_err();
-
-    let WorkspaceReadFailure::BinariesNotADirectory { directory, .. } = failure else {
-        panic!("{failure:?}");
-    };
-    assert_eq!(directory, Path::new("tools/alpha/src/bin"));
-}
-
-#[test]
-fn every_directory_under_a_parent_holding_a_manifest_at_the_tracked_revision_is_a_member() {
+fn every_directory_a_member_glob_lists_at_the_tracked_revision_is_a_member() {
     let repository = TemporaryRepository::create();
     repository.write("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n");
     repository.write(
@@ -732,22 +1041,21 @@ fn every_directory_under_a_parent_holding_a_manifest_at_the_tracked_revision_is_
     for name in ["a", "b"] {
         repository.write(
             &format!("tools/{name}/Cargo.toml"),
-            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
         );
         repository.write(&format!("tools/{name}/src/main.rs"), "fn main() {}\n");
     }
-    repository.write("tools/notes/README.md", "no crate here\n");
     repository.write("tools/README.md", "a file beside the crates\n");
     repository.commit("the workspace");
     repository.push();
     repository.write(
         "tools/c/Cargo.toml",
-        "[package]\nname = \"c\"\nversion = \"0.1.0\"\n",
+        "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     repository.write("tools/c/src/main.rs", "fn main() {}\n");
     repository.commit("a crate not yet pushed");
 
-    let reading = workspace::read(repository.path()).unwrap().unwrap();
+    let reading = read(repository.path()).unwrap().unwrap();
 
     let members: Vec<String> = reading.members.keys().map(PackageName::to_string).collect();
     assert_eq!(members, vec!["a", "b"]);
@@ -757,7 +1065,7 @@ fn every_directory_under_a_parent_holding_a_manifest_at_the_tracked_revision_is_
 fn a_directory_holding_no_clone_yet_reports_no_workspace_rather_than_failing() {
     let directory = tempfile::tempdir().unwrap();
 
-    let reading = workspace::read(directory.path()).unwrap();
+    let reading = read(directory.path()).unwrap();
 
     assert_eq!(reading, None);
 }

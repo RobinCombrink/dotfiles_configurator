@@ -283,7 +283,7 @@ impl WorkspaceSource {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WorkspaceBuild<'reading> {
     source: WorkspaceSource,
     reading: &'reading WorkspaceReading,

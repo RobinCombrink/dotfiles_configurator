@@ -9,9 +9,10 @@ use {
             MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
         },
         release_reading::{ReleaseReadFailure, ReleaseReading},
-        workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
+        workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
     },
     anyhow::Result,
+    cargo_workspace::Fingerprint,
     configuration::{
         Answer, ClaudeMcpServer, CrateVersion, DartPackage, GitHubRepository, PackageName,
         PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,

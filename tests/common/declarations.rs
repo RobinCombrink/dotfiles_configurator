@@ -6,6 +6,7 @@ use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
     },
+    cargo_workspace::Fingerprint,
     configuration::{
         ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource, CargoWorkspace,
         Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName,
@@ -20,13 +21,13 @@ use {
         convergence::{ApplyOutcome, Enactment, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
-        machine::workspace_reading::{Fingerprint, ObjectHash},
         prerequisite::SigningIn,
         reporting::{RunKind, RunReport, Screen},
     },
     estates::Estates,
     std::{
         collections::BTreeMap,
+        hash::{DefaultHasher, Hash, Hasher},
         io::{self, Write},
         num::NonZeroUsize,
         path::Path,
@@ -228,10 +229,19 @@ pub fn winget_package(id: &str) -> Resource {
 }
 
 pub fn content_held_now() -> Fingerprint {
+    content_named("what the workspace holds now")
+}
+
+pub fn content_named(content: &str) -> Fingerprint {
+    let mut hasher = DefaultHasher::new();
+    content.hash(&mut hasher);
     Fingerprint {
-        crate_subtree: ObjectHash::from("what the workspace holds now"),
+        crate_subtree: format!("{:040x}", hasher.finish())
+            .parse()
+            .expect("a tree id"),
         workspace_bindings: BTreeMap::new(),
-        lock_closure: ObjectHash::from("the lock closure"),
+        lock_closure: std::iter::empty().collect(),
+        pinned_packages: Vec::new(),
         dependency_subtrees: BTreeMap::new(),
     }
 }
