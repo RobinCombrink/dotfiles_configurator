@@ -15,10 +15,10 @@ use {
         source_reader::SourceReaders,
     },
     std::{
-        env, fs,
+        fs,
         path::{Path, PathBuf},
-        process,
     },
+    tempfile::TempDir,
 };
 
 fn fixture(name: &str) -> String {
@@ -29,20 +29,17 @@ fn fixture(name: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-fn a_checkout_holding(name: &str, documents: &[(&str, String)]) -> PathBuf {
-    let checkout = env::temp_dir()
-        .join("dotfiles_migration_tests")
-        .join(process::id().to_string())
-        .join(name);
-    let _ = fs::remove_dir_all(&checkout);
-    fs::create_dir_all(checkout.join(".git")).unwrap();
-    fs::create_dir_all(checkout.join("config")).unwrap();
+fn a_checkout_holding(documents: &[(&str, String)]) -> TempDir {
+    let temporary = tempfile::tempdir().unwrap();
+    let checkout = temporary.path();
+    fs::create_dir(checkout.join(".git")).unwrap();
+    fs::create_dir(checkout.join("config")).unwrap();
 
     for (file_name, contents) in documents {
         fs::write(checkout.join("config").join(file_name), contents).unwrap();
     }
-    an_estate_keying(&checkout, r#"{ "Alice": {}, "AliceTools": {} }"#);
-    checkout
+    an_estate_keying(checkout, r#"{ "Alice": {}, "AliceTools": {} }"#);
+    temporary
 }
 
 fn an_estate_keying(checkout: &Path, owners: &str) {
@@ -100,15 +97,16 @@ fn rewrite_all(migrations: &[Migration]) {
 #[tokio::test]
 async fn a_document_edited_after_it_was_read_keeps_the_edit_and_the_refusal_names_it() {
     let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
-    let checkout = a_checkout_holding("edited_document", &documents);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
     let path = checkout.join("config").join("personal.dotconfig.json");
-    let edited = format!("{}\n", personal_document(&checkout));
+    let edited = format!("{}\n", personal_document(checkout));
 
-    let desired_state = load(&checkout).await;
+    let desired_state = load(checkout).await;
     fs::write(&path, &edited).unwrap();
     let refusal = rewrite_unless_edited(&desired_state.migrations[0]).unwrap_err();
 
-    assert_eq!(personal_document(&checkout), edited);
+    assert_eq!(personal_document(checkout), edited);
     assert!(
         refusal.to_string().contains(&path.display().to_string()),
         "{refusal}"
@@ -118,13 +116,14 @@ async fn a_document_edited_after_it_was_read_keeps_the_edit_and_the_refusal_name
 #[tokio::test]
 async fn a_generation_15_document_is_rewritten_as_the_generation_16_document_beside_it() {
     let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
-    let checkout = a_checkout_holding("rewritten_document", &documents);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
 
-    let desired_state = load(&checkout).await;
+    let desired_state = load(checkout).await;
     rewrite_all(&desired_state.migrations);
 
     assert_eq!(
-        personal_document(&checkout),
+        personal_document(checkout),
         fixture("generation_16.dotconfig.json")
     );
 }
@@ -132,9 +131,10 @@ async fn a_generation_15_document_is_rewritten_as_the_generation_16_document_bes
 #[tokio::test]
 async fn a_generation_15_document_reports_one_migration_naming_the_generation_it_came_from() {
     let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
-    let checkout = a_checkout_holding("reported_migration", &documents);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
 
-    let desired_state = load(&checkout).await;
+    let desired_state = load(checkout).await;
 
     let [migration] = &desired_state.migrations[..] else {
         panic!("expected one migration, got {:?}", desired_state.migrations);
@@ -150,10 +150,11 @@ async fn a_generation_15_document_reports_one_migration_naming_the_generation_it
 #[tokio::test]
 async fn planning_reports_a_pending_migration_and_leaves_the_document_as_it_was() {
     let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
-    let checkout = a_checkout_holding("plan_rewrites_nothing", &documents);
-    let before = personal_document(&checkout);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
+    let before = personal_document(checkout);
 
-    let desired_state = load(&checkout).await;
+    let desired_state = load(checkout).await;
     let (change_set, _) = plan(
         &desired_state,
         &FakeMachine::default(),
@@ -163,15 +164,16 @@ async fn planning_reports_a_pending_migration_and_leaves_the_document_as_it_was(
     .unwrap();
 
     assert_eq!(change_set.migrations.len(), 1);
-    assert_eq!(personal_document(&checkout), before);
+    assert_eq!(personal_document(checkout), before);
 }
 
 #[tokio::test]
 async fn a_document_already_at_this_generation_leaves_nothing_to_migrate() {
     let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
-    let checkout = a_checkout_holding("nothing_to_migrate", &documents);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
 
-    let desired_state = load(&checkout).await;
+    let desired_state = load(checkout).await;
 
     assert!(desired_state.migrations.is_empty());
 }
@@ -179,11 +181,12 @@ async fn a_document_already_at_this_generation_leaves_nothing_to_migrate() {
 #[tokio::test]
 async fn a_document_rewritten_once_is_read_as_the_same_desired_state_and_migrated_no_further() {
     let documents = a_readable_set(fixture("generation_15.dotconfig.json"));
-    let checkout = a_checkout_holding("read_back_migrated", &documents);
+    let temporary = a_checkout_holding(&documents);
+    let checkout = temporary.path();
 
-    let before_the_rewrite = load(&checkout).await;
+    let before_the_rewrite = load(checkout).await;
     rewrite_all(&before_the_rewrite.migrations);
-    let after_the_rewrite = load(&checkout).await;
+    let after_the_rewrite = load(checkout).await;
 
     assert_eq!(before_the_rewrite.resources, after_the_rewrite.resources);
     assert_eq!(before_the_rewrite.workspaces, after_the_rewrite.workspaces);

@@ -4,7 +4,8 @@ use configuration::{
     BUILD_GENERATION, Generation, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration,
     Resource, WithinTheRepository,
 };
-use std::{env, fs::File, io::Write, process};
+use std::{env, fs::File, io::Write};
+use tempfile::TempDir;
 
 const REPOSITORIES_ROOT: &str = if cfg!(windows) {
     r"C:\repositories"
@@ -34,19 +35,24 @@ async fn files_root_of(source: &ConfigurationSource) -> ReadFrom {
 
 #[tokio::test]
 async fn a_local_source_resolves_its_files_root_by_walking_up_to_a_checkout() {
-    let checkout = temporary_checkout("files_root");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
 
     let read_from = files_root_of(&ConfigurationSource::LocalDirectory(absolute(
         checkout.join("config"),
     )))
     .await;
 
-    assert_eq!(read_from, ReadFrom::Checkout(absolute(checkout)));
+    assert_eq!(
+        read_from,
+        ReadFrom::Checkout(absolute(checkout.to_path_buf()))
+    );
 }
 
 #[tokio::test]
 async fn a_local_source_named_up_through_a_checkout_inside_another_resolves_to_the_outer_one() {
-    let outer = temporary_checkout("named_up_through_a_checkout");
+    let temporary = temporary_checkout();
+    let outer = temporary.path();
     let inner = outer.join("tools").join("inner");
     fs::create_dir_all(inner.join(".git")).unwrap();
     fs::create_dir_all(outer.join("tools").join("config")).unwrap();
@@ -55,7 +61,7 @@ async fn a_local_source_named_up_through_a_checkout_inside_another_resolves_to_t
         files_root_of(&ConfigurationSource::named("local:../config", &absolute(inner)).unwrap())
             .await;
 
-    assert_eq!(read_from, ReadFrom::Checkout(absolute(outer)));
+    assert_eq!(read_from, ReadFrom::Checkout(absolute(outer.to_path_buf())));
 }
 
 #[test]
@@ -357,15 +363,11 @@ fn the_cause_of_each_refusal_survives_being_combined_with_the_others() {
     assert_eq!(*required, BUILD_GENERATION.stepped_by(1));
 }
 
-fn temporary_checkout(name: &str) -> PathBuf {
-    let checkout = env::temp_dir()
-        .join("dotfiles_configuration_source_tests")
-        .join(process::id().to_string())
-        .join(name);
-    let _ = fs::remove_dir_all(&checkout);
-    fs::create_dir_all(checkout.join(".git")).unwrap();
-    fs::create_dir_all(checkout.join("config")).unwrap();
-    checkout
+fn temporary_checkout() -> TempDir {
+    let temporary = tempfile::tempdir().unwrap();
+    fs::create_dir(temporary.path().join(".git")).unwrap();
+    fs::create_dir(temporary.path().join("config")).unwrap();
+    temporary
 }
 
 fn write_configuration(checkout: &Path, file_name: &str, applies_to: &str, resources: &str) {
@@ -459,8 +461,9 @@ fn a_directory_not_spelled_in_utf8() -> PathBuf {
 #[cfg(windows)]
 #[tokio::test]
 async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
-    let checkout = temporary_checkout("a_repositories_root_naming_no_drive");
-    write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
 
     let error = load_desired_state(
         &[ConfigurationSource::LocalDirectory(absolute(
@@ -482,9 +485,10 @@ async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
 
 #[tokio::test]
 async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
-    let checkout = temporary_checkout("unrenderable_manifest");
-    write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
-    write_configuration(&checkout, "personal.dotconfig.json", "personal", "");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
+    write_configuration(checkout, "personal.dotconfig.json", "personal", "");
 
     let error = load_desired_state(
         &[ConfigurationSource::LocalDirectory(absolute(
@@ -506,21 +510,22 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
 
 #[tokio::test]
 async fn configurations_in_a_directory_are_read_in_a_stable_order() {
-    let checkout = temporary_checkout("stable_order");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     write_configuration(
-        &checkout,
+        checkout,
         "b_second.dotconfig.json",
         "everywhere",
         &command("second"),
     );
     write_configuration(
-        &checkout,
+        checkout,
         "a_first.dotconfig.json",
         "personal",
         &command("first"),
     );
 
-    let desired_state = load_from(&checkout, MachineClass::Personal).await.unwrap();
+    let desired_state = load_from(checkout, MachineClass::Personal).await.unwrap();
 
     assert_eq!(
         rendered_other_than_what_every_change_set_carries(&desired_state),
@@ -530,27 +535,28 @@ async fn configurations_in_a_directory_are_read_in_a_stable_order() {
 
 #[tokio::test]
 async fn a_directory_holding_a_configuration_for_another_machine_contributes_none_of_it() {
-    let checkout = temporary_checkout("another_machine");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     write_configuration(
-        &checkout,
+        checkout,
         "everywhere.dotconfig.json",
         "everywhere",
         &command("for every machine"),
     );
     write_configuration(
-        &checkout,
+        checkout,
         "personal.dotconfig.json",
         "personal",
         &command("for a personal machine"),
     );
     write_configuration(
-        &checkout,
+        checkout,
         "work.dotconfig.json",
         "work",
         &command("for a work machine"),
     );
 
-    let desired_state = load_from(&checkout, MachineClass::Personal).await.unwrap();
+    let desired_state = load_from(checkout, MachineClass::Personal).await.unwrap();
 
     assert!(
         !rendered_other_than_what_every_change_set_carries(&desired_state)
@@ -562,15 +568,16 @@ async fn a_directory_holding_a_configuration_for_another_machine_contributes_non
 
 #[tokio::test]
 async fn a_file_without_the_configuration_suffix_is_not_read_at_all() {
-    let checkout = temporary_checkout("unsuffixed_file");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     write_configuration(
-        &checkout,
+        checkout,
         "everywhere.dotconfig.json",
         "everywhere",
         &command("declared"),
     );
     write_configuration(
-        &checkout,
+        checkout,
         "personal.dotconfig.json",
         "personal",
         &command("also declared"),
@@ -578,7 +585,7 @@ async fn a_file_without_the_configuration_suffix_is_not_read_at_all() {
     let mut readme = File::create(checkout.join("config").join("README.md")).unwrap();
     readme.write_all(b"These are the configurations.").unwrap();
 
-    let desired_state = load_from(&checkout, MachineClass::Personal).await.unwrap();
+    let desired_state = load_from(checkout, MachineClass::Personal).await.unwrap();
 
     assert_eq!(
         rendered_other_than_what_every_change_set_carries(&desired_state),
@@ -591,23 +598,25 @@ async fn a_file_without_the_configuration_suffix_is_not_read_at_all() {
 
 #[tokio::test]
 async fn a_source_holding_configurations_for_every_machine_and_for_work_loads() {
-    let checkout = temporary_checkout("two_classes");
-    write_configuration(&checkout, "everywhere.dotconfig.json", "everywhere", "");
-    write_configuration(&checkout, "work.dotconfig.json", "work", "");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
+    write_configuration(checkout, "work.dotconfig.json", "work", "");
 
-    let loaded = load_from(&checkout, MachineClass::Work).await;
+    let loaded = load_from(checkout, MachineClass::Work).await;
 
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
 
 #[tokio::test]
 async fn a_configuration_in_the_superseded_format_is_rejected_by_file_name() {
-    let checkout = temporary_checkout("superseded_format");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     let mut file = File::create(checkout.join("config").join("everywhere.dotconfig.json")).unwrap();
     file.write_all(br#"{ "version": "0.1.0", "clone_config": {}, "items": [] }"#)
         .unwrap();
 
-    let error = load_from(&checkout, MachineClass::Personal)
+    let error = load_from(checkout, MachineClass::Personal)
         .await
         .unwrap_err();
 
@@ -640,7 +649,8 @@ fn alices_dotfiles() -> GitHubRepository {
 
 #[test]
 fn a_local_source_reads_an_estate_from_the_folder_in_its_checkout() {
-    let checkout = temporary_checkout("estate_in_checkout");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     fs::create_dir_all(checkout.join("estates").join("personal")).unwrap();
     let file = checkout
         .join("estates")
@@ -652,7 +662,7 @@ fn a_local_source_reads_an_estate_from_the_folder_in_its_checkout() {
     )
     .unwrap();
 
-    let estate = estate_in_checkout(&personal_estate(), &absolute(checkout.clone())).unwrap();
+    let estate = estate_in_checkout(&personal_estate(), &absolute(checkout.to_path_buf())).unwrap();
 
     assert_eq!(keyed_owners(&estate), vec!["Alice", "AliceTools"]);
     assert_eq!(estate.file, EstateFileName::from(file.as_path()));
@@ -660,10 +670,12 @@ fn a_local_source_reads_an_estate_from_the_folder_in_its_checkout() {
 
 #[test]
 fn a_local_source_whose_estate_folder_holds_no_estate_file_names_the_file_it_could_not_read() {
-    let checkout = temporary_checkout("estate_file_absent");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     fs::create_dir_all(checkout.join("estates").join("personal")).unwrap();
 
-    let failure = estate_in_checkout(&personal_estate(), &absolute(checkout.clone())).unwrap_err();
+    let failure =
+        estate_in_checkout(&personal_estate(), &absolute(checkout.to_path_buf())).unwrap_err();
 
     let SourceFailure::Environment(EnvironmentFailure::LocalRead { path, .. }) = failure else {
         panic!("expected the estate file to be unreadable, got: {failure:?}");
@@ -679,9 +691,11 @@ fn a_local_source_whose_estate_folder_holds_no_estate_file_names_the_file_it_cou
 
 #[test]
 fn a_local_source_whose_estate_folder_is_absent_names_the_file_it_could_not_read() {
-    let checkout = temporary_checkout("estate_folder_absent");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
 
-    let failure = estate_in_checkout(&personal_estate(), &absolute(checkout.clone())).unwrap_err();
+    let failure =
+        estate_in_checkout(&personal_estate(), &absolute(checkout.to_path_buf())).unwrap_err();
 
     let SourceFailure::Environment(EnvironmentFailure::LocalRead { path, .. }) = failure else {
         panic!("expected the estate file to be unreadable, got: {failure:?}");
@@ -1026,7 +1040,8 @@ fn manifest_written_by(desired_state: &DesiredState) -> serde_json::Value {
 
 #[tokio::test]
 async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
-    let checkout = temporary_checkout("a_version_2_manifest");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
     let estate = checkout.join("estates").join("personal");
     fs::create_dir_all(&estate).unwrap();
     fs::write(
@@ -1035,7 +1050,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
     )
     .unwrap();
     write_configuration_declaring(
-        &checkout,
+        checkout,
         "everywhere.dotconfig.json",
         "everywhere",
         r#""slots_per_bank": 3,
@@ -1082,11 +1097,12 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
 
 #[tokio::test]
 async fn a_set_declaring_no_slots_per_bank_is_refused_at_load() {
-    let checkout = temporary_checkout("a_set_declaring_no_slots_per_bank_is_refused_at_load");
-    write_configuration_declaring(&checkout, "everywhere.dotconfig.json", "everywhere", "", "");
-    write_configuration_declaring(&checkout, "personal.dotconfig.json", "personal", "", "");
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration_declaring(checkout, "everywhere.dotconfig.json", "everywhere", "", "");
+    write_configuration_declaring(checkout, "personal.dotconfig.json", "personal", "", "");
 
-    let error = load_from(&checkout, MachineClass::Personal)
+    let error = load_from(checkout, MachineClass::Personal)
         .await
         .unwrap_err();
 

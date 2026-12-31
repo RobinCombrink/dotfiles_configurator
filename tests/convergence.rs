@@ -68,12 +68,10 @@ use {
     std::{
         cell::Cell,
         collections::{BTreeMap, BTreeSet},
-        env, fs,
+        fs,
         num::NonZeroU32,
         path::{Path, PathBuf},
-        process,
         str::FromStr,
-        sync::atomic::{AtomicUsize, Ordering},
     },
     tempfile::TempDir,
     url::Url,
@@ -119,6 +117,7 @@ struct MachineWorld {
     named_sources: Vec<ConfigurationSource>,
     planned_run: Option<PlannedRun>,
     log_directory: TempDir,
+    checkouts: TempDir,
     report: Option<RunReport>,
     screen: CapturedScreen,
 }
@@ -166,6 +165,7 @@ impl MachineWorld {
             named_sources: Vec::new(),
             planned_run: None,
             log_directory: tempfile::tempdir().expect("a directory to write run logs into"),
+            checkouts: tempfile::tempdir().expect("a directory to write checkouts into"),
             report: None,
             screen: CapturedScreen::default(),
         }
@@ -2709,6 +2709,7 @@ async fn alice_plans_her_configurations_for_a_personal_machine(world: &mut Machi
 fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<ConfigurationSource> {
     let documents = declaring_slots_where_none_do(&world.documents, &world.employers_documents);
     let directory = write_configurations(
+        world.checkouts.path(),
         &documents,
         &world.stray_file_names,
         world.configurations_are_inside_a_checkout,
@@ -2748,6 +2749,7 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
     let mut sources = vec![first_source];
     if !world.employers_documents.is_empty() {
         sources.push(named_in_full(write_configurations(
+            world.checkouts.path(),
             &world.employers_documents,
             &[],
             true,
@@ -2869,18 +2871,14 @@ fn declaring_slots_where_none_do(documents: &[String], others: &[String]) -> Vec
 }
 
 fn write_configurations(
+    beneath: &Path,
     documents: &[String],
     stray_file_names: &[String],
     inside_a_checkout: bool,
 ) -> PathBuf {
-    static NEXT_CHECKOUT_NUMBER: AtomicUsize = AtomicUsize::new(0);
-
-    let checkout = env::temp_dir().join(format!(
-        "dotfiles_loading_scenarios/{}/{}",
-        process::id(),
-        NEXT_CHECKOUT_NUMBER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = fs::remove_dir_all(&checkout);
+    let checkout = tempfile::tempdir_in(beneath)
+        .expect("a directory to write a checkout into")
+        .keep();
     let directory = checkout.join("config");
     fs::create_dir_all(&directory).unwrap();
     if inside_a_checkout {
