@@ -92,56 +92,31 @@ impl Display for NamedAssets<'_> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum ReleaseReadFailure {
+    #[error(
+        "{account} could not be handed to a client reading the latest release of {repository}: \
+         {cause}"
+    )]
     ClientRefused {
         repository: GitHubRepository,
         account: Account,
         cause: String,
     },
+    #[error("Could not read the latest release of {repository}: {error}")]
     Unasked {
         repository: GitHubRepository,
+        #[source]
         error: Arc<octocrab::Error>,
     },
+    #[error(
+        "the latest release of {repository} is tagged {tag:?}, which is not a version; a version \
+         starts with a digit"
+    )]
     TaggedAnUnreadableVersion {
         repository: GitHubRepository,
         tag: String,
     },
-}
-
-impl Display for ReleaseReadFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ReleaseReadFailure::ClientRefused {
-                repository,
-                account,
-                cause,
-            } => write!(
-                formatter,
-                "{account} could not be handed to a client reading the latest release of \
-                 {repository}: {cause}"
-            ),
-            ReleaseReadFailure::Unasked { repository, error } => write!(
-                formatter,
-                "Could not read the latest release of {repository}: {error}"
-            ),
-            ReleaseReadFailure::TaggedAnUnreadableVersion { repository, tag } => write!(
-                formatter,
-                "the latest release of {repository} is tagged {tag:?}, which is not a version; a \
-                 version starts with a digit"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ReleaseReadFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            ReleaseReadFailure::Unasked { error, .. } => Some(error.as_ref()),
-            ReleaseReadFailure::ClientRefused { .. }
-            | ReleaseReadFailure::TaggedAnUnreadableVersion { .. } => None,
-        }
-    }
 }
 
 #[cfg(test)]

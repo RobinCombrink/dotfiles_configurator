@@ -844,12 +844,23 @@ pub struct Claim {
 }
 
 // ADR 0025
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Unplaced {
+    #[error(
+        "{configuration} is read from {repository}, whose owner {owner} is in no estate, so there \
+         is no estate root to clone it into. Key {owner} in an estate's owners.",
+        owner = .repository.owner
+    )]
     Source {
         configuration: ConfigurationName,
         repository: GitHubRepository,
     },
+    #[error(
+        "{configuration} declares {declared}, whose owner {owner} is in no estate, and declares \
+         no estate of its own to clone {repository} into. Key {owner} in an estate's owners, or \
+         declare an estate in {configuration}.",
+        owner = .repository.owner
+    )]
     Declared {
         configuration: ConfigurationName,
         declared: String,
@@ -857,67 +868,20 @@ pub enum Unplaced {
     },
 }
 
-impl Display for Unplaced {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Unplaced::Source {
-                configuration,
-                repository,
-            } => write!(
-                formatter,
-                "{configuration} is read from {repository}, whose owner {} is in no estate, so \
-                 there is no estate root to clone it into. Key {} in an estate's owners.",
-                repository.owner, repository.owner
-            ),
-            Unplaced::Declared {
-                configuration,
-                declared,
-                repository,
-            } => write!(
-                formatter,
-                "{configuration} declares {declared}, whose owner {} is in no estate, and \
-                 declares no estate of its own to clone {repository} into. Key {} in an \
-                 estate's owners, or declare an estate in {configuration}.",
-                repository.owner, repository.owner
-            ),
-        }
-    }
-}
-
-impl std::error::Error for Unplaced {}
-
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Irreconcilable {
+    #[error(
+        "{} and {} make conflicting claims on {identity}. No machine could satisfy both:\n  {}\n  {}",
+        .second.by, .first.by, .first.resource, .second.resource
+    )]
     ConflictingClaims {
         identity: Identity,
         first: Box<Claim>,
         second: Box<Claim>,
     },
+    #[error("The machine manifest could not be written out: {0}")]
     UnrenderableManifest(serde_json::Error),
 }
-
-impl Display for Irreconcilable {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Irreconcilable::ConflictingClaims {
-                identity,
-                first,
-                second,
-            } => write!(
-                formatter,
-                "{} and {} make conflicting claims on {identity}. No machine could satisfy \
-                 both:\n  {}\n  {}",
-                second.by, first.by, first.resource, second.resource
-            ),
-            Irreconcilable::UnrenderableManifest(failure) => write!(
-                formatter,
-                "The machine manifest could not be written out: {failure}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for Irreconcilable {}
 
 const THIS_BUILD: &str = "this build";
 

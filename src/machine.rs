@@ -19,7 +19,6 @@ use {
     std::{
         collections::BTreeMap,
         convert::Infallible,
-        error::Error,
         fmt::Display,
         io,
         path::{Path, PathBuf},
@@ -128,9 +127,11 @@ impl Display for FailedExit {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{program} could not be run: {error}")]
 pub struct ProgramStartFailure {
     pub program: PathBuf,
+    #[source]
     pub error: Arc<io::Error>,
 }
 
@@ -143,57 +144,21 @@ impl ProgramStartFailure {
     }
 }
 
-impl Display for ProgramStartFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{} could not be run: {}",
-            self.program.display(),
-            self.error
-        )
-    }
-}
-
-impl Error for ProgramStartFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.error.as_ref())
-    }
-}
-
 pub const VERSION_REPORT_DEADLINE: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum VersionReportFailure {
-    NotStarted(ProgramStartFailure),
+    #[error("{0}")]
+    NotStarted(#[source] ProgramStartFailure),
+    #[error("{program} had not finished after {} seconds and was stopped", .waited.as_secs())]
     Unfinished { program: PathBuf, waited: Duration },
 }
 
-impl Display for VersionReportFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            VersionReportFailure::NotStarted(failure) => Display::fmt(failure, formatter),
-            VersionReportFailure::Unfinished { program, waited } => write!(
-                formatter,
-                "{} had not finished after {} seconds and was stopped",
-                program.display(),
-                waited.as_secs()
-            ),
-        }
-    }
-}
-
-impl Error for VersionReportFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            VersionReportFailure::NotStarted(failure) => Some(failure),
-            VersionReportFailure::Unfinished { .. } => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{path} could not be read: {error}")]
 pub struct FileReadFailure {
     pub path: PathBuf,
+    #[source]
     pub error: Arc<io::Error>,
 }
 
@@ -203,23 +168,6 @@ impl FileReadFailure {
             path: path.to_path_buf(),
             error: Arc::new(error),
         }
-    }
-}
-
-impl Display for FileReadFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{} could not be read: {}",
-            self.path.display(),
-            self.error
-        )
-    }
-}
-
-impl Error for FileReadFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.error.as_ref())
     }
 }
 

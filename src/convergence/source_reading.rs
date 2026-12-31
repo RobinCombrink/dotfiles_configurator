@@ -16,95 +16,28 @@ use {
     std::{fmt::Display, path::PathBuf},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum ReadFailure {
-    Workspace(WorkspaceReadFailure),
-    Dart(DartReadFailure),
-    Fvm(FvmReadFailure),
-    Registry(RegistryReadFailure),
-    Release(ReleaseReadFailure),
-    CrateIndex(CrateIndexReadFailure),
-    Clone(CloneReadFailure),
-    ProgramStart(ProgramStartFailure),
-    FileRead(FileReadFailure),
-    VersionReport(VersionReportFailure),
-}
-
-impl From<WorkspaceReadFailure> for ReadFailure {
-    fn from(failure: WorkspaceReadFailure) -> Self {
-        Self::Workspace(failure)
-    }
-}
-
-impl From<DartReadFailure> for ReadFailure {
-    fn from(failure: DartReadFailure) -> Self {
-        Self::Dart(failure)
-    }
-}
-
-impl From<FvmReadFailure> for ReadFailure {
-    fn from(failure: FvmReadFailure) -> Self {
-        Self::Fvm(failure)
-    }
-}
-
-impl From<RegistryReadFailure> for ReadFailure {
-    fn from(failure: RegistryReadFailure) -> Self {
-        Self::Registry(failure)
-    }
-}
-
-impl From<ReleaseReadFailure> for ReadFailure {
-    fn from(failure: ReleaseReadFailure) -> Self {
-        Self::Release(failure)
-    }
-}
-
-impl From<CrateIndexReadFailure> for ReadFailure {
-    fn from(failure: CrateIndexReadFailure) -> Self {
-        Self::CrateIndex(failure)
-    }
-}
-
-impl From<CloneReadFailure> for ReadFailure {
-    fn from(failure: CloneReadFailure) -> Self {
-        Self::Clone(failure)
-    }
-}
-
-impl From<ProgramStartFailure> for ReadFailure {
-    fn from(failure: ProgramStartFailure) -> Self {
-        Self::ProgramStart(failure)
-    }
-}
-
-impl From<FileReadFailure> for ReadFailure {
-    fn from(failure: FileReadFailure) -> Self {
-        Self::FileRead(failure)
-    }
-}
-
-impl From<VersionReportFailure> for ReadFailure {
-    fn from(failure: VersionReportFailure) -> Self {
-        Self::VersionReport(failure)
-    }
-}
-
-impl Display for ReadFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ReadFailure::Workspace(failure) => Display::fmt(failure, formatter),
-            ReadFailure::Dart(failure) => Display::fmt(failure, formatter),
-            ReadFailure::Fvm(failure) => Display::fmt(failure, formatter),
-            ReadFailure::Registry(failure) => Display::fmt(failure, formatter),
-            ReadFailure::Release(failure) => Display::fmt(failure, formatter),
-            ReadFailure::CrateIndex(failure) => Display::fmt(failure, formatter),
-            ReadFailure::Clone(failure) => Display::fmt(failure, formatter),
-            ReadFailure::ProgramStart(failure) => Display::fmt(failure, formatter),
-            ReadFailure::FileRead(failure) => Display::fmt(failure, formatter),
-            ReadFailure::VersionReport(failure) => Display::fmt(failure, formatter),
-        }
-    }
+    #[error(transparent)]
+    Workspace(#[from] WorkspaceReadFailure),
+    #[error(transparent)]
+    Dart(#[from] DartReadFailure),
+    #[error(transparent)]
+    Fvm(#[from] FvmReadFailure),
+    #[error(transparent)]
+    Registry(#[from] RegistryReadFailure),
+    #[error(transparent)]
+    Release(#[from] ReleaseReadFailure),
+    #[error(transparent)]
+    CrateIndex(#[from] CrateIndexReadFailure),
+    #[error(transparent)]
+    Clone(#[from] CloneReadFailure),
+    #[error(transparent)]
+    ProgramStart(#[from] ProgramStartFailure),
+    #[error(transparent)]
+    FileRead(#[from] FileReadFailure),
+    #[error(transparent)]
+    VersionReport(#[from] VersionReportFailure),
 }
 
 #[derive(Debug, Clone)]

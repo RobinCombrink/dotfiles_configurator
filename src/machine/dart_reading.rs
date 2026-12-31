@@ -6,7 +6,6 @@ use {
     git_reading::Unreadable,
     std::{
         collections::BTreeMap,
-        error::Error,
         fmt::{Display, Formatter},
         path::{Path, PathBuf},
         sync::Arc,
@@ -23,9 +22,11 @@ pub struct DartMirrors {
     unread: Option<UnreadMirror>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("which repository {mirror} is a copy of could not be told: {failure}")]
 pub struct UnreadMirror {
     pub mirror: PathBuf,
+    #[source]
     pub failure: Arc<Unreadable>,
 }
 
@@ -69,50 +70,66 @@ impl DartMirrors {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum DartReadFailure {
-    FileRead(FileReadFailure),
-    ProgramStart(ProgramStartFailure),
+    #[error(transparent)]
+    FileRead(#[from] FileReadFailure),
+    #[error(transparent)]
+    ProgramStart(#[from] ProgramStartFailure),
+    #[error("{pubspec} could not be read as a pubspec: {error}")]
     PubspecUnparsed {
         pubspec: PathBuf,
+        #[source]
         error: Arc<serde_saphyr::Error>,
     },
+    #[error("{lock} could not be read as a lock file: {error}")]
     LockUnparsed {
         lock: PathBuf,
+        #[source]
         error: Arc<serde_saphyr::Error>,
     },
+    #[error("{lock} holds no entry for {package}")]
     LockHoldsNoEntry {
         lock: PathBuf,
         package: DartPackageName,
     },
+    #[error("{count} copies of {url} sit under {mirrors}, so which one pub reads cannot be told")]
     SeveralMirrors {
         count: usize,
         url: GitRemoteUrl,
         mirrors: PathBuf,
     },
+    #[error(transparent)]
     MirrorUnread(UnreadMirror),
+    #[error("git ls-remote in {mirror} {failure}. {} {url}", ROUTING_REMEDY)]
     OriginUnlisted {
         mirror: PathBuf,
         url: GitRemoteUrl,
         failure: FailedExit,
     },
+    #[error("git fetch in {mirror} {failure}. {} {url}", ROUTING_REMEDY)]
     OriginUnfetched {
         mirror: PathBuf,
         url: GitRemoteUrl,
         failure: FailedExit,
     },
+    #[error("origin answered for {reference} with {listed:?}, which is not a full commit")]
     OriginAnsweredAnUnreadableCommit {
         reference: GitReferenceName,
         listed: String,
     },
+    #[error("origin {url} holds no reference named {reference}")]
     OriginHoldsNoReference {
         url: GitRemoteUrl,
         reference: GitReferenceName,
     },
+    #[error("in {mirror}, {failure}")]
     TreeUnread {
         mirror: PathBuf,
+        #[source]
         failure: Arc<Unreadable>,
     },
+    #[error("{mirror} holds no directory {path} at {commit}")]
     MirrorHoldsNoDirectory {
         mirror: PathBuf,
         commit: GitCommit,
@@ -120,116 +137,8 @@ pub enum DartReadFailure {
     },
 }
 
-impl From<FileReadFailure> for DartReadFailure {
-    fn from(failure: FileReadFailure) -> Self {
-        DartReadFailure::FileRead(failure)
-    }
-}
-
-impl From<ProgramStartFailure> for DartReadFailure {
-    fn from(failure: ProgramStartFailure) -> Self {
-        DartReadFailure::ProgramStart(failure)
-    }
-}
-
 const ROUTING_REMEDY: &str =
     "Check that the shared .gitconfig routes the pub cache to an account that can read";
-
-impl Display for DartReadFailure {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DartReadFailure::FileRead(failure) => Display::fmt(failure, formatter),
-            DartReadFailure::ProgramStart(failure) => Display::fmt(failure, formatter),
-            DartReadFailure::PubspecUnparsed { pubspec, error } => write!(
-                formatter,
-                "{} could not be read as a pubspec: {error}",
-                pubspec.display()
-            ),
-            DartReadFailure::LockUnparsed { lock, error } => write!(
-                formatter,
-                "{} could not be read as a lock file: {error}",
-                lock.display()
-            ),
-            DartReadFailure::LockHoldsNoEntry { lock, package } => {
-                write!(formatter, "{} holds no entry for {package}", lock.display())
-            }
-            DartReadFailure::SeveralMirrors {
-                count,
-                url,
-                mirrors,
-            } => write!(
-                formatter,
-                "{count} copies of {url} sit under {}, so which one pub reads cannot be told",
-                mirrors.display()
-            ),
-            DartReadFailure::MirrorUnread(UnreadMirror { mirror, failure }) => write!(
-                formatter,
-                "which repository {} is a copy of could not be told: {failure}",
-                mirror.display()
-            ),
-            DartReadFailure::OriginUnlisted {
-                mirror,
-                url,
-                failure,
-            } => write!(
-                formatter,
-                "git ls-remote in {} {failure}. {ROUTING_REMEDY} {url}",
-                mirror.display()
-            ),
-            DartReadFailure::OriginUnfetched {
-                mirror,
-                url,
-                failure,
-            } => write!(
-                formatter,
-                "git fetch in {} {failure}. {ROUTING_REMEDY} {url}",
-                mirror.display()
-            ),
-            DartReadFailure::OriginAnsweredAnUnreadableCommit { reference, listed } => write!(
-                formatter,
-                "origin answered for {reference} with {listed:?}, which is not a full commit"
-            ),
-            DartReadFailure::OriginHoldsNoReference { url, reference } => {
-                write!(
-                    formatter,
-                    "origin {url} holds no reference named {reference}"
-                )
-            }
-            DartReadFailure::TreeUnread { mirror, failure } => {
-                write!(formatter, "in {}, {failure}", mirror.display())
-            }
-            DartReadFailure::MirrorHoldsNoDirectory {
-                mirror,
-                commit,
-                path,
-            } => write!(
-                formatter,
-                "{} holds no directory {path} at {commit}",
-                mirror.display()
-            ),
-        }
-    }
-}
-
-impl Error for DartReadFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            DartReadFailure::FileRead(failure) => failure.source(),
-            DartReadFailure::ProgramStart(failure) => failure.source(),
-            DartReadFailure::PubspecUnparsed { error, .. }
-            | DartReadFailure::LockUnparsed { error, .. } => Some(error.as_ref()),
-            DartReadFailure::MirrorUnread(UnreadMirror { failure, .. })
-            | DartReadFailure::TreeUnread { failure, .. } => Some(failure.as_ref()),
-            DartReadFailure::LockHoldsNoEntry { .. }
-            | DartReadFailure::SeveralMirrors { .. }
-            | DartReadFailure::OriginUnlisted { .. }
-            | DartReadFailure::OriginUnfetched { .. }
-            | DartReadFailure::OriginAnsweredAnUnreadableCommit { .. }
-            | DartReadFailure::OriginHoldsNoReference { .. }
-            | DartReadFailure::MirrorHoldsNoDirectory { .. } => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DartLocations {

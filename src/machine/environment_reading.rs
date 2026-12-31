@@ -1,11 +1,11 @@
 #[cfg(target_family = "windows")]
-use {configuration::VariableName, std::sync::Arc};
+use {
+    configuration::VariableName,
+    std::{fmt::Display, sync::Arc},
+};
 use {
     configuration::{VariableValue, path_folding},
-    std::{
-        fmt::Display,
-        path::{Path, PathBuf},
-    },
+    std::path::{Path, PathBuf},
 };
 
 const SEPARATOR: char = ';';
@@ -81,65 +81,34 @@ impl Display for RegistryValueName {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum RegistryReadFailure {
     #[cfg(target_family = "windows")]
+    #[error("{key} could not be opened to read: {error}")]
     KeyUnopened {
         key: RegistryKey,
+        #[source]
         error: Arc<windows_result::Error>,
     },
     #[cfg(target_family = "windows")]
+    #[error("{value} could not be read from {key}: {error}")]
     ValueUnread {
         key: RegistryKey,
         value: RegistryValueName,
+        #[source]
         error: Arc<windows_result::Error>,
     },
     #[cfg(target_family = "windows")]
+    #[error("{key} stores {value} as something other than text: {error}")]
     ValueNotText {
         key: RegistryKey,
         value: RegistryValueName,
+        #[source]
         error: Arc<windows_result::Error>,
     },
     #[cfg(target_family = "unix")]
+    #[error("An environment variable is held in the Windows registry, and this machine has none")]
     NoRegistry,
-}
-
-impl Display for RegistryReadFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            #[cfg(target_family = "windows")]
-            RegistryReadFailure::KeyUnopened { key, error } => {
-                write!(formatter, "{key} could not be opened to read: {error}")
-            }
-            #[cfg(target_family = "windows")]
-            RegistryReadFailure::ValueUnread { key, value, error } => {
-                write!(formatter, "{value} could not be read from {key}: {error}")
-            }
-            #[cfg(target_family = "windows")]
-            RegistryReadFailure::ValueNotText { key, value, error } => write!(
-                formatter,
-                "{key} stores {value} as something other than text: {error}"
-            ),
-            #[cfg(target_family = "unix")]
-            RegistryReadFailure::NoRegistry => formatter.write_str(
-                "An environment variable is held in the Windows registry, and this machine has \
-                 none",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for RegistryReadFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            #[cfg(target_family = "windows")]
-            RegistryReadFailure::KeyUnopened { error, .. }
-            | RegistryReadFailure::ValueUnread { error, .. }
-            | RegistryReadFailure::ValueNotText { error, .. } => Some(error.as_ref()),
-            #[cfg(target_family = "unix")]
-            RegistryReadFailure::NoRegistry => None,
-        }
-    }
 }
 
 // ADR 0017

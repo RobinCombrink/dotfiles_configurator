@@ -2,98 +2,49 @@ use {
     configuration::{CrateName, CrateVersion},
     reqwest::StatusCode,
     serde::Deserialize,
-    std::{fmt::Display, sync::Arc},
+    std::sync::Arc,
 };
 
 pub const SPARSE_INDEX: &str = "https://index.crates.io";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum CrateIndexReadFailure {
+    #[error("Could not ask crates.io for {crate_name}: {error}")]
     Unasked {
         crate_name: CrateName,
+        #[source]
         error: Arc<reqwest::Error>,
     },
-    NoCrateNamed {
-        crate_name: CrateName,
-    },
+    #[error("crates.io holds no crate named {crate_name}")]
+    NoCrateNamed { crate_name: CrateName },
+    #[error("crates.io refused to list {crate_name}: {status}")]
     Refused {
         crate_name: CrateName,
         status: StatusCode,
     },
+    #[error("Could not read what crates.io lists for {crate_name}: {error}")]
     ListingUnread {
         crate_name: CrateName,
+        #[source]
         error: Arc<reqwest::Error>,
     },
+    #[error("the crates.io index entry for {crate_name} could not be read: {error}")]
     EntryUnparsed {
         crate_name: CrateName,
+        #[source]
         error: Arc<serde_json::Error>,
     },
+    #[error(
+        "the crates.io index lists {crate_name} at {listed:?}, which is not a version: {error}"
+    )]
     ListsAnUnreadableVersion {
         crate_name: CrateName,
         listed: String,
+        #[source]
         error: Arc<semver::Error>,
     },
-    NoRelease {
-        crate_name: CrateName,
-    },
-}
-
-impl Display for CrateIndexReadFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CrateIndexReadFailure::Unasked { crate_name, error } => {
-                write!(
-                    formatter,
-                    "Could not ask crates.io for {crate_name}: {error}"
-                )
-            }
-            CrateIndexReadFailure::NoCrateNamed { crate_name } => {
-                write!(formatter, "crates.io holds no crate named {crate_name}")
-            }
-            CrateIndexReadFailure::Refused { crate_name, status } => {
-                write!(
-                    formatter,
-                    "crates.io refused to list {crate_name}: {status}"
-                )
-            }
-            CrateIndexReadFailure::ListingUnread { crate_name, error } => write!(
-                formatter,
-                "Could not read what crates.io lists for {crate_name}: {error}"
-            ),
-            CrateIndexReadFailure::EntryUnparsed { crate_name, error } => write!(
-                formatter,
-                "the crates.io index entry for {crate_name} could not be read: {error}"
-            ),
-            CrateIndexReadFailure::ListsAnUnreadableVersion {
-                crate_name,
-                listed,
-                error,
-            } => write!(
-                formatter,
-                "the crates.io index lists {crate_name} at {listed:?}, which is not a version: \
-                 {error}"
-            ),
-            CrateIndexReadFailure::NoRelease { crate_name } => write!(
-                formatter,
-                "crates.io lists no release of {crate_name} that is neither yanked nor a \
-                 pre-release"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for CrateIndexReadFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            CrateIndexReadFailure::Unasked { error, .. }
-            | CrateIndexReadFailure::ListingUnread { error, .. } => Some(error.as_ref()),
-            CrateIndexReadFailure::EntryUnparsed { error, .. } => Some(error.as_ref()),
-            CrateIndexReadFailure::ListsAnUnreadableVersion { error, .. } => Some(error.as_ref()),
-            CrateIndexReadFailure::NoCrateNamed { .. }
-            | CrateIndexReadFailure::Refused { .. }
-            | CrateIndexReadFailure::NoRelease { .. } => None,
-        }
-    }
+    #[error("crates.io lists no release of {crate_name} that is neither yanked nor a pre-release")]
+    NoRelease { crate_name: CrateName },
 }
 
 /// The file of the crates.io sparse index that lists every published version of a crate.

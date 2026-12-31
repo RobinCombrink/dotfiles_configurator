@@ -3,35 +3,22 @@ use {
     configuration::FlutterVersion,
     serde::Deserialize,
     std::{
-        error::Error,
         fmt::{Display, Formatter},
         path::PathBuf,
         sync::Arc,
     },
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error(
+    "the answer of `{} {}` could not be decoded: {error}",
+    .invocation.tool(),
+    .invocation.arguments().join(" ")
+)]
 pub struct FvmReadFailure {
     pub invocation: ReadInvocation,
+    #[source]
     pub error: Arc<serde_json::Error>,
-}
-
-impl Display for FvmReadFailure {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "the answer of `{} {}` could not be decoded: {}",
-            self.invocation.tool(),
-            self.invocation.arguments().join(" "),
-            self.error
-        )
-    }
-}
-
-impl Error for FvmReadFailure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.error.as_ref())
-    }
 }
 
 #[derive(Debug, Deserialize)]
