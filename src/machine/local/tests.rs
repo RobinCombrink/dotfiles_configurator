@@ -1586,3 +1586,59 @@ async fn an_account_signed_in_again_reads_github_through_a_new_client() {
 
     assert!(!Arc::ptr_eq(&before, &after));
 }
+
+const HELD_BINARY: &[u8] =
+    b"the gh binary, long enough to be worth compressing, compressing, compressing";
+
+#[derive(Debug, Clone)]
+enum ArchiveDamage {
+    CutOff(proptest::sample::Index),
+    Flipped(proptest::sample::Index, u8),
+}
+
+impl ArchiveDamage {
+    fn done_to(&self, archive_path: &Path) {
+        let mut bytes = fs::read(archive_path).unwrap();
+        match self {
+            Self::CutOff(at) => bytes.truncate(at.index(bytes.len())),
+            Self::Flipped(at, bits) => {
+                let at = at.index(bytes.len());
+                bytes[at] ^= bits;
+            }
+        }
+        fs::write(archive_path, bytes).unwrap();
+    }
+}
+
+fn archive_damage() -> impl proptest::strategy::Strategy<Value = ArchiveDamage> {
+    use proptest::prelude::*;
+    prop_oneof![
+        any::<prop::sample::Index>().prop_map(ArchiveDamage::CutOff),
+        (any::<prop::sample::Index>(), 1..=u8::MAX)
+            .prop_map(|(at, bits)| ArchiveDamage::Flipped(at, bits)),
+    ]
+}
+
+proptest::proptest! {
+    #[test]
+    fn a_damaged_gh_tarball_never_yields_another_binary(damage in archive_damage()) {
+        let directory = tempfile::tempdir().unwrap();
+        let archive_path = tarball_holding(directory.path(), &[("gh/bin/gh", HELD_BINARY)]);
+        damage.done_to(&archive_path);
+
+        if let Ok(contents) = gh_out_of(&archive_path) {
+            proptest::prop_assert_eq!(contents, HELD_BINARY);
+        }
+    }
+
+    #[test]
+    fn a_damaged_release_archive_never_yields_another_binary(damage in archive_damage()) {
+        let directory = tempfile::tempdir().unwrap();
+        let archive_path = archive_holding(directory.path(), &[("tool.exe", HELD_BINARY)]);
+        damage.done_to(&archive_path);
+
+        if let Ok(contents) = read_archive_entry(&archive_path, &entry("tool.exe")) {
+            proptest::prop_assert_eq!(contents, HELD_BINARY);
+        }
+    }
+}

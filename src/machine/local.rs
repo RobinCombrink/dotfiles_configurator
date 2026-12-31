@@ -1642,18 +1642,21 @@ fn gh_out_of(archive_path: &Path) -> Result<Vec<u8>> {
     let unheld = || anyhow!("{} holds no bin/gh", archive_path.display());
     if archive_path.to_string_lossy().ends_with(".tar.gz") {
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        let mut held = None;
         for entry in archive
             .entries()
             .with_context(|| format!("Could not read {} as a tarball", archive_path.display()))?
         {
             let mut entry = entry?;
-            if is_gh_entry(&entry.path()?.to_string_lossy()) {
+            if held.is_none() && is_gh_entry(&entry.path()?.to_string_lossy()) {
                 let mut contents = Vec::new();
                 entry.read_to_end(&mut contents)?;
-                return Ok(contents);
+                held = Some(contents);
             }
         }
-        return Err(unheld());
+        std::io::copy(&mut archive.into_inner(), &mut std::io::sink())
+            .with_context(|| format!("{} is damaged", archive_path.display()))?;
+        return held.ok_or_else(unheld);
     }
     let mut archive = zip::ZipArchive::new(file)
         .with_context(|| format!("Could not read {} as a zip archive", archive_path.display()))?;
