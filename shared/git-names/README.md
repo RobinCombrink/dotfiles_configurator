@@ -6,6 +6,7 @@ the code that runs git stays in `child-answer`.
 
 - `Commit` — exactly forty lower-case hexadecimal characters, abbreviated to ten wherever a
   person reads it. A stored commit decodes only as a full one.
+- `UNRECORDED` — what a binary built outside any repository reports where its commit would be.
 - `Revision` — the commit-ish a git command resolves: a commit, a branch, a ref, `HEAD`, or an
   ancestor of one. A function handing git something to resolve takes a `Revision`; one needing
   a fixed commit takes a `Commit`, and the only ways from the first to the second are

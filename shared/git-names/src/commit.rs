@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub const UNRECORDED: &str = "unrecorded";
+
 const COMMIT_LENGTH: usize = 40;
 const ABBREVIATED_LENGTH: usize = 10;
 

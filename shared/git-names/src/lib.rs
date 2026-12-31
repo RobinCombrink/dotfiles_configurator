@@ -9,7 +9,7 @@ mod revision;
 pub mod status;
 pub mod worktree_list;
 
-pub use commit::{Commit, NotACommit};
+pub use commit::{Commit, NotACommit, UNRECORDED};
 pub use head::Head;
 pub use pushed_to::{Location, PushedTo};
 pub use ref_tip::RefTip;

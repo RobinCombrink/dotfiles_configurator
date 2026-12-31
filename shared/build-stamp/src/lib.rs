@@ -4,11 +4,9 @@ use std::path::Path;
 mod directives;
 
 pub use directives::{Directives, Unstampable, directives};
-pub use git_names::{Commit, NotACommit};
+pub use git_names::{Commit, NotACommit, UNRECORDED};
 
 pub const COMMIT_KEY: &str = "BUILD_STAMP_COMMIT";
-
-pub const UNRECORDED: &str = "unrecorded";
 
 #[macro_export]
 macro_rules! commit {
