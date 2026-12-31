@@ -1,0 +1,15 @@
+[package]
+name = "member-currency"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Whether the binaries a workspace's members installed are the ones its tracked commit builds: the stamp a binary prints, the fingerprint of the commit it names, and the judgement between the two."
+
+[dependencies]
+cargo-names = { path = "../cargo-names" }
+cargo-workspace = { path = "../cargo-workspace", features = ["at-commit"] }
+git-names = { path = "../../shared/git-names" }
+
+[lints]
+workspace = true

@@ -13,6 +13,7 @@ members = [
     "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
+    "crates/member-currency",
     "crates/workspace-lock",
     "shared/build-stamp",
     "shared/child-answer",

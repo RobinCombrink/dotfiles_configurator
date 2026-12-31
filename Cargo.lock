@@ -2590,6 +2590,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "member-currency"
+version = "0.1.0"
+dependencies = [
+ "cargo-names",
+ "cargo-workspace",
+ "git-names",
+]
+
+[[package]]
 name = "memchr"
 version = "2.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
