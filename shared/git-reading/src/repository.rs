@@ -2,8 +2,10 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use git_names::{Commit, RefName, RemoteName, Revision};
+use gix::ThreadSafeRepository;
 use gix::bstr::ByteSlice;
 use gix::config::file::SectionRef;
+use gix::discover::upwards;
 use gix::error::Class;
 use gix::objs::Kind;
 use gix::refs::FullNameRef;
@@ -52,10 +54,25 @@ impl<'repository> Peeled<'repository> {
 
 impl Repository {
     pub fn open(directory: &Path) -> Result<Repository, Unreadable> {
-        opened(directory).map_err(|fault| Unreadable::Repository {
-            holding: directory.to_path_buf(),
-            fault,
-        })
+        discovered_from(directory)
+            .and_then(readable)
+            .map_err(|fault| Unreadable::Repository {
+                holding: directory.to_path_buf(),
+                fault,
+            })
+    }
+
+    pub fn open_at(directory: &Path) -> Result<Repository, Unreadable> {
+        held_at(directory)
+            .and_then(readable)
+            .map_err(|fault| Unreadable::Repository {
+                holding: directory.to_path_buf(),
+                fault,
+            })
+    }
+
+    pub fn git_directory(&self) -> &Path {
+        self.opened.git_dir()
     }
 
     pub fn resolve(&self, revision: &Revision) -> Result<Option<Commit>, Unreadable> {
@@ -246,21 +263,33 @@ fn names_a_missing_object(error: &gix::Error) -> bool {
         .any(|cause| cause.class() == Class::NotFound && cause.io_kind().is_none())
 }
 
-fn opened(directory: &Path) -> Result<Repository, RepositoryFault> {
+fn discovered_from(directory: &Path) -> Result<ThreadSafeRepository, RepositoryFault> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "Repository::open is the one place gix opens a repository"
+        reason = "Repository::open is the one place gix discovers a repository"
     )]
-    let mut opened = gix::ThreadSafeRepository::discover_opts(
+    ThreadSafeRepository::discover_opts(
         directory,
-        gix::discover::upwards::Options::default(),
+        upwards::Options::default(),
         trust::Mapping {
             full: gix::open::Options::isolated(),
             reduced: gix::open::Options::isolated(),
         },
     )
-    .map_err(|error| RepositoryFault::Store(StoreError::of(error)))?
-    .to_thread_local();
+    .map_err(not_opened)
+}
+
+fn held_at(directory: &Path) -> Result<ThreadSafeRepository, RepositoryFault> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Repository::open_at is the one place gix opens the repository at a path"
+    )]
+    ThreadSafeRepository::open_opts(directory, gix::open::Options::isolated())
+        .map_err(|error| RepositoryFault::Store(StoreError::of(error)))
+}
+
+fn readable(opened: ThreadSafeRepository) -> Result<Repository, RepositoryFault> {
+    let mut opened = opened.to_thread_local();
     opened.refs.prohibit_windows_device_names = cfg!(windows);
     if opened.git_dir_trust() != Trust::Full {
         return Err(RepositoryFault::OwnedByAnotherUser);
@@ -274,6 +303,17 @@ fn opened(directory: &Path) -> Result<Repository, RepositoryFault> {
             objects: objects_held_by(&opened),
             opened,
         }),
+    }
+}
+
+fn not_opened(error: gix::Error) -> RepositoryFault {
+    match error.downcast_any_ref::<upwards::Error>() {
+        Some(
+            upwards::Error::NoGitRepository { .. }
+            | upwards::Error::NoGitRepositoryWithinCeiling { .. }
+            | upwards::Error::NoGitRepositoryWithinFs { .. },
+        ) => RepositoryFault::Absent(StoreError::of(error)),
+        Some(_) | None => RepositoryFault::Store(StoreError::of(error)),
     }
 }
 

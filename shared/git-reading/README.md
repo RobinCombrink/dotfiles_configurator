@@ -21,6 +21,11 @@ if let Some(head) = repository.resolve(&Revision::Head)?
   system or user configuration, redirects it. A repository another user owns is refused, as
   git refuses it, and `safe.directory` is not read, so one that git was told to trust is
   refused too. `.git/info/grafts` is not honoured.
+- `Repository::open_at` opens the repository whose worktree or git directory is the directory it
+  is handed, and refuses it where none is there rather than answering from one enclosing it. It
+  otherwise reads and refuses as `Repository::open` does.
+- `git_directory` answers where the repository opened keeps what it holds, a bare one's own
+  directory.
 - `resolve` turns a `git_names::Revision` into the `Commit` it names, peeling tags.
 - `reference` answers the object a ref points at, following symbolic refs and leaving a tag
   unpeeled. On Windows a ref named for a device, such as `aux`, is read from `packed-refs` alone,

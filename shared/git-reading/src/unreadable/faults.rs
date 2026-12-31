@@ -110,6 +110,7 @@ faults_of_reading_an_object!(
 #[derive(Debug, Clone)]
 pub enum RepositoryFault {
     Store(StoreError),
+    Absent(StoreError),
     OwnedByAnotherUser,
     ReferenceStorage { named: String },
 }
@@ -118,6 +119,7 @@ impl fmt::Display for RepositoryFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RepositoryFault::Store(error) => error.fmt(formatter),
+            RepositoryFault::Absent(_) => formatter.write_str("no repository is there"),
             RepositoryFault::OwnedByAnotherUser => {
                 formatter.write_str("it is owned by another user")
             }
@@ -132,7 +134,7 @@ impl fmt::Display for RepositoryFault {
 impl Error for RepositoryFault {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            RepositoryFault::Store(error) => Some(error.raised()),
+            RepositoryFault::Store(error) | RepositoryFault::Absent(error) => Some(error.raised()),
             RepositoryFault::OwnedByAnotherUser | RepositoryFault::ReferenceStorage { .. } => None,
         }
     }

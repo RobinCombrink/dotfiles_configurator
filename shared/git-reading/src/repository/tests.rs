@@ -97,6 +97,45 @@ fn a_repository_is_opened_from_a_directory_beneath_it() {
     );
 }
 
+#[test]
+fn a_repository_is_opened_at_its_own_directory_whether_it_has_a_worktree_or_is_bare() {
+    let mut seeding = seeding::seeding!();
+    let cloned = a_repository_cloned_from_a_bare_origin(&mut seeding);
+    let linked = a_worktree_linked_to(cloned.path());
+
+    let heads = [cloned.path(), cloned.origin(), linked.path()].map(|directory| {
+        Repository::open_at(directory)
+            .expect("a repository is there")
+            .resolve(&Revision::Head)
+            .expect("the store reads")
+    });
+
+    assert_eq!(heads, [cloned.path(); 3].map(|clone| Some(head_of(clone))));
+}
+
+#[test]
+fn a_directory_that_is_no_repository_is_unreadable_at_itself_though_one_encloses_it() {
+    let mut seeding = seeding::seeding!();
+    let enclosing = a_committed_repository(&mut seeding);
+    let missing = enclosing.path().join("missing");
+    let damaged = enclosing.path().join("damaged");
+    std::fs::create_dir_all(&missing).expect("a directory of no repository");
+    std::fs::create_dir_all(damaged.join(".git")).expect("an empty git directory");
+
+    for directory in [missing, damaged] {
+        let refused = Repository::open_at(&directory).expect_err("no repository is there");
+
+        let Unreadable::Repository {
+            holding,
+            fault: RepositoryFault::Store(_),
+        } = &refused
+        else {
+            panic!("expected the directory to be refused, got {refused:?}");
+        };
+        assert_eq!(holding, &directory);
+    }
+}
+
 fn a_worktree_linked_to(repository: &Path) -> TempDir {
     let linked = TempDir::new().expect("a directory for the worktree");
     git(
@@ -146,12 +185,25 @@ fn a_directory_in_no_repository_is_unreadable_naming_the_directory() {
 
     let Unreadable::Repository {
         holding,
-        fault: RepositoryFault::Store(_),
+        fault: RepositoryFault::Absent(_),
     } = &refused
     else {
-        panic!("expected the store to refuse, got {refused:?}");
+        panic!("expected no repository to be there, got {refused:?}");
     };
     assert_eq!(holding, nowhere.path());
+}
+
+#[test]
+fn a_directory_in_no_repository_hands_over_the_error_gix_raised() {
+    let nowhere = TempDir::new().expect("a directory in no repository");
+
+    let refused = Repository::open(nowhere.path()).expect_err("no repository is found");
+
+    let raised = refused
+        .source()
+        .and_then(Error::source)
+        .expect("what gix raised");
+    assert!(raised.is::<gix::Error>(), "{raised:?}");
 }
 
 #[test]
@@ -213,9 +265,13 @@ fn a_repository_of_sha_256_objects_is_unreadable() {
 
 #[test]
 fn a_fault_hands_over_the_error_gix_raised() {
-    let nowhere = TempDir::new().expect("a directory in no repository");
+    let repository = TempDir::new().expect("a directory for the repository");
+    git(
+        repository.path(),
+        &["init", "--quiet", "--object-format=sha256"],
+    );
 
-    let refused = Repository::open(nowhere.path()).expect_err("no repository is found");
+    let refused = Repository::open(repository.path()).expect_err("SHA-256 is refused");
 
     let fault = refused.source().expect("the fault");
     let raised = fault.source().expect("what gix raised");
