@@ -5,6 +5,7 @@ use {
         local::{clone, workspace},
         workspace_reading::{Revision, WorkspaceReadFailure},
     },
+    git_reading::Why,
     git2::{IndexAddOption, Repository, Signature},
     std::{fs, path::Path, sync::Arc},
     workspace_lock::{LockRefusal, ManifestRefusal},
@@ -522,10 +523,14 @@ fn a_branch_that_tracks_no_remote_is_refused_rather_than_read_from_the_local_com
 
     let failure = workspace::read(repository.path()).unwrap_err();
 
-    assert!(
-        matches!(failure, WorkspaceReadFailure::TracksNoRemoteBranch { .. }),
-        "{failure:?}"
-    );
+    let WorkspaceReadFailure::Untracked {
+        clone,
+        why: Why::NoUpstream { .. },
+    } = failure
+    else {
+        panic!("{failure:?}");
+    };
+    assert_eq!(clone, repository.path());
 }
 
 #[test]
@@ -536,10 +541,13 @@ fn a_clone_checked_out_at_a_commit_rather_than_a_branch_is_refused_naming_the_cl
 
     let failure = workspace::read(repository.path()).unwrap_err();
 
-    let WorkspaceReadFailure::NotABranch { clone } = failure else {
-        panic!("{failure:?}");
-    };
-    assert_eq!(clone, repository.path());
+    assert_eq!(
+        failure.to_string(),
+        format!(
+            "the clone at {} has no branch checked out: its HEAD is at {head}",
+            repository.path().display()
+        )
+    );
 }
 
 #[test]

@@ -4,7 +4,8 @@ use {
         Revision, WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
     },
     configuration::{BinaryName, CrateName},
-    git2::{BranchType, Commit, ObjectType, Oid, Repository, Tree},
+    git_reading::{Tracking, Unreadable},
+    git2::{Commit, ObjectType, Oid, Repository, Tree},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
@@ -26,7 +27,7 @@ pub fn read(repository_path: &Path) -> Result<Option<WorkspaceReading>, Workspac
     }
 
     let repository = open(repository_path)?;
-    let revision = tracked_remote_revision(&repository, repository_path)?;
+    let revision = Revision::from(tracked_commit_of(repository_path)?.as_str());
     let members = members_at(&repository, &revision)?
         .into_iter()
         .map(|(crate_name, member)| {
@@ -63,47 +64,24 @@ fn open(repository_path: &Path) -> Result<Repository, WorkspaceReadFailure> {
     })
 }
 
-fn tracked_remote_revision(
-    repository: &Repository,
-    clone: &Path,
-) -> Result<Revision, WorkspaceReadFailure> {
-    let not_a_branch = || WorkspaceReadFailure::NotABranch {
-        clone: clone.to_path_buf(),
-    };
-    let head_unreadable = |error| WorkspaceReadFailure::HeadUnreadable {
-        clone: clone.to_path_buf(),
-        error: Arc::new(error),
-    };
-    if repository.head_detached().map_err(head_unreadable)? {
-        return Err(not_a_branch());
-    }
-    let head = repository.head().map_err(head_unreadable)?;
-    let branch_name = head.shorthand().ok_or_else(not_a_branch)?.to_owned();
+fn reading_of(clone: &Path) -> Result<git_reading::Repository, Unreadable> {
+    git_reading::Repository::open_at(clone)
+}
 
-    let branch = repository
-        .find_branch(&branch_name, BranchType::Local)
-        .map_err(|error| WorkspaceReadFailure::NoLocalBranch {
+fn tracked_commit_of(clone: &Path) -> Result<git_names::Commit, WorkspaceReadFailure> {
+    let tracking = reading_of(clone)
+        .and_then(|repository| repository.tracked_commit())
+        .map_err(|error| WorkspaceReadFailure::CloneUnreadable {
             clone: clone.to_path_buf(),
-            branch: branch_name.clone(),
-            error: Arc::new(error),
+            error,
         })?;
-    let upstream =
-        branch
-            .upstream()
-            .map_err(|error| WorkspaceReadFailure::TracksNoRemoteBranch {
-                clone: clone.to_path_buf(),
-                branch: branch_name.clone(),
-                error: Arc::new(error),
-            })?;
-    let commit = upstream.get().peel_to_commit().map_err(|error| {
-        WorkspaceReadFailure::TrackedNamesNoCommit {
+    match tracking {
+        Tracking::Tracked { commit, .. } => Ok(commit),
+        Tracking::Untracked(why) => Err(WorkspaceReadFailure::Untracked {
             clone: clone.to_path_buf(),
-            branch: branch_name.clone(),
-            error: Arc::new(error),
-        }
-    })?;
-
-    Ok(Revision::from(commit.id().to_string()))
+            why,
+        }),
+    }
 }
 
 pub fn resolve_commit(

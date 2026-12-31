@@ -1,12 +1,13 @@
 use {
     cargo_names::PackageName,
     configuration::{BinaryName, CrateName},
+    git_reading::{OffBranch, Unreadable, Why},
     serde::Deserialize,
     std::{
         collections::{BTreeMap, BTreeSet},
         error::Error,
         fmt::{Display, Formatter},
-        path::PathBuf,
+        path::{Path, PathBuf},
         string::FromUtf8Error,
         sync::Arc,
     },
@@ -257,6 +258,31 @@ impl Error for CrateListingFailure {
     }
 }
 
+fn untracked(clone: &Path, why: &Why) -> String {
+    let clone = clone.display();
+    match why {
+        Why::NotABranch {
+            head: OffBranch::Detached(commit),
+        } => format!("the clone at {clone} has no branch checked out: its HEAD is at {commit}"),
+        Why::NotABranch {
+            head: OffBranch::OtherRef(reference),
+        } => format!("the clone at {clone} has no branch checked out: its HEAD is on {reference}"),
+        Why::NoUpstream { branch } => {
+            format!("the branch {branch} of the clone at {clone} tracks no remote branch")
+        }
+        Why::Unborn { branch } => {
+            format!("the branch {branch} of the clone at {clone} has no commit yet")
+        }
+        Why::UpstreamAbsent { upstream } => format!(
+            "the clone at {clone} holds no {upstream}, which the branch checked out there tracks"
+        ),
+        Why::UpstreamNotACommit { upstream, kind } => format!(
+            "the branch checked out in the clone at {clone} tracks {upstream}, which names a \
+             {kind} rather than a commit"
+        ),
+    }
+}
+
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum WorkspaceReadFailure {
     #[error("the repository at {clone} could not be opened: {error}")]
@@ -265,35 +291,14 @@ pub enum WorkspaceReadFailure {
         #[source]
         error: Arc<git2::Error>,
     },
-    #[error("the HEAD of the clone at {clone} could not be read: {error}")]
-    HeadUnreadable {
+    #[error("the clone at {clone} could not be read: {error}")]
+    CloneUnreadable {
         clone: PathBuf,
         #[source]
-        error: Arc<git2::Error>,
+        error: Unreadable,
     },
-    #[error("the revision checked out in the clone at {clone} is not a branch")]
-    NotABranch { clone: PathBuf },
-    #[error("{branch} is not a local branch of the clone at {clone}: {error}")]
-    NoLocalBranch {
-        clone: PathBuf,
-        branch: String,
-        #[source]
-        error: Arc<git2::Error>,
-    },
-    #[error("the branch {branch} of the clone at {clone} tracks no remote branch: {error}")]
-    TracksNoRemoteBranch {
-        clone: PathBuf,
-        branch: String,
-        #[source]
-        error: Arc<git2::Error>,
-    },
-    #[error("what {branch} tracks in the clone at {clone} does not name a commit: {error}")]
-    TrackedNamesNoCommit {
-        clone: PathBuf,
-        branch: String,
-        #[source]
-        error: Arc<git2::Error>,
-    },
+    #[error("{}", untracked(.clone, .why))]
+    Untracked { clone: PathBuf, why: Why },
     #[error("{revision} is not in this clone: {error}")]
     RevisionNotInClone {
         revision: Revision,

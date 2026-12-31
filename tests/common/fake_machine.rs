@@ -2207,8 +2207,11 @@ impl ReadMachine for FakeMachine {
             return Ok(None);
         }
         if state.workspaces_unreadable {
-            return Err(WorkspaceReadFailure::NotABranch {
+            return Err(WorkspaceReadFailure::Untracked {
                 clone: repository_path.to_path_buf(),
+                why: git_reading::Why::NoUpstream {
+                    branch: git_names::BranchName::try_from("main").unwrap(),
+                },
             });
         }
 
