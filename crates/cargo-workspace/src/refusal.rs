@@ -83,6 +83,14 @@ pub enum LockRefusal {
         member: PackageName,
         entries: usize,
     },
+    #[error(
+        "{lock} names {dependency} among the dependencies of {package}, and holds no entry for it"
+    )]
+    DependencyWithoutEntry {
+        lock: String,
+        package: String,
+        dependency: String,
+    },
 }
 
 #[derive(Debug)]

@@ -741,6 +741,50 @@ fn a_workspace_whose_lock_lacks_a_members_entry_still_lists_the_member() {
     assert!(workspace.member(&named("gate")).is_some());
 }
 
+fn a_gate_naming_the_dependency(seeding: &mut Seeding, dependency: &str) -> Fixture {
+    Fixture::new()
+        .package("", &package(seeding, "gate"))
+        .holding(
+            "Cargo.lock",
+            &locked(
+                seeding,
+                &[
+                    ("gate", "0.1.0", false, &[dependency]),
+                    ("itoa", "1.0.15", true, &[]),
+                ],
+            ),
+        )
+}
+
+#[test]
+fn a_lock_naming_a_dependency_it_holds_no_entry_for_is_refused_naming_both() {
+    let mut seeding = seeding::seeding!();
+    for dependency in ["ghost", "ghost 1.0.0", "itoa 1.0.14"] {
+        let fixture = a_gate_naming_the_dependency(&mut seeding, dependency);
+        let workspace = fixture.workspace();
+
+        let refusal = workspace.locked().err().expect("the lock is refused");
+
+        assert_eq!(
+            refusal.to_string(),
+            format!(
+                "Cargo.lock names {dependency} among the dependencies of gate, and holds no \
+                 entry for it"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_lock_naming_a_dependency_with_or_without_the_version_it_holds_is_read() {
+    let mut seeding = seeding::seeding!();
+    for dependency in ["itoa", "itoa 1.0.15"] {
+        let fixture = a_gate_naming_the_dependency(&mut seeding, dependency);
+
+        assert!(fixture.workspace().locked().is_ok(), "{dependency}");
+    }
+}
+
 fn edition_refused(fixture: &Fixture, manifest: &str, stated: Option<&str>) -> bool {
     matches!(
         fixture.loaded(),

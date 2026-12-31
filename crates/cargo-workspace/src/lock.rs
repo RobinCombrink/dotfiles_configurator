@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cargo_names::PackageName;
 use semver::Version;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::closure::Kind;
 use crate::member::Member;
@@ -28,11 +28,17 @@ pub struct LockedDependency {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct LockClosure(BTreeSet<LockedPackage>);
+pub struct LockClosure(pub(crate) BTreeSet<LockedPackage>);
 
 impl LockClosure {
     pub fn packages(&self) -> &BTreeSet<LockedPackage> {
         &self.0
+    }
+}
+
+impl FromIterator<LockedPackage> for LockClosure {
+    fn from_iter<P: IntoIterator<Item = LockedPackage>>(packages: P) -> Self {
+        Self(packages.into_iter().collect())
     }
 }
 
@@ -57,6 +63,7 @@ impl Lock {
             reason,
         };
         let text = std::str::from_utf8(text).map_err(|error| unparsable(error.to_string()))?;
+        every_dependency_has_an_entry(text)?;
         let lockfile: cargo_lock::Lockfile = text
             .parse()
             .map_err(|error: cargo_lock::Error| unparsable(error.to_string()))?;
@@ -121,6 +128,51 @@ impl Lock {
             false => exact,
         }
     }
+}
+
+#[derive(Deserialize)]
+struct Named {
+    #[serde(default, rename = "package")]
+    packages: Vec<NamedPackage>,
+    root: Option<NamedPackage>,
+}
+
+#[derive(Deserialize)]
+struct NamedPackage {
+    name: String,
+    version: String,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
+fn every_dependency_has_an_entry(text: &str) -> Result<(), LockRefusal> {
+    let Ok(named) = toml::from_str::<Named>(text) else {
+        return Ok(());
+    };
+    let entries: Vec<&NamedPackage> = named.packages.iter().chain(&named.root).collect();
+    let held: BTreeSet<(&str, &str)> = entries
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.version.as_str()))
+        .collect();
+    let names: BTreeSet<&str> = held.iter().map(|(name, _)| *name).collect();
+    for entry in entries {
+        let without_an_entry = entry.dependencies.iter().find(|dependency| {
+            let mut parts = dependency.split(' ');
+            let name = parts.next().unwrap_or_default();
+            match parts.next() {
+                Some(version) => !held.contains(&(name, version)),
+                None => !names.contains(name),
+            }
+        });
+        if let Some(dependency) = without_an_entry {
+            return Err(LockRefusal::DependencyWithoutEntry {
+                lock: LOCK.to_owned(),
+                package: entry.name.clone(),
+                dependency: dependency.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 pub struct Locked<'workspace, S: Source> {
