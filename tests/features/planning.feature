@@ -511,7 +511,7 @@ Feature: Planning what a machine needs
     When Alice plans
     Then the change set reports 1 change
     And the change set reports 0 blocked resources
-    And the change set mentions "stop-gate"
+    And the change set says of a binary of "stop-gate" that "stop-gate is stale: it reports 0123456789abcdef0123456789abcdef01234567, which this clone cannot answer for: 0123456789abcdef0123456789abcdef01234567 is not in this clone"
 
   Scenario: A workspace crate whose binary does not report the build it was made from is a change
     Given Alice declares the cargo workspace in the dotfiles repository

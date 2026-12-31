@@ -472,11 +472,10 @@ impl SourceReadings {
         &self,
         clone_directory: &Path,
         crate_name: &PackageName,
-    ) -> Result<&[(BinaryName, OwnCopy)], Impediment> {
+    ) -> Result<&BTreeMap<BinaryName, OwnCopy>, Impediment> {
         self.own_copies
             .get(clone_directory)
             .and_then(|members| members.get(crate_name))
-            .map(Vec::as_slice)
             .ok_or_else(|| ReadSource::CargoWorkspace(clone_directory.to_path_buf()).was_not_read())
     }
 }

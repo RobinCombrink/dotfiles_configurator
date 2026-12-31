@@ -801,6 +801,7 @@ dependencies = [
  "indicatif",
  "log",
  "machine-manifest-document",
+ "member-currency",
  "octocrab",
  "persisted-file",
  "platform",

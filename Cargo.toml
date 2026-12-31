@@ -128,6 +128,7 @@ git-reading = { path = "shared/git-reading" }
 sha2.workspace = true
 github-owner = { path = "crates/github-owner" }
 machine-manifest-document = { path = "crates/machine-manifest-document" }
+member-currency = { path = "crates/member-currency" }
 estates = { path = "crates/estates" }
 flate2.workspace = true
 tar.workspace = true

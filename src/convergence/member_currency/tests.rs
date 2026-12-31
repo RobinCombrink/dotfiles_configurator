@@ -1,67 +1,7 @@
-use {super::*, crate::machine::Exited};
-
-const A_COMMIT: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";
-
-fn printed(standard_output: &str) -> CommandOutput {
-    CommandOutput {
-        exited: Exited::Code(0),
-        standard_output: standard_output.to_owned(),
-        standard_error: String::new(),
-    }
-}
+use {super::*, member_currency::Staleness};
 
 fn stop_gate() -> BinaryName {
     BinaryName::try_from("stop-gate").expect("a binary name")
-}
-
-#[test]
-fn a_binary_naming_itself_and_a_commit_reports_that_commit() {
-    let stamp = stamp_reported(&stop_gate(), &printed(&format!("stop-gate {A_COMMIT}\n")));
-
-    let Stamp::Commit(commit) = stamp else {
-        panic!("{stamp:?}");
-    };
-    assert_eq!(commit, Commit::try_from(A_COMMIT).expect("a full commit"));
-}
-
-#[test]
-fn a_binary_built_under_no_repository_reports_an_unrecorded_build() {
-    let stamp = stamp_reported(&stop_gate(), &printed("stop-gate unrecorded\n"));
-
-    assert!(matches!(stamp, Stamp::Unrecorded), "{stamp:?}");
-}
-
-fn printed_naming_no_commit(stamp: Stamp) -> String {
-    let Stamp::Unreadable(UnreadableStamp::NamesNoCommit { printed }) = stamp else {
-        panic!("{stamp:?}");
-    };
-    printed
-}
-
-#[test]
-fn a_binary_built_before_the_stamp_reporting_its_package_version_is_unreadable() {
-    let stamp = stamp_reported(&stop_gate(), &printed("stop-gate 0.1.0\n"));
-
-    assert_eq!(printed_naming_no_commit(stamp), "stop-gate 0.1.0");
-}
-
-#[test]
-fn a_binary_reporting_another_name_is_unreadable_even_beside_a_commit() {
-    let stamp = stamp_reported(&stop_gate(), &printed(&format!("ci-checks {A_COMMIT}\n")));
-
-    assert_eq!(
-        printed_naming_no_commit(stamp),
-        format!("ci-checks {A_COMMIT}")
-    );
-}
-
-#[test]
-fn a_commit_spelled_in_capitals_is_not_one_the_stamp_writes() {
-    let capitals = format!("stop-gate {}", A_COMMIT.to_uppercase());
-
-    let stamp = stamp_reported(&stop_gate(), &printed(&format!("{capitals}\n")));
-
-    assert_eq!(printed_naming_no_commit(stamp), capitals);
 }
 
 fn judging(own_copy: OwnCopy, resolution: Resolution) -> Assessment {
@@ -83,7 +23,7 @@ fn a_member_installing_one_binary_still_names_what_the_search_path_resolves_for_
     let assessment = judged([
         (
             named("sweep"),
-            OwnCopy::Stale(Staleness::Unrecorded),
+            OwnCopy::Drifted(CopyDrift::Stale(Staleness::Unrecorded)),
             Resolution::Ours,
         ),
         (
@@ -162,7 +102,7 @@ fn a_current_copy_nothing_on_the_search_path_resolves_is_a_finding_rather_than_d
 #[test]
 fn a_stale_copy_shadowed_by_another_file_is_still_installed() {
     let drifts = binary_drifts(judging(
-        OwnCopy::Stale(Staleness::Unrecorded),
+        OwnCopy::Drifted(CopyDrift::Stale(Staleness::Unrecorded)),
         Resolution::Another(PathBuf::from("C:\\tools\\stop-gate.exe")),
     ));
 
@@ -185,7 +125,10 @@ fn a_stale_copy_shadowed_by_another_file_is_still_installed() {
 
 #[test]
 fn an_absent_copy_is_installed_and_named_as_absent() {
-    let drifts = binary_drifts(judging(OwnCopy::Absent, Resolution::Nothing));
+    let drifts = binary_drifts(judging(
+        OwnCopy::Drifted(CopyDrift::Absent),
+        Resolution::Nothing,
+    ));
 
     let [
         BinaryDrift {
@@ -205,7 +148,7 @@ fn a_member_names_every_binary_it_installs_for_with_its_verdict() {
     let drifts = binary_drifts(judged([
         (
             BinaryName::try_from("sweep").expect("a binary name"),
-            OwnCopy::Stale(Staleness::Unrecorded),
+            OwnCopy::Drifted(CopyDrift::Stale(Staleness::Unrecorded)),
             Resolution::Ours,
         ),
         (
@@ -215,7 +158,7 @@ fn a_member_names_every_binary_it_installs_for_with_its_verdict() {
         ),
         (
             BinaryName::try_from("tool-use-statistics").expect("a binary name"),
-            OwnCopy::Absent,
+            OwnCopy::Drifted(CopyDrift::Absent),
             Resolution::Nothing,
         ),
     ]));
