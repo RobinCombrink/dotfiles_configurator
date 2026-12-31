@@ -3,6 +3,8 @@ use std::path::Path;
 
 use git_names::{Commit, RefName, RemoteName, Revision};
 use gix::bstr::ByteSlice;
+use gix::config::file::SectionRef;
+use gix::error::Class;
 use gix::objs::Kind;
 use gix::refs::FullNameRef;
 use gix::refs::file::find::NotFound;
@@ -12,79 +14,113 @@ use gix::validate::path::component_is_windows_device;
 use crate::entry::{ObjectId, commit_named};
 use crate::merge_base::best_merge_base;
 use crate::tree::Tree;
-use crate::unreadable::{Fault, Reading, Unreadable};
+use crate::unreadable::{ObjectFault, RemoteUrlFault, RepositoryFault, StoreError, Unreadable};
 
 const REFERENCE_STORAGE: &str = "extensions.refStorage";
 const FILES: &str = "files";
+const PARTIAL_CLONE: &str = "extensions.partialClone";
+const REMOTE: &str = "remote";
+const PROMISOR: &str = "promisor";
+const PARTIAL_CLONE_FILTER: &str = "partialCloneFilter";
 
 #[derive(Debug)]
-pub struct Repository(gix::Repository);
+pub struct Repository {
+    pub(crate) opened: gix::Repository,
+    objects: Objects,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Objects {
+    Whole,
+    Partial,
+}
 
 impl Repository {
     pub fn open(directory: &Path) -> Result<Repository, Unreadable> {
-        opened(directory).map(Repository).map_err(
-            Reading::Repository {
-                holding: directory.to_path_buf(),
-            }
-            .failed(),
-        )
+        opened(directory).map_err(|fault| Unreadable::Repository {
+            holding: directory.to_path_buf(),
+            fault,
+        })
     }
 
     pub fn resolve(&self, revision: &Revision) -> Result<Option<Commit>, Unreadable> {
         let found = self
             .commit_at(revision)
-            .map_err(Reading::Revision(revision.clone()).failed_in(&self.0))?;
+            .map_err(|error| Unreadable::Revision {
+                revision: revision.clone(),
+                fault: self.met(error),
+            })?;
         Ok(found.map(|commit| commit_named(commit.id)))
     }
 
     pub fn reference(&self, reference: &RefName) -> Result<Option<ObjectId>, Unreadable> {
         let target = self
             .target_of(reference.as_str())
-            .map_err(Reading::Reference(reference.clone()).failed_in(&self.0))?;
+            .map_err(|error| Unreadable::Reference {
+                reference: reference.clone(),
+                fault: self.met(error),
+            })?;
         Ok(target.map(ObjectId))
     }
 
     pub fn remote_url(&self, remote: &RemoteName) -> Result<Option<String>, Unreadable> {
         let key = format!("remote.{remote}.url");
-        self.0
+        self.opened
             .config_snapshot()
             .string(key.as_str())
             .map(|written| String::from_utf8(written.into()))
             .transpose()
-            .map_err(|error| Reading::RemoteUrl(remote.clone()).failed()(error.into()))
+            .map_err(|error| Unreadable::RemoteUrl {
+                remote: remote.clone(),
+                fault: RemoteUrlFault::NotUtf8(error),
+            })
     }
 
     pub fn merge_base(&self, of: &Commit, and: &Commit) -> Result<Option<Commit>, Unreadable> {
-        let base = self.merge_base_held(of, and).map_err(
-            Reading::MergeBase {
+        let base = self
+            .merge_base_held(of, and)
+            .map_err(|error| Unreadable::MergeBase {
                 of: of.clone(),
                 and: and.clone(),
-            }
-            .failed_in(&self.0),
-        )?;
+                fault: self.met(error),
+            })?;
         Ok(base.map(commit_named))
     }
 
     pub fn tree(&self, commit: &Commit) -> Result<Option<Tree<'_>>, Unreadable> {
-        self.tree_of(commit)
-            .map_err(Reading::Tree { of: commit.clone() }.failed_in(&self.0))
+        self.tree_of(commit).map_err(|error| Unreadable::Tree {
+            of: commit.clone(),
+            fault: self.met(error),
+        })
     }
 
-    fn tree_of(&self, commit: &Commit) -> Result<Option<Tree<'_>>, Fault> {
+    pub(crate) fn met<Fault: From<ObjectFault>>(&self, error: gix::Error) -> Fault {
+        let missing = names_a_missing_object(&error);
+        let error = StoreError::of(error);
+        Fault::from(match (self.objects, missing) {
+            (Objects::Partial, true) => ObjectFault::NotFetched(error),
+            (Objects::Partial, false) | (Objects::Whole, _) => ObjectFault::Store(error),
+        })
+    }
+
+    fn tree_of(&self, commit: &Commit) -> gix::Result<Option<Tree<'_>>> {
         let Some(commit) = self.commit_held(commit)? else {
             return Ok(None);
         };
-        Ok(Some(Tree(commit.tree()?)))
+        Ok(Some(Tree {
+            read: commit.tree()?,
+            repository: self,
+        }))
     }
 
-    fn merge_base_held(&self, of: &Commit, and: &Commit) -> Result<Option<gix::ObjectId>, Fault> {
+    fn merge_base_held(&self, of: &Commit, and: &Commit) -> gix::Result<Option<gix::ObjectId>> {
         let (Some(of), Some(and)) = (self.commit_held(of)?, self.commit_held(and)?) else {
             return Ok(None);
         };
-        Ok(best_merge_base(&self.0, of.id, and.id)?)
+        best_merge_base(&self.opened, of.id, and.id)
     }
 
-    fn commit_at(&self, revision: &Revision) -> Result<Option<gix::Commit<'_>>, Fault> {
+    fn commit_at(&self, revision: &Revision) -> gix::Result<Option<gix::Commit<'_>>> {
         match revision {
             Revision::Commit(commit) => self.commit_held(commit),
             Revision::Branch(_) | Revision::Ref(_) | Revision::Head => {
@@ -97,17 +133,17 @@ impl Repository {
         }
     }
 
-    fn commit_held(&self, commit: &Commit) -> Result<Option<gix::Commit<'_>>, Fault> {
+    fn commit_held(&self, commit: &Commit) -> gix::Result<Option<gix::Commit<'_>>> {
         let named = gix::ObjectId::from_hex(commit.as_str().as_bytes())?;
-        match self.0.try_find_object(named)? {
+        match self.opened.try_find_object(named)? {
             Some(object) => self.peeled(object),
             None => Ok(None),
         }
     }
 
-    fn commit_named_by(&self, reference: &str) -> Result<Option<gix::Commit<'_>>, Fault> {
+    fn commit_named_by(&self, reference: &str) -> gix::Result<Option<gix::Commit<'_>>> {
         match self.target_of(reference)? {
-            Some(target) => self.peeled(self.0.find_object(target)?),
+            Some(target) => self.peeled(self.opened.find_object(target)?),
             None => Ok(None),
         }
     }
@@ -115,10 +151,10 @@ impl Repository {
     fn peeled<'repository>(
         &'repository self,
         mut object: gix::Object<'repository>,
-    ) -> Result<Option<gix::Commit<'repository>>, Fault> {
+    ) -> gix::Result<Option<gix::Commit<'repository>>> {
         while object.kind == Kind::Tag {
             let tagged = object.try_to_tag_ref()?.target();
-            object = self.0.find_object(tagged)?;
+            object = self.opened.find_object(tagged)?;
         }
         match object.kind {
             Kind::Commit => Ok(Some(object.try_into_commit()?)),
@@ -126,14 +162,14 @@ impl Repository {
         }
     }
 
-    fn target_of(&self, reference: &str) -> Result<Option<gix::ObjectId>, Fault> {
+    fn target_of(&self, reference: &str) -> gix::Result<Option<gix::ObjectId>> {
         let Ok(named) = <&FullNameRef>::try_from(reference) else {
             return Ok(None);
         };
         if opens_a_windows_device(named) {
             return self.packed_target_of(named);
         }
-        let Some(mut found) = self.0.try_find_reference(named)? else {
+        let Some(mut found) = self.opened.try_find_reference(named)? else {
             return Ok(None);
         };
         let followed = found.follow_to_object().map(gix::Id::detach);
@@ -141,12 +177,12 @@ impl Repository {
             (Ok(target), _) => Ok(Some(target)),
             (Err(_), Some(next)) if opens_a_windows_device(next) => self.packed_target_of(next),
             (Err(error), _) if error.downcast_any_ref::<NotFound>().is_some() => Ok(None),
-            (Err(error), _) => Err(error.into()),
+            (Err(error), _) => Err(error),
         }
     }
 
-    fn packed_target_of(&self, reference: &FullNameRef) -> Result<Option<gix::ObjectId>, Fault> {
-        let Some(packed) = self.0.refs.cached_packed_buffer()? else {
+    fn packed_target_of(&self, reference: &FullNameRef) -> gix::Result<Option<gix::ObjectId>> {
+        let Some(packed) = self.opened.refs.cached_packed_buffer()? else {
             return Ok(None);
         };
         Ok(packed.try_find(reference)?.map(|found| found.target()))
@@ -156,8 +192,12 @@ impl Repository {
         &self,
         descendant: &gix::Commit<'_>,
         generations: NonZeroU32,
-    ) -> Result<Option<gix::Commit<'_>>, Fault> {
-        let mut line = self.0.rev_walk([descendant.id]).first_parent_only().all()?;
+    ) -> gix::Result<Option<gix::Commit<'_>>> {
+        let mut line = self
+            .opened
+            .rev_walk([descendant.id])
+            .first_parent_only()
+            .all()?;
         for _ in 0..generations.get() {
             if line.next().transpose()?.is_none() {
                 return Ok(None);
@@ -178,7 +218,13 @@ fn opens_a_windows_device(reference: &FullNameRef) -> bool {
             .any(|component| component_is_windows_device(component.as_bstr()))
 }
 
-fn opened(directory: &Path) -> Result<gix::Repository, Fault> {
+fn names_a_missing_object(error: &gix::Error) -> bool {
+    error
+        .classify()
+        .any(|cause| cause.class() == Class::NotFound && cause.io_kind().is_none())
+}
+
+fn opened(directory: &Path) -> Result<Repository, RepositoryFault> {
     #[expect(
         clippy::disallowed_methods,
         reason = "Repository::open is the one place gix opens a repository"
@@ -190,18 +236,42 @@ fn opened(directory: &Path) -> Result<gix::Repository, Fault> {
             full: gix::open::Options::isolated(),
             reduced: gix::open::Options::isolated(),
         },
-    )?
+    )
+    .map_err(|error| RepositoryFault::Store(StoreError::of(error)))?
     .to_thread_local();
     opened.refs.prohibit_windows_device_names = cfg!(windows);
     if opened.git_dir_trust() != Trust::Full {
-        return Err(Fault::OwnedByAnotherUser);
+        return Err(RepositoryFault::OwnedByAnotherUser);
     }
     let storage = opened.config_snapshot().string(REFERENCE_STORAGE);
     match storage {
-        Some(named) if named != FILES => Err(Fault::ReferenceStorage {
+        Some(named) if named != FILES => Err(RepositoryFault::ReferenceStorage {
             named: named.to_string(),
         }),
-        _ => Ok(opened),
+        _ => Ok(Repository {
+            objects: objects_held_by(&opened),
+            opened,
+        }),
+    }
+}
+
+fn objects_held_by(repository: &gix::Repository) -> Objects {
+    let configured = repository.config_snapshot();
+    let configured = configured.plumbing();
+    let promises = |remote: SectionRef<'_>| {
+        let named = remote.header().subsection_name();
+        remote.value(PARTIAL_CLONE_FILTER).is_some()
+            || configured
+                .boolean_by(REMOTE, named, PROMISOR)
+                .is_ok_and(|promisor| promisor == Some(true))
+    };
+    let partial = configured.string(PARTIAL_CLONE).is_some()
+        || configured
+            .sections_by_name(REMOTE)
+            .is_some_and(|mut remotes| remotes.any(promises));
+    match partial {
+        true => Objects::Partial,
+        false => Objects::Whole,
     }
 }
 

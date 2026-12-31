@@ -13,6 +13,7 @@ use seeding::{Seeding, a_file_name};
 use tempfile::TempDir;
 
 use super::*;
+use crate::{MergeBaseFault, RevisionFault};
 
 const NOWHERE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
 
@@ -143,9 +144,9 @@ fn a_directory_in_no_repository_is_unreadable_naming_the_directory() {
 
     let refused = Repository::open(nowhere.path()).expect_err("no repository is found");
 
-    let Unreadable {
-        reading: Reading::Repository { holding },
-        fault: Fault::Store(_),
+    let Unreadable::Repository {
+        holding,
+        fault: RepositoryFault::Store(_),
     } = &refused
     else {
         panic!("expected the store to refuse, got {refused:?}");
@@ -163,7 +164,11 @@ fn a_repository_keeping_its_references_in_a_reftable_is_unreadable() {
 
     let refused = Repository::open(repository.path()).expect_err("a reftable is refused");
 
-    let Fault::ReferenceStorage { named } = &refused.fault else {
+    let Unreadable::Repository {
+        fault: RepositoryFault::ReferenceStorage { named },
+        ..
+    } = &refused
+    else {
         panic!("expected the reference storage to be refused, got {refused:?}");
     };
     assert_eq!(named, "reftable");
@@ -197,7 +202,11 @@ fn a_repository_of_sha_256_objects_is_unreadable() {
 
     let refused = Repository::open(repository.path()).expect_err("SHA-256 is refused");
 
-    let Fault::Store(_) = &refused.fault else {
+    let Unreadable::Repository {
+        fault: RepositoryFault::Store(_),
+        ..
+    } = &refused
+    else {
         panic!("expected the store to refuse, got {refused:?}");
     };
 }
@@ -392,9 +401,9 @@ fn a_missing_parent_is_unreadable_rather_than_the_end_of_the_history() {
         .resolve(&generations_before_head(2))
         .expect_err("the history is broken");
 
-    let Unreadable {
-        reading: Reading::Revision(read),
-        fault: Fault::Store(_),
+    let Unreadable::Revision {
+        revision: read,
+        fault: RevisionFault::Store(_),
     } = &refused
     else {
         panic!("expected the store to refuse, got {refused:?}");
@@ -411,7 +420,11 @@ fn a_branch_whose_commit_is_missing_is_unreadable_rather_than_absent() {
         .resolve(&branch(DEFAULT_BRANCH))
         .expect_err("the branch's commit is gone");
 
-    let Fault::Store(_) = &refused.fault else {
+    let Unreadable::Revision {
+        fault: RevisionFault::Store(_),
+        ..
+    } = &refused
+    else {
         panic!("expected the store to refuse, got {refused:?}");
     };
 }
@@ -732,7 +745,11 @@ fn a_commit_missing_on_the_way_to_the_merge_base_is_unreadable_rather_than_none(
         .merge_base(&beyond, &aside)
         .expect_err("the history is broken");
 
-    let Fault::Store(_) = &refused.fault else {
+    let Unreadable::MergeBase {
+        fault: MergeBaseFault::Store(_),
+        ..
+    } = &refused
+    else {
         panic!("expected the store to refuse, got {refused:?}");
     };
 }
@@ -860,7 +877,11 @@ fn a_repository_whose_configuration_does_not_parse_is_unreadable() {
 
     let refused = Repository::open(repository.path()).expect_err("the configuration is refused");
 
-    let Fault::Store(_) = refused.fault else {
+    let Unreadable::Repository {
+        fault: RepositoryFault::Store(_),
+        ..
+    } = refused
+    else {
         panic!("expected the configuration to be refused, got {refused:?}");
     };
 }

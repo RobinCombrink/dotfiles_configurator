@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
+use std::string::FromUtf8Error;
 
 use gix::bstr::BString;
 use gix::diff::tree::{Recorder, State};
 use gix::objs::TreeRefIter;
 use gix::traverse;
 
+use crate::Repository;
 use crate::entry::{Change, Entry, ObjectId};
 use crate::tree_id::TreeId;
-use crate::unreadable::{Fault, Reading, Unreadable};
+use crate::unreadable::{ComparisonError, DifferenceFault, EntriesFault, EntryFault, Unreadable};
 
 /// A commit's tree, readable only while its repository is open.
 ///
@@ -40,66 +42,67 @@ use crate::unreadable::{Fault, Reading, Unreadable};
 /// }
 /// ```
 #[derive(Debug)]
-pub struct Tree<'repository>(pub(crate) gix::Tree<'repository>);
+pub struct Tree<'repository> {
+    pub(crate) read: gix::Tree<'repository>,
+    pub(crate) repository: &'repository Repository,
+}
 
 impl Tree<'_> {
     pub fn blob(&self, path: &str) -> Result<Option<Vec<u8>>, Unreadable> {
-        self.content_at(path).map_err(
-            Reading::Entry {
-                at: path.to_owned(),
-                beneath: self.id(),
-            }
-            .failed_in(self.0.repo),
-        )
+        self.content_at(path)
+            .map_err(|error| self.entry_unreadable(path, error))
     }
 
     pub fn entry(&self, path: &str) -> Result<Option<Entry>, Unreadable> {
-        self.entry_at(path).map_err(
-            Reading::Entry {
-                at: path.to_owned(),
-                beneath: self.id(),
-            }
-            .failed_in(self.0.repo),
-        )
+        self.entry_at(path)
+            .map_err(|error| self.entry_unreadable(path, error))
     }
 
     pub fn entries(&self) -> Result<BTreeMap<String, Entry>, Unreadable> {
-        self.listed()
-            .map_err(Reading::Entries { of: self.id() }.failed_in(self.0.repo))
+        self.listed().map_err(|fault| Unreadable::Entries {
+            of: self.id(),
+            fault,
+        })
     }
 
     pub fn diff(&self, to: &Tree<'_>) -> Result<BTreeMap<String, Change>, Unreadable> {
-        self.changes_to(to).map_err(
-            Reading::Difference {
-                from: self.id(),
-                to: to.id(),
-            }
-            .failed_in(self.0.repo),
-        )
+        self.changes_to(to).map_err(|fault| Unreadable::Difference {
+            from: self.id(),
+            to: to.id(),
+            fault,
+        })
     }
 
     pub fn id(&self) -> TreeId {
-        TreeId(self.0.id)
+        TreeId(self.read.id)
     }
 
-    fn content_at(&self, path: &str) -> Result<Option<Vec<u8>>, Fault> {
+    fn entry_unreadable(&self, path: &str, error: gix::Error) -> Unreadable {
+        Unreadable::Entry {
+            at: path.to_owned(),
+            beneath: self.id(),
+            fault: self.repository.met::<EntryFault>(error),
+        }
+    }
+
+    fn content_at(&self, path: &str) -> gix::Result<Option<Vec<u8>>> {
         match self.entry_at(path)? {
             Some(
                 Entry::Blob(ObjectId(blob))
                 | Entry::ExecutableBlob(ObjectId(blob))
                 | Entry::Symlink(ObjectId(blob)),
-            ) => Ok(Some(self.0.repo.find_blob(blob)?.take_data())),
+            ) => Ok(Some(self.repository.opened.find_blob(blob)?.take_data())),
             Some(Entry::Tree(_) | Entry::Commit(_)) | None => Ok(None),
         }
     }
 
-    fn entry_at(&self, path: &str) -> Result<Option<Entry>, Fault> {
+    fn entry_at(&self, path: &str) -> gix::Result<Option<Entry>> {
         let mut found = Entry::Tree(self.id());
         for name in path.split('/') {
             let Entry::Tree(TreeId(tree)) = found else {
                 return Ok(None);
             };
-            match named_in(&self.0.repo.find_tree(tree)?, name)? {
+            match named_in(&self.repository.opened.find_tree(tree)?, name)? {
                 Some(entry) => found = entry,
                 None => return Ok(None),
             }
@@ -107,40 +110,49 @@ impl Tree<'_> {
         Ok(Some(found))
     }
 
-    fn listed(&self) -> Result<BTreeMap<String, Entry>, Fault> {
+    fn listed(&self) -> Result<BTreeMap<String, Entry>, EntriesFault> {
         let mut recorder = traverse::tree::Recorder::default();
         traverse::tree::breadthfirst(
-            TreeRefIter::from_bytes(&self.0.data, self.0.id.kind()),
+            TreeRefIter::from_bytes(&self.read.data, self.read.id.kind()),
             traverse::tree::breadthfirst::State::default(),
-            self.0.repo,
+            &self.repository.opened,
             &mut recorder,
-        )?;
+        )
+        .map_err(|error| self.repository.met::<EntriesFault>(error))?;
         recorder
             .records
             .into_iter()
             .map(|entry| Ok((path_of(entry.filepath)?, Entry::of(entry.mode, entry.oid))))
-            .collect()
+            .collect::<Result<_, FromUtf8Error>>()
+            .map_err(EntriesFault::NotUtf8)
     }
 
-    fn changes_to(&self, to: &Tree<'_>) -> Result<BTreeMap<String, Change>, Fault> {
+    fn changes_to(&self, to: &Tree<'_>) -> Result<BTreeMap<String, Change>, DifferenceFault> {
         let mut recorder = Recorder::default();
         gix::diff::tree(
-            TreeRefIter::from_bytes(&self.0.data, self.0.id.kind()),
-            TreeRefIter::from_bytes(&to.0.data, to.0.id.kind()),
+            TreeRefIter::from_bytes(&self.read.data, self.read.id.kind()),
+            TreeRefIter::from_bytes(&to.read.data, to.read.id.kind()),
             State::default(),
-            self.0.repo,
+            &self.repository.opened,
             &mut recorder,
-        )?;
+        )
+        .map_err(|error| match error {
+            gix::diff::tree::Error::Failure(error) => self.repository.met(error),
+            cancelled @ gix::diff::tree::Error::Cancelled => {
+                DifferenceFault::Comparison(ComparisonError::of(cancelled))
+            }
+        })?;
         recorder
             .records
             .into_iter()
             .filter_map(Change::beneath_the_trees)
             .map(|(path, change)| Ok((path_of(path)?, change)))
-            .collect()
+            .collect::<Result<_, FromUtf8Error>>()
+            .map_err(DifferenceFault::NotUtf8)
     }
 }
 
-fn named_in(tree: &gix::Tree<'_>, name: &str) -> Result<Option<Entry>, Fault> {
+fn named_in(tree: &gix::Tree<'_>, name: &str) -> gix::Result<Option<Entry>> {
     for entry in tree.iter() {
         let entry = entry?;
         if entry.filename() == name {
@@ -150,8 +162,8 @@ fn named_in(tree: &gix::Tree<'_>, name: &str) -> Result<Option<Entry>, Fault> {
     Ok(None)
 }
 
-fn path_of(path: BString) -> Result<String, Fault> {
-    Ok(String::from_utf8(path.into())?)
+fn path_of(path: BString) -> Result<String, FromUtf8Error> {
+    String::from_utf8(path.into())
 }
 
 #[cfg(test)]

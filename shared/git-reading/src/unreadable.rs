@@ -1,191 +1,133 @@
+mod faults;
+
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
-use std::string::FromUtf8Error;
-use std::sync::Arc;
 
 use git_names::{Commit, RefName, RemoteName, Revision};
-use gix::config::file::SectionRef;
-use gix::error::Class;
 
 use crate::tree_id::TreeId;
 
-const PARTIAL_CLONE: &str = "extensions.partialClone";
-const REMOTE: &str = "remote";
-const PROMISOR: &str = "promisor";
-const PARTIAL_CLONE_FILTER: &str = "partialCloneFilter";
+pub(crate) use faults::ObjectFault;
+pub use faults::{
+    ComparisonError, DifferenceFault, EntriesFault, EntryFault, MergeBaseFault, ReferenceFault,
+    RemoteUrlFault, RepositoryFault, RevisionFault, StoreError, TreeFault,
+};
 
+/// Why one reading of a repository failed, holding only the faults that reading can have.
+///
+/// ```
+/// use git_reading::{RepositoryFault, Unreadable};
+///
+/// let refused = Unreadable::Repository {
+///     holding: "/srv/ledger".into(),
+///     fault: RepositoryFault::OwnedByAnotherUser,
+/// };
+///
+/// assert_eq!(
+///     refused.to_string(),
+///     "the repository holding /srv/ledger could not be read: it is owned by another user"
+/// );
+/// ```
+///
+/// ```compile_fail,E0308
+/// use git_reading::{TreeFault, Unreadable};
+///
+/// fn of_another_reading(fault: TreeFault) -> Unreadable {
+///     Unreadable::Repository {
+///         holding: "/srv/ledger".into(),
+///         fault,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone)]
-pub struct Unreadable {
-    pub reading: Reading,
-    pub fault: Fault,
+pub enum Unreadable {
+    Repository {
+        holding: PathBuf,
+        fault: RepositoryFault,
+    },
+    Revision {
+        revision: Revision,
+        fault: RevisionFault,
+    },
+    Reference {
+        reference: RefName,
+        fault: ReferenceFault,
+    },
+    RemoteUrl {
+        remote: RemoteName,
+        fault: RemoteUrlFault,
+    },
+    MergeBase {
+        of: Commit,
+        and: Commit,
+        fault: MergeBaseFault,
+    },
+    Tree {
+        of: Commit,
+        fault: TreeFault,
+    },
+    Entry {
+        at: String,
+        beneath: TreeId,
+        fault: EntryFault,
+    },
+    Entries {
+        of: TreeId,
+        fault: EntriesFault,
+    },
+    Difference {
+        from: TreeId,
+        to: TreeId,
+        fault: DifferenceFault,
+    },
+}
+
+impl Unreadable {
+    fn fault(&self) -> &(dyn Error + 'static) {
+        match self {
+            Unreadable::Repository { fault, .. } => fault,
+            Unreadable::Revision { fault, .. } => fault,
+            Unreadable::Reference { fault, .. } => fault,
+            Unreadable::RemoteUrl { fault, .. } => fault,
+            Unreadable::MergeBase { fault, .. } => fault,
+            Unreadable::Tree { fault, .. } => fault,
+            Unreadable::Entry { fault, .. } => fault,
+            Unreadable::Entries { fault, .. } => fault,
+            Unreadable::Difference { fault, .. } => fault,
+        }
+    }
 }
 
 impl fmt::Display for Unreadable {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} could not be read: {}",
-            self.reading, self.fault
-        )
+        match self {
+            Unreadable::Repository { holding, .. } => {
+                write!(formatter, "the repository holding {}", holding.display())
+            }
+            Unreadable::Revision { revision, .. } => write!(formatter, "the revision {revision}"),
+            Unreadable::Reference { reference, .. } => write!(formatter, "the ref {reference}"),
+            Unreadable::RemoteUrl { remote, .. } => {
+                write!(formatter, "the URL of the remote {remote}")
+            }
+            Unreadable::MergeBase { of, and, .. } => {
+                write!(formatter, "the merge base of {of} and {and}")
+            }
+            Unreadable::Tree { of, .. } => write!(formatter, "the tree of {of}"),
+            Unreadable::Entry { at, beneath, .. } => {
+                write!(formatter, "the entry at {at} in the tree {beneath}")
+            }
+            Unreadable::Entries { of, .. } => write!(formatter, "the entries of the tree {of}"),
+            Unreadable::Difference { from, to, .. } => {
+                write!(formatter, "the difference from the tree {from} to {to}")
+            }
+        }?;
+        write!(formatter, " could not be read: {}", self.fault())
     }
 }
 
 impl Error for Unreadable {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(&self.fault)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum Reading {
-    Repository { holding: PathBuf },
-    Revision(Revision),
-    Reference(RefName),
-    RemoteUrl(RemoteName),
-    MergeBase { of: Commit, and: Commit },
-    Tree { of: Commit },
-    Entry { at: String, beneath: TreeId },
-    Entries { of: TreeId },
-    Difference { from: TreeId, to: TreeId },
-}
-
-impl Reading {
-    pub(crate) fn failed(self) -> impl FnOnce(Fault) -> Unreadable {
-        move |fault| Unreadable {
-            reading: self,
-            fault,
-        }
-    }
-
-    pub(crate) fn failed_in(
-        self,
-        repository: &gix::Repository,
-    ) -> impl FnOnce(Fault) -> Unreadable {
-        |fault| self.failed()(fault.met_in(repository))
-    }
-}
-
-impl fmt::Display for Reading {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Reading::Repository { holding } => {
-                write!(formatter, "the repository holding {}", holding.display())
-            }
-            Reading::Revision(revision) => write!(formatter, "the revision {revision}"),
-            Reading::Reference(reference) => write!(formatter, "the ref {reference}"),
-            Reading::MergeBase { of, and } => {
-                write!(formatter, "the merge base of {of} and {and}")
-            }
-            Reading::RemoteUrl(remote) => write!(formatter, "the URL of the remote {remote}"),
-            Reading::Tree { of } => write!(formatter, "the tree of {of}"),
-            Reading::Entry { at, beneath } => {
-                write!(formatter, "the entry at {at} in the tree {beneath}")
-            }
-            Reading::Entries { of } => write!(formatter, "the entries of the tree {of}"),
-            Reading::Difference { from, to } => {
-                write!(formatter, "the difference from the tree {from} to {to}")
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum Fault {
-    Store(Arc<gix::Error>),
-    Comparison(Arc<gix::diff::tree::Error>),
-    NotFetched(Arc<gix::Error>),
-    OwnedByAnotherUser,
-    ReferenceStorage { named: String },
-    NotUtf8(FromUtf8Error),
-}
-
-impl Fault {
-    fn met_in(self, repository: &gix::Repository) -> Fault {
-        match self {
-            Fault::Store(error) if names_a_missing_object(&error) && is_partial(repository) => {
-                Fault::NotFetched(error)
-            }
-            met => met,
-        }
-    }
-}
-
-fn names_a_missing_object(error: &gix::Error) -> bool {
-    error
-        .classify()
-        .any(|cause| cause.class() == Class::NotFound && cause.io_kind().is_none())
-}
-
-fn is_partial(repository: &gix::Repository) -> bool {
-    let configured = repository.config_snapshot();
-    let configured = configured.plumbing();
-    let promises = |remote: SectionRef<'_>| {
-        let named = remote.header().subsection_name();
-        remote.value(PARTIAL_CLONE_FILTER).is_some()
-            || configured
-                .boolean_by(REMOTE, named, PROMISOR)
-                .is_ok_and(|promisor| promisor == Some(true))
-    };
-    configured.string(PARTIAL_CLONE).is_some()
-        || configured
-            .sections_by_name(REMOTE)
-            .is_some_and(|mut remotes| remotes.any(promises))
-}
-
-impl fmt::Display for Fault {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Fault::Store(error) => write!(formatter, "{error:#}"),
-            Fault::Comparison(error) => write!(formatter, "{error:#}"),
-            Fault::NotFetched(error) => {
-                write!(
-                    formatter,
-                    "this partial clone has not fetched it: {error:#}"
-                )
-            }
-            Fault::OwnedByAnotherUser => formatter.write_str("it is owned by another user"),
-            Fault::ReferenceStorage { named } => write!(
-                formatter,
-                "its references are kept as {named}, and only files can be read"
-            ),
-            Fault::NotUtf8(error) => write!(
-                formatter,
-                "{:?} is not written in UTF-8: {error}",
-                String::from_utf8_lossy(error.as_bytes())
-            ),
-        }
-    }
-}
-
-impl Error for Fault {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Fault::Store(error) | Fault::NotFetched(error) => Some(error.as_ref()),
-            Fault::Comparison(error) => Some(error.as_ref()),
-            Fault::NotUtf8(error) => Some(error),
-            Fault::OwnedByAnotherUser | Fault::ReferenceStorage { .. } => None,
-        }
-    }
-}
-
-impl From<gix::Error> for Fault {
-    fn from(error: gix::Error) -> Self {
-        Fault::Store(Arc::new(error))
-    }
-}
-
-impl From<gix::diff::tree::Error> for Fault {
-    fn from(error: gix::diff::tree::Error) -> Self {
-        match error {
-            gix::diff::tree::Error::Failure(error) => error.into(),
-            cancelled @ gix::diff::tree::Error::Cancelled => Fault::Comparison(Arc::new(cancelled)),
-        }
-    }
-}
-
-impl From<FromUtf8Error> for Fault {
-    fn from(error: FromUtf8Error) -> Self {
-        Fault::NotUtf8(error)
+        Some(self.fault())
     }
 }

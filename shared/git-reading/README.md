@@ -43,13 +43,15 @@ if let Some(head) = repository.resolve(&Revision::Head)?
 ## Absent and unreadable are two answers
 
 A revision, ref, path or merge base that is not there answers `Ok(None)`, and so does a commit
-the repository does not hold. `Unreadable` is kept for a store that could not be read: it names
-what was being read and holds the `Fault`, whose `source` is the underlying error where one was
-raised. A repository keeping its references anywhere but in files, or its objects as SHA-256, is
-refused.
+the repository does not hold. `Unreadable` is kept for a store that could not be read: it has one
+variant per reading, naming what was being read and holding a fault of that reading's own type,
+whose `source` is the underlying error where one was raised. No type of gix's is needed to build
+or match one. A repository keeping its references anywhere but in files, or its objects as
+SHA-256, is refused.
 
 Nothing is fetched. In a partial clone, one whose configuration names a promisor remote, an
-object the store lacks is `Fault::NotFetched`; in any other repository it is `Fault::Store`.
+object the store lacks is the reading's `NotFetched` fault; in any other repository it is its
+`Store` fault.
 The store does not say why an object is missing, so one lost from a partial clone reads as
 not fetched too.
 

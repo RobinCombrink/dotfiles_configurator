@@ -13,4 +13,7 @@ pub use entry::{Change, Entry, NotAnObjectId, ObjectId};
 pub use repository::Repository;
 pub use tree::Tree;
 pub use tree_id::{NotATreeId, TreeId};
-pub use unreadable::{Fault, Reading, Unreadable};
+pub use unreadable::{
+    ComparisonError, DifferenceFault, EntriesFault, EntryFault, MergeBaseFault, ReferenceFault,
+    RemoteUrlFault, RepositoryFault, RevisionFault, StoreError, TreeFault, Unreadable,
+};

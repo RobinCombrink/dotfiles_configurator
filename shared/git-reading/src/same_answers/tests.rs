@@ -9,7 +9,7 @@ use strum::VariantArray;
 use tempfile::TempDir;
 
 use super::*;
-use crate::Fault;
+use crate::EntryFault;
 
 const SUBMODULE: &str = "2ac2ed19bd0c4f1b5d2e6b5a1c3f8d0091ab77e2";
 const SUBMODULE_MOVED: &str = "91c0f5d36b1e4a72c8d90e3f5ab764120fd8c3b5";
@@ -195,8 +195,8 @@ fn a_blob_not_fetched_is_a_difference_carrying_the_fault() {
         Difference {
             asked: about,
             disagreement:
-                Disagreement::Unreadable(Unreadable {
-                    fault: Fault::NotFetched(_),
+                Disagreement::Unreadable(Unreadable::Entry {
+                    fault: EntryFault::NotFetched(_),
                     ..
                 }),
         },
@@ -240,8 +240,8 @@ fn a_blob_neither_side_holds_is_reported_and_never_fetched() {
             Difference {
                 asked,
                 disagreement:
-                    Disagreement::Unreadable(Unreadable {
-                        fault: Fault::NotFetched(_),
+                    Disagreement::Unreadable(Unreadable::Entry {
+                        fault: EntryFault::NotFetched(_),
                         ..
                     }),
             },

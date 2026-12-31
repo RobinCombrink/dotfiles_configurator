@@ -1,7 +1,4 @@
-use {
-    super::*,
-    git_reading::{Fault, Reading},
-};
+use {super::*, git_reading::RepositoryFault};
 
 const FINDINGS: &str = "https://example.invalid/findings.git";
 
@@ -15,11 +12,9 @@ fn mirrors(copies: Vec<(&str, Result<Option<&str>, Unreadable>)>) -> DartMirrors
 }
 
 fn unreadable(mirror: &str) -> Unreadable {
-    Unreadable {
-        reading: Reading::Repository {
-            holding: PathBuf::from(mirror),
-        },
-        fault: Fault::OwnedByAnotherUser,
+    Unreadable::Repository {
+        holding: PathBuf::from(mirror),
+        fault: RepositoryFault::OwnedByAnotherUser,
     }
 }
 

@@ -9,7 +9,7 @@ use seeding::rand::{Rng, RngExt};
 use tempfile::TempDir;
 
 use super::*;
-use crate::Repository;
+use crate::unreadable::TreeFault;
 
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const LEDGER: &str = "ledger.txt";
@@ -450,9 +450,9 @@ fn a_path_that_is_not_utf_8_is_unreadable_naming_its_bytes() {
         .entries()
         .expect_err("the path is not UTF-8");
 
-    let Unreadable {
-        reading: Reading::Entries { of },
-        fault: Fault::NotUtf8(error),
+    let Unreadable::Entries {
+        of,
+        fault: EntriesFault::NotUtf8(error),
     } = &refused
     else {
         panic!("expected the path to be refused, got {refused:?}");
@@ -474,16 +474,29 @@ fn a_tree_whose_bytes_are_cut_short_is_unreadable_rather_than_holding_nothing() 
 
     let opened = Repository::open(at).expect("gix opens the repository");
     let tree = tree_of(&opened, &commit);
-    let faults = [
-        tree.blob(LEDGER).expect_err("the tree is cut short").fault,
-        tree.entries().expect_err("the tree is cut short").fault,
-    ];
+    let blob = tree.blob(LEDGER).expect_err("the tree is cut short");
+    let entries = tree.entries().expect_err("the tree is cut short");
 
-    for fault in faults {
-        let Fault::Store(_) = fault else {
-            panic!("expected the store to refuse, got {fault:?}");
-        };
-    }
+    assert!(
+        matches!(
+            &blob,
+            Unreadable::Entry {
+                fault: EntryFault::Store(_),
+                ..
+            }
+        ),
+        "{blob:?}"
+    );
+    assert!(
+        matches!(
+            &entries,
+            Unreadable::Entries {
+                fault: EntriesFault::Store(_),
+                ..
+            }
+        ),
+        "{entries:?}"
+    );
 }
 
 #[track_caller]
@@ -532,11 +545,34 @@ fn what_a_partial_clone_has_not_fetched_is_told_apart_in_every_read() {
             .expect_err("no blob is fetched"),
     ];
 
-    for refused in faults {
-        let Fault::NotFetched(_) = refused.fault else {
-            panic!("expected an object not fetched, got {refused:?}");
-        };
-    }
+    assert!(
+        matches!(
+            &faults,
+            [
+                Unreadable::Tree {
+                    fault: TreeFault::NotFetched(_),
+                    ..
+                },
+                Unreadable::Entry {
+                    fault: EntryFault::NotFetched(_),
+                    ..
+                },
+                Unreadable::Entries {
+                    fault: EntriesFault::NotFetched(_),
+                    ..
+                },
+                Unreadable::Difference {
+                    fault: DifferenceFault::NotFetched(_),
+                    ..
+                },
+                Unreadable::Entry {
+                    fault: EntryFault::NotFetched(_),
+                    ..
+                },
+            ]
+        ),
+        "{faults:?}"
+    );
 }
 
 #[track_caller]
@@ -550,12 +586,15 @@ fn commit_of_a_file_never_stored(repository: &Path) -> Commit {
 }
 
 #[track_caller]
-fn fault_reading_the_ledger(repository: &Path, commit: &Commit) -> Fault {
+fn fault_reading_the_ledger(repository: &Path, commit: &Commit) -> EntryFault {
     let opened = Repository::open(repository).expect("gix opens the repository");
-    tree_of(&opened, commit)
+    let refused = tree_of(&opened, commit)
         .blob(LEDGER)
-        .expect_err("the blob is missing")
-        .fault
+        .expect_err("the blob is missing");
+    let Unreadable::Entry { fault, .. } = refused else {
+        panic!("expected the entry to be unreadable, got {refused:?}");
+    };
+    fault
 }
 
 #[test]
@@ -568,7 +607,7 @@ fn an_object_missing_from_a_whole_repository_is_a_fault_of_its_store() {
         if let Some(promisor) = promisor {
             git(at, &["config", "remote.origin.promisor", promisor]);
         }
-        let Fault::Store(_) = fault_reading_the_ledger(at, &commit) else {
+        let EntryFault::Store(_) = fault_reading_the_ledger(at, &commit) else {
             panic!("expected the store to refuse with a promisor of {promisor:?}");
         };
     }
@@ -586,7 +625,7 @@ fn a_remote_promising_objects_by_any_of_its_settings_marks_a_partial_clone() {
         ["extensions.partialClone", "origin"],
     ] {
         git(at, &["config", key, value]);
-        let Fault::NotFetched(_) = fault_reading_the_ledger(at, &commit) else {
+        let EntryFault::NotFetched(_) = fault_reading_the_ledger(at, &commit) else {
             panic!("expected {key} to mark a partial clone");
         };
         git(at, &["config", "--unset", key]);
