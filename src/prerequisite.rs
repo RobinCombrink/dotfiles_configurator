@@ -42,7 +42,7 @@ pub fn gh_repository() -> GitHubRepository {
 /// assert!(gh.starts_with(Path::new("/home/alice").join(".dotconfig").join("bin")));
 /// ```
 pub fn gh_within(home: &Path) -> PathBuf {
-    prerequisites_within(home).join(gh_file_name(std::env::consts::OS))
+    prerequisites_within(home).join(format!("gh{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// ```
@@ -56,13 +56,6 @@ pub fn gh_within(home: &Path) -> PathBuf {
 /// ```
 pub fn prerequisites_within(home: &Path) -> PathBuf {
     home.join(MANIFEST_DIRECTORY).join(BINARIES_DIRECTORY)
-}
-
-fn gh_file_name(os: &str) -> &'static str {
-    match os {
-        "windows" => "gh.exe",
-        _ => "gh",
-    }
 }
 
 /// ```
