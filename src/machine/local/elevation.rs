@@ -14,12 +14,16 @@ use {
         env,
         ffi::OsStr,
         iter::once,
-        os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
+        os::windows::{
+            ffi::OsStrExt,
+            fs::OpenOptionsExt,
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        },
         path::PathBuf,
         process,
     },
     windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_FAILED},
+        Foundation::{ERROR_CANCELLED, WAIT_FAILED},
         Storage::FileSystem::FILE_SHARE_READ,
         System::{
             Com::{
@@ -40,16 +44,12 @@ pub const RESULTS: &str = "results";
 
 // ADR 0042
 pub async fn perform(batch: ElevatedBatch<()>, results: &Path, report: &RunReport) -> Result<()> {
-    let mut results_file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(results)
-        .with_context(|| {
-            format!(
-                "Could not create {}, which must not exist before the elevated batch writes it",
-                results.display()
-            )
-        })?;
+    let mut results_file = fs::File::create_new(results).with_context(|| {
+        format!(
+            "Could not create {}, which must not exist before the elevated batch writes it",
+            results.display()
+        )
+    })?;
 
     let mut entries = Vec::new();
     for Batched { work, .. } in batch.entries {
@@ -311,23 +311,24 @@ fn launch_elevated(executable: &Path, parameters: &str) -> Result<Launched> {
         bail!("The elevated batch started without handing back a process to wait on");
     }
 
-    // SAFETY: hProcess is the process handle SEE_MASK_NOCLOSEPROCESS asked to be handed back.
-    let waited = unsafe { WaitForSingleObject(execution.hProcess, INFINITE) };
-    let unwaited = (waited == WAIT_FAILED).then(std::io::Error::last_os_error);
+    // SAFETY: hProcess is the process handle SEE_MASK_NOCLOSEPROCESS asked to be handed back, and
+    // nothing else closes it.
+    let process = unsafe { OwnedHandle::from_raw_handle(execution.hProcess) };
+
+    // SAFETY: process is open for as long as it is borrowed here.
+    let waited = unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
+    if waited == WAIT_FAILED {
+        return Err(std::io::Error::last_os_error())
+            .context("Could not wait for the elevated batch to end");
+    }
+
     let mut code = 0u32;
     // SAFETY: the same handle, and code is a valid place for the exit code.
-    let read = unsafe { GetExitCodeProcess(execution.hProcess, &raw mut code) };
-    let unread = (read == 0).then(std::io::Error::last_os_error);
-    // SAFETY: the handle was handed to this function to close, and is closed exactly once.
-    unsafe { CloseHandle(execution.hProcess) };
-
-    if let Some(failure) = unwaited {
-        return Err(failure).context("Could not wait for the elevated batch to end");
+    if unsafe { GetExitCodeProcess(process.as_raw_handle(), &raw mut code) } == 0 {
+        return Err(std::io::Error::last_os_error())
+            .context("Could not read how the elevated batch exited");
     }
-    match unread {
-        Some(failure) => Err(failure).context("Could not read how the elevated batch exited"),
-        None => Ok(Launched::Exited(Exited::Code(code.cast_signed()))),
-    }
+    Ok(Launched::Exited(Exited::Code(code.cast_signed())))
 }
 
 #[cfg(test)]
