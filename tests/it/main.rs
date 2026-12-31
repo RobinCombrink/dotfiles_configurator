@@ -25,5 +25,6 @@ mod pinned_source;
 mod planned_run;
 mod prerequisites;
 mod reading;
+mod real_cargo;
 mod schema;
 mod workspace_repository;

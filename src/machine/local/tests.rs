@@ -771,6 +771,23 @@ fn a_running_binary_kept_aside_through_an_uninstall_is_back_under_its_name_with_
     );
 }
 
+#[cfg(target_family = "windows")]
+#[test]
+fn a_running_binary_cannot_be_deleted_and_is_moved_aside_instead() {
+    let directory = tempfile::tempdir().unwrap();
+    let binary = directory.path().join("waiting-fixture.exe");
+    let mut running = a_program_running_from(&binary);
+
+    let displaced = removed_or_displaced(&binary);
+    running.kill().unwrap();
+    running.wait().unwrap();
+
+    assert_eq!(
+        (displaced.unwrap(), binary.exists()),
+        (Some(superseded_name(&binary)), false)
+    );
+}
+
 #[test]
 fn a_recorded_binary_already_gone_is_stood_in_for_by_an_empty_file_the_uninstall_takes() {
     let directory = tempfile::tempdir().unwrap();
