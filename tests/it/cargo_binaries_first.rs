@@ -18,12 +18,11 @@ use {
         machine::{
             ReadMachine,
             environment_reading::{RegistryKey, RegistryReadFailure},
-            workspace_reading::{
-                Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-            },
+            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
         },
         reporting::RunKind,
     },
+    git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -96,7 +95,8 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
     machine.hold_cargo_workspace(
         machine.dotfiles_repository_path().to_path_buf(),
         WorkspaceReading {
-            revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+            revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+                .expect("a full commit"),
             members: BTreeMap::from([(
                 PackageName::try_from("gh-routed").expect("a package name"),
                 MemberReading {

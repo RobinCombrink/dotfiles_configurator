@@ -5,11 +5,11 @@ use {
             WorkspaceBuild, WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
             local::{StandardOutput, capture, placed_from, placed_onto, stream_command_line},
-            workspace_reading::Revision,
         },
         reporting::RunReport,
     },
     anyhow::{Context, Result, bail},
+    git_names::Commit,
     std::{
         fs,
         path::{Path, PathBuf},
@@ -101,7 +101,7 @@ fn check_out(source: &WorkspaceSource, build_cache: &Path, report: &RunReport) -
     Ok(worktree)
 }
 
-fn move_to_the_revision(revision: &Revision, worktree: &Path, report: &RunReport) -> Result<()> {
+fn move_to_the_revision(revision: &Commit, worktree: &Path, report: &RunReport) -> Result<()> {
     // 2026-12-30: git run in a directory holding no `.git` of its own acts on the repository of
     // whichever directory above it has one. git 2.56.1.
     if !worktree.join(".git").is_file() {
@@ -113,7 +113,7 @@ fn move_to_the_revision(revision: &Revision, worktree: &Path, report: &RunReport
     }
     git(
         worktree,
-        &["checkout", "--detach", revision.as_ref()],
+        &["checkout", "--detach", revision.as_str()],
         report,
     )?;
 
@@ -168,7 +168,7 @@ fn recreate(source: &WorkspaceSource, worktree: &Path, report: &RunReport) -> Re
             "--reason",
             WHY_THE_WORKTREE_IS_LOCKED,
             &worktree_argument,
-            source.revision().as_ref(),
+            source.revision().as_str(),
         ],
         report,
     );

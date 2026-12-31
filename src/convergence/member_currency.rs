@@ -5,12 +5,12 @@ use {
             CommandOutput, FailedExit, ReadMachine, VersionReportFailure,
             environment_reading::SearchPathReading,
             workspace_reading::{
-                Fingerprint, FingerprintDifference, Revision, WorkspaceReadFailure,
-                WorkspaceReading,
+                Fingerprint, FingerprintDifference, WorkspaceReadFailure, WorkspaceReading,
             },
         },
     },
     configuration::{BinaryName, PackageName, path_folding},
+    git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
         fmt::Display,
@@ -40,9 +40,9 @@ pub enum Resolution {
 #[derive(Debug, Clone)]
 pub enum Staleness {
     ContentDiffers(FingerprintDifference),
-    NoSuchMemberAt(Revision),
+    NoSuchMemberAt(Commit),
     UnreadableCommit {
-        commit: Revision,
+        commit: Commit,
         failure: WorkspaceReadFailure,
     },
     Unrecorded,
@@ -95,7 +95,7 @@ impl Display for UnreadableStamp {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Stamp {
-    Commit(Revision),
+    Commit(Commit),
     Unrecorded,
     Unreadable(UnreadableStamp),
 }
@@ -115,7 +115,9 @@ fn stamp_reported(binary: &BinaryName, output: &CommandOutput) -> Stamp {
         .map(|(_, build)| build);
     match reported {
         Some(UNRECORDED_BUILD) => Stamp::Unrecorded,
-        Some(build) if is_a_commit(build) => Stamp::Commit(Revision::from(build)),
+        Some(build) if is_a_commit(build) => {
+            Stamp::Commit(Commit::try_from(build).expect("a full commit"))
+        }
         Some(_) | None => Stamp::Unreadable(UnreadableStamp::NamesNoCommit {
             printed: printed.to_owned(),
         }),
@@ -165,7 +167,7 @@ pub fn own_copies_of(
         })
         .collect();
 
-    let stamped_commits: BTreeSet<&Revision> = stamps
+    let stamped_commits: BTreeSet<&Commit> = stamps
         .values()
         .flatten()
         .filter_map(|(_, stamp)| match stamp {
@@ -173,16 +175,14 @@ pub fn own_copies_of(
             Some(_) | None => None,
         })
         .collect();
-    let builds: BTreeMap<
-        Revision,
-        Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>,
-    > = stamped_commits
-        .into_iter()
-        .map(|commit| {
-            let members = machine.read_cargo_workspace_at(repository_path, commit);
-            (commit.clone(), members)
-        })
-        .collect();
+    let builds: BTreeMap<Commit, Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>> =
+        stamped_commits
+            .into_iter()
+            .map(|commit| {
+                let members = machine.read_cargo_workspace_at(repository_path, commit);
+                (commit.clone(), members)
+            })
+            .collect();
 
     stamps
         .into_iter()
@@ -213,10 +213,10 @@ pub fn own_copies_of(
 }
 
 fn built_at(
-    commit: &Revision,
+    commit: &Commit,
     crate_name: &PackageName,
     desired: &Fingerprint,
-    builds: &BTreeMap<Revision, Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>>,
+    builds: &BTreeMap<Commit, Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>>,
 ) -> OwnCopy {
     let members = match &builds[commit] {
         Ok(members) => members,

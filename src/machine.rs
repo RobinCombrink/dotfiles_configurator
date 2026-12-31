@@ -9,13 +9,14 @@ use {
             MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
         },
         release_reading::{ReleaseReadFailure, ReleaseReading},
-        workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
+        workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
     },
     anyhow::Result,
     configuration::{
         Answer, ClaudeMcpServer, CrateVersion, DartPackage, GitHubRepository, PackageName,
         PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
     },
+    git_names::Commit,
     std::{
         collections::BTreeMap,
         convert::Infallible,
@@ -364,13 +365,13 @@ pub trait ReadMachine {
     fn read_cargo_workspace_at(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure>;
 
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<(), WorkspaceReadFailure>;
 
     fn cargo_binaries_directory(&self) -> PathBuf;

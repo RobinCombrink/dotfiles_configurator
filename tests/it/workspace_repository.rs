@@ -3,8 +3,9 @@ use {
     dotfiles_configurator::machine::{
         clone_reading::CloneReadFailure,
         local::{clone, workspace},
-        workspace_reading::{Revision, WorkspaceReadFailure},
+        workspace_reading::WorkspaceReadFailure,
     },
+    git_names::Commit,
     git_reading::Why,
     git2::{IndexAddOption, Repository, Signature},
     std::{fs, path::Path, sync::Arc},
@@ -39,7 +40,7 @@ impl TemporaryRepository {
         fs::write(path, contents).unwrap();
     }
 
-    fn commit(&self, message: &str) -> Revision {
+    fn commit(&self, message: &str) -> Commit {
         let mut index = self.repository.index().unwrap();
         index.add_all(["*"], IndexAddOption::DEFAULT, None).unwrap();
         index.write().unwrap();
@@ -68,7 +69,7 @@ impl TemporaryRepository {
                 &parents,
             )
             .unwrap();
-        Revision::from(id.to_string())
+        Commit::try_from(id.to_string()).expect("a full commit")
     }
 
     fn push(&self) {
@@ -97,8 +98,8 @@ impl TemporaryRepository {
             .unwrap();
     }
 
-    fn head_revision(&self) -> Revision {
-        Revision::from(
+    fn head_revision(&self) -> Commit {
+        Commit::try_from(
             self.repository
                 .head()
                 .unwrap()
@@ -107,6 +108,7 @@ impl TemporaryRepository {
                 .id()
                 .to_string(),
         )
+        .expect("a full commit")
     }
 }
 
@@ -167,7 +169,7 @@ fn workspace_holding_a_binary_and_a_library() -> TemporaryRepository {
 fn built_from_what_the_workspace_holds(
     repository: &TemporaryRepository,
     crate_name: &str,
-    built_from: &Revision,
+    built_from: &Commit,
 ) -> bool {
     let crate_name = PackageName::try_from(crate_name).expect("a package name");
     let reading = workspace::read(repository.path()).unwrap().unwrap();
@@ -176,7 +178,7 @@ fn built_from_what_the_workspace_holds(
     built.get(&crate_name) == Some(&reading.members[&crate_name].desired)
 }
 
-fn alpha(repository: &TemporaryRepository, built_from: &Revision) -> bool {
+fn alpha(repository: &TemporaryRepository, built_from: &Commit) -> bool {
     built_from_what_the_workspace_holds(repository, "alpha", built_from)
 }
 
@@ -576,21 +578,10 @@ fn a_directory_holding_no_clone_is_refused_naming_it_rather_than_read_as_whole()
 }
 
 #[test]
-fn an_abbreviated_commit_still_finds_the_content_it_names() {
-    let repository = workspace_holding_a_binary_and_a_library();
-    let installed_from = repository.head_revision();
-    let abbreviated = Revision::from(&installed_from.as_ref()[..9]);
-    repository.write("README.md", "a change to something else entirely\n");
-    repository.commit("unrelated");
-    repository.push();
-
-    assert!(alpha(&repository, &abbreviated));
-}
-
-#[test]
 fn a_commit_absent_from_the_clone_cannot_be_read() {
     let repository = workspace_holding_a_binary_and_a_library();
-    let absent = Revision::from("0123456789012345678901234567890123456789");
+    let absent =
+        Commit::try_from("0123456789012345678901234567890123456789").expect("a full commit");
 
     let failure = workspace::read_at(repository.path(), &absent).unwrap_err();
 
@@ -754,7 +745,8 @@ fn a_commit_the_clone_does_not_hold_is_named_as_not_in_this_clone() {
     let repository = TemporaryRepository::create();
     repository.write("README.md", "a commit\n");
     repository.commit("a commit");
-    let elsewhere = Revision::from("0123456789abcdef0123456789abcdef01234567");
+    let elsewhere =
+        Commit::try_from("0123456789abcdef0123456789abcdef01234567").expect("a full commit");
 
     let resolved = workspace::resolve_commit(repository.path(), &elsewhere);
 
@@ -770,7 +762,8 @@ fn a_commit_the_clone_does_not_hold_is_named_as_not_in_this_clone() {
 #[test]
 fn a_directory_that_is_not_a_clone_cannot_be_asked_for_a_commit() {
     let directory = tempfile::tempdir().unwrap();
-    let commit = Revision::from("0123456789abcdef0123456789abcdef01234567");
+    let commit =
+        Commit::try_from("0123456789abcdef0123456789abcdef01234567").expect("a full commit");
 
     let resolved = workspace::resolve_commit(directory.path(), &commit);
 

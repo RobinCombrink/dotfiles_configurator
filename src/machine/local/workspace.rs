@@ -1,11 +1,12 @@
 use {
     crate::machine::workspace_reading::{
         CrateListingFailure, Fingerprint, InferableBinary, MemberReading, MemberTree, ObjectHash,
-        Revision, WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
+        WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
     },
     configuration::{BinaryName, PackageName},
+    git_names::Commit,
     git_reading::{Tracking, Unreadable},
-    git2::{Commit, ObjectType, Oid, Repository, Tree},
+    git2::{ObjectType, Oid, Repository, Tree},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
@@ -27,7 +28,7 @@ pub fn read(repository_path: &Path) -> Result<Option<WorkspaceReading>, Workspac
     }
 
     let repository = open(repository_path)?;
-    let revision = Revision::from(tracked_commit_of(repository_path)?.as_str());
+    let revision = tracked_commit_of(repository_path)?;
     let members = members_at(&repository, &revision)?
         .into_iter()
         .map(|(crate_name, member)| {
@@ -47,7 +48,7 @@ pub fn read(repository_path: &Path) -> Result<Option<WorkspaceReading>, Workspac
 
 pub fn read_at(
     repository_path: &Path,
-    revision: &Revision,
+    revision: &Commit,
 ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
     let repository = open(repository_path)?;
 
@@ -68,7 +69,7 @@ fn reading_of(clone: &Path) -> Result<git_reading::Repository, Unreadable> {
     git_reading::Repository::open_at(clone)
 }
 
-fn tracked_commit_of(clone: &Path) -> Result<git_names::Commit, WorkspaceReadFailure> {
+fn tracked_commit_of(clone: &Path) -> Result<Commit, WorkspaceReadFailure> {
     let tracking = reading_of(clone)
         .and_then(|repository| repository.tracked_commit())
         .map_err(|error| WorkspaceReadFailure::CloneUnreadable {
@@ -86,17 +87,17 @@ fn tracked_commit_of(clone: &Path) -> Result<git_names::Commit, WorkspaceReadFai
 
 pub fn resolve_commit(
     repository_path: &Path,
-    revision: &Revision,
+    revision: &Commit,
 ) -> Result<(), WorkspaceReadFailure> {
     commit_at(&open(repository_path)?, revision).map(|_| ())
 }
 
 fn commit_at<'repository>(
     repository: &'repository Repository,
-    revision: &Revision,
-) -> Result<Commit<'repository>, WorkspaceReadFailure> {
+    revision: &Commit,
+) -> Result<git2::Commit<'repository>, WorkspaceReadFailure> {
     repository
-        .revparse_single(revision.as_ref())
+        .revparse_single(revision.as_str())
         .and_then(|object| object.peel_to_commit())
         .map_err(|error| WorkspaceReadFailure::RevisionNotInClone {
             revision: revision.clone(),
@@ -106,7 +107,7 @@ fn commit_at<'repository>(
 
 fn members_at(
     repository: &Repository,
-    revision: &Revision,
+    revision: &Commit,
 ) -> Result<BTreeMap<PackageName, MemberAtRevision>, WorkspaceReadFailure> {
     let commit = commit_at(repository, revision)?;
     let tree = commit

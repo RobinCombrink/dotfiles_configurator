@@ -23,9 +23,7 @@ use {
         ending::Convergence,
         machine::{
             release_reading::{ReleaseAsset, ReleaseReading},
-            workspace_reading::{
-                Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-            },
+            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
         },
         reporting::RunKind,
     },
@@ -33,6 +31,7 @@ use {
         convergence::{Impediment, UnreadableReason},
         machine::ReadMachine,
     },
+    git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -119,7 +118,8 @@ fn machine_lacking_every_entry() -> FakeMachine {
     machine.hold_cargo_workspace(
         dotfiles_repository_path(),
         WorkspaceReading {
-            revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+            revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+                .expect("a full commit"),
             members: BTreeMap::from([(
                 PackageName::try_from("claude-session").expect("a package name"),
                 MemberReading {

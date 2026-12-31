@@ -1,13 +1,12 @@
 use {
     crate::machine::{
-        CommandLine, CommandOutput,
-        build_cache::CloneName,
-        workspace_reading::{Revision, WorkspaceReading},
+        CommandLine, CommandOutput, build_cache::CloneName, workspace_reading::WorkspaceReading,
     },
     configuration::{
         BinaryName, CargoPackage, CargoSource, DotnetToolId, McpServerName, PackageCurrency,
         PackageName, Tool, WingetPackageId,
     },
+    git_names::Commit,
     std::{
         collections::BTreeSet,
         fmt::Display,
@@ -251,11 +250,11 @@ impl RecordUntracking {
 pub struct WorkspaceSource {
     clone_directory: PathBuf,
     clone_name: CloneName,
-    revision: Revision,
+    revision: Commit,
 }
 
 impl WorkspaceSource {
-    pub fn of(clone_directory: PathBuf, revision: Revision) -> Option<Self> {
+    pub fn of(clone_directory: PathBuf, revision: Commit) -> Option<Self> {
         Some(Self {
             clone_name: CloneName::of(&clone_directory)?,
             clone_directory,
@@ -267,7 +266,7 @@ impl WorkspaceSource {
         &self.clone_directory
     }
 
-    pub fn revision(&self) -> &Revision {
+    pub fn revision(&self) -> &Commit {
         &self.revision
     }
 

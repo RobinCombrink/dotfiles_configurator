@@ -6,10 +6,11 @@ use {
         },
         machine::{
             INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
-            workspace_reading::{Revision, WorkspaceReadFailure},
+            workspace_reading::WorkspaceReadFailure,
         },
     },
     configuration::{BinaryName, GitHubRepository, Notice},
+    git_names::Commit,
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
@@ -20,10 +21,10 @@ use {
 pub enum Attribution {
     Attributed {
         workspace: GitHubRepository,
-        commit: Revision,
+        commit: Commit,
     },
     NotInAnyClone {
-        commit: Revision,
+        commit: Commit,
     },
     CloneUnreadable,
     Unstamped,
@@ -41,7 +42,7 @@ pub enum DeclaredClone {
 pub(crate) fn attribution_of(
     stamp: &Stamp,
     clones: &[DeclaredClone],
-    resolve_commit: impl Fn(&Path, &Revision) -> Result<(), WorkspaceReadFailure>,
+    resolve_commit: impl Fn(&Path, &Commit) -> Result<(), WorkspaceReadFailure>,
 ) -> Attribution {
     let Stamp::Commit(commit) = stamp else {
         return Attribution::Unstamped;

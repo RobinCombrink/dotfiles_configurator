@@ -13,9 +13,10 @@ use {
         convergence::ApplyOutcome,
         machine::ReadMachine,
         machine::build_cache::{CloneName, KeptBuilds},
-        machine::workspace_reading::{MemberReading, Revision, WorkspaceReading},
+        machine::workspace_reading::{MemberReading, WorkspaceReading},
         reporting::RunKind,
     },
+    git_names::Commit,
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
@@ -44,7 +45,7 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
     machine.hold_cargo_workspace(
         dotfiles_repository_path(),
         WorkspaceReading {
-            revision: Revision::from(REVISION),
+            revision: Commit::try_from(REVISION).expect("a full commit"),
             members: members
                 .iter()
                 .map(|(name, _)| {
@@ -92,7 +93,7 @@ async fn applying_reported_to(
 fn built(members: &[&str]) -> CargoCommand {
     CargoCommand::Built {
         clone_directory: dotfiles_repository_path(),
-        revision: Revision::from(REVISION),
+        revision: Commit::try_from(REVISION).expect("a full commit"),
         members: members
             .iter()
             .map(|name| PackageName::try_from(*name).expect("a package name"))

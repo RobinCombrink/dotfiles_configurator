@@ -35,12 +35,13 @@ use {
             placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
-            workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::gh_within,
         tool_directory_within,
     },
     estates::ReadAnswer,
+    git_names::Commit,
     reqwest::StatusCode,
     std::{
         cell::RefCell,
@@ -108,10 +109,10 @@ struct MachineState {
     unreadable_releases: BTreeSet<GitHubRepository>,
     cargo_workspaces: BTreeMap<PathBuf, WorkspaceReading>,
     cargo_workspaces_once_deepened: BTreeMap<PathBuf, WorkspaceReading>,
-    earlier_cargo_workspaces: BTreeMap<(PathBuf, Revision), BTreeMap<PackageName, Fingerprint>>,
+    earlier_cargo_workspaces: BTreeMap<(PathBuf, Commit), BTreeMap<PackageName, Fingerprint>>,
     install_records: Vec<InstallRecord>,
     uninstalls_refused: bool,
-    commits_in_clones: BTreeSet<(PathBuf, Revision)>,
+    commits_in_clones: BTreeSet<(PathBuf, Commit)>,
     unopenable_clones: BTreeSet<PathBuf>,
     versions_asked: Vec<PathBuf>,
     workspace_reads: Vec<PathBuf>,
@@ -189,7 +190,7 @@ pub enum CargoCommand {
     ReapedBuildsExcept(KeptBuilds),
     Built {
         clone_directory: PathBuf,
-        revision: Revision,
+        revision: Commit,
         members: BTreeSet<PackageName>,
     },
     Placed(PackageName),
@@ -200,7 +201,7 @@ pub enum CargoCommand {
 struct InstallRecord {
     crate_name: PackageName,
     source: String,
-    commit: Revision,
+    commit: Commit,
     binaries: Vec<BinaryName>,
 }
 
@@ -344,7 +345,7 @@ impl FakeMachine {
     pub fn hold_cargo_workspace_member_at(
         &self,
         repository_path: PathBuf,
-        revision: Revision,
+        revision: Commit,
         crate_name: PackageName,
         fingerprint: Fingerprint,
     ) {
@@ -360,7 +361,7 @@ impl FakeMachine {
         &self,
         crate_name: &PackageName,
         repository: &GitHubRepository,
-        commit: &Revision,
+        commit: &Commit,
         binaries: &[BinaryName],
     ) {
         self.state.borrow_mut().install_records.push(InstallRecord {
@@ -383,7 +384,7 @@ impl FakeMachine {
             .any(|record| record.crate_name == *crate_name)
     }
 
-    pub fn hold_commit_in_clone(&self, clone_directory: PathBuf, commit: Revision) {
+    pub fn hold_commit_in_clone(&self, clone_directory: PathBuf, commit: Commit) {
         self.state
             .borrow_mut()
             .commits_in_clones
@@ -1807,7 +1808,7 @@ fn cargo_crate_listing(state: &MachineState) -> String {
             "{} v0.1.0 ({}#{}):\n",
             record.crate_name,
             record.source,
-            &record.commit.as_ref()[..8]
+            &record.commit.as_str()[..8]
         );
         for binary in &record.binaries {
             listed.push_str(&format!("    {}\n", binary.file_name()));
@@ -2221,7 +2222,7 @@ impl ReadMachine for FakeMachine {
     fn read_cargo_workspace_at(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
         let state = self.state.borrow();
         if let Some(reading) = state.cargo_workspaces.get(repository_path)
@@ -2257,7 +2258,7 @@ impl ReadMachine for FakeMachine {
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<(), WorkspaceReadFailure> {
         let state = self.state.borrow();
         if state.unopenable_clones.contains(repository_path) {

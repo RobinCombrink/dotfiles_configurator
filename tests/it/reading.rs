@@ -22,15 +22,14 @@ use {
         machine::{
             ReadInvocation,
             release_reading::ReleaseReading,
-            workspace_reading::{
-                Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-            },
+            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::PinnedSource,
         reporting::RunKind,
     },
     estates::{Reach, ReadAnswer},
+    git_names::Commit,
     machine_manifest_document::{Host, Labels, MachineClass},
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -155,7 +154,8 @@ async fn a_package_whose_manager_is_absent_leaves_that_manager_unasked() {
 
 fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
     WorkspaceReading {
-        revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+        revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+            .expect("a full commit"),
         members: crate_names
             .iter()
             .map(|crate_name| {
@@ -270,7 +270,7 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     );
     machine.hold_cargo_workspace_member_at(
         workspace.clone(),
-        Revision::from(EARLIER_REVISION),
+        Commit::try_from(EARLIER_REVISION).expect("a full commit"),
         PackageName::try_from("behind").expect("a package name"),
         Fingerprint {
             crate_subtree: ObjectHash::from("what behind held before"),

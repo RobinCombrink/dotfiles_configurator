@@ -626,7 +626,8 @@ fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
             .remove(0)
     };
     let reading = crate::machine::workspace_reading::WorkspaceReading {
-        revision: crate::machine::workspace_reading::Revision::from("a revision"),
+        revision: git_names::Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+            .expect("a full commit"),
         members: BTreeMap::from([(
             PackageName::try_from("claude-session").expect("a package name"),
             crate::machine::workspace_reading::MemberReading {

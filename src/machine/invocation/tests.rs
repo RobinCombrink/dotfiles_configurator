@@ -83,7 +83,7 @@ fn clone_directory() -> PathBuf {
 fn workspace_source() -> WorkspaceSource {
     WorkspaceSource::of(
         clone_directory(),
-        Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+        Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c").expect("a full commit"),
     )
     .expect("a clone directory with a name")
 }
@@ -253,7 +253,7 @@ fn two_members_of_one_workspace_never_stage_in_the_same_directory() {
 
 fn workspace_at(revision: &str, members: &[&str]) -> WorkspaceReading {
     WorkspaceReading {
-        revision: Revision::from(revision),
+        revision: Commit::try_from(revision).expect("a full commit"),
         members: members
             .iter()
             .map(|name| {
@@ -330,8 +330,11 @@ fn every_revision_of_a_workspace_is_built_in_the_directory_its_repository_names(
         "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c",
     ]
     .map(|revision| {
-        let source = WorkspaceSource::of(clone_directory(), Revision::from(revision))
-            .expect("a clone directory with a name");
+        let source = WorkspaceSource::of(
+            clone_directory(),
+            Commit::try_from(revision).expect("a full commit"),
+        )
+        .expect("a clone directory with a name");
         value_of(&source.environment(&build_cache()), "CARGO_TARGET_DIR").map(PathBuf::from)
     });
 

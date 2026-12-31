@@ -1,5 +1,6 @@
 use {
     configuration::{BinaryName, PackageName},
+    git_names::Commit,
     git_reading::{OffBranch, Unreadable, Why},
     serde::Deserialize,
     std::{
@@ -49,7 +50,6 @@ macro_rules! object_identifier {
     };
 }
 
-object_identifier!(Revision);
 object_identifier!(ObjectHash);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +104,7 @@ pub struct MemberReading {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceReading {
-    pub revision: Revision,
+    pub revision: Commit,
     pub members: BTreeMap<PackageName, MemberReading>,
 }
 
@@ -300,13 +300,13 @@ pub enum WorkspaceReadFailure {
     Untracked { clone: PathBuf, why: Why },
     #[error("{revision} is not in this clone: {error}")]
     RevisionNotInClone {
-        revision: Revision,
+        revision: Commit,
         #[source]
         error: Arc<git2::Error>,
     },
     #[error("the tree of {revision} could not be read: {error}")]
     TreeUnreadable {
-        revision: Revision,
+        revision: Commit,
         #[source]
         error: Arc<git2::Error>,
     },
@@ -333,7 +333,7 @@ pub enum WorkspaceReadFailure {
     #[error("{0}")]
     MembersRefused(#[source] Arc<MembersRefusal<CrateListingFailure>>),
     #[error("its [workspace] member \"{member}\" is not in the repository at {revision}")]
-    MemberMissing { member: PathBuf, revision: Revision },
+    MemberMissing { member: PathBuf, revision: Commit },
     #[error("\"{directory}\" could not be read against its workspace manifest: {error}")]
     BindingRefused {
         directory: PathBuf,

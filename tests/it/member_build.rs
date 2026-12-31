@@ -6,10 +6,11 @@ use {
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
             build_reading::WorkspaceBuilt,
             local::{member_build, workspace},
-            workspace_reading::{Revision, WorkspaceReading},
+            workspace_reading::WorkspaceReading,
         },
         reporting::RunKind,
     },
+    git_names::Commit,
     git_seeding::{
         a_bare_origin_and_its_clone, a_clone_of, a_commit, a_repository, file_url_of, git,
     },
@@ -390,7 +391,7 @@ fn a_member_whose_worktree_cannot_be_put_at_its_revision_fails_naming_it_and_pla
             fixture.built(&published).await;
             let held_by_no_clone = "0123456789abcdef0123456789abcdef01234567";
             let unheld = WorkspaceReading {
-                revision: Revision::from(held_by_no_clone),
+                revision: Commit::try_from(held_by_no_clone).expect("a full commit"),
                 ..published
             };
 

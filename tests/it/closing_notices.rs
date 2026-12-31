@@ -13,11 +13,12 @@ use {
         currency::SelfReplacement,
         machine::{
             ReadMachine, superseded_name,
-            workspace_reading::{MemberReading, Revision, WorkspaceReading},
+            workspace_reading::{MemberReading, WorkspaceReading},
         },
         prerequisite::SigningIn,
         reporting::RunKind,
     },
+    git_names::Commit,
     proptest::prelude::*,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -112,7 +113,7 @@ fn machine_holding(
     machine.hold_cargo_workspace(
         dotfiles_repository_path(),
         WorkspaceReading {
-            revision: Revision::from(revision),
+            revision: Commit::try_from(revision).expect("a full commit"),
             members: members
                 .keys()
                 .map(|name| {

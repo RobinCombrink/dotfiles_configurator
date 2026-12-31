@@ -4,11 +4,12 @@ use {
             Lane,
             cargo_listing::{InstalledFrom, installed_crates},
         },
-        machine::{ReadMachine, RecordUntracking, WriteMachine, workspace_reading::Revision},
+        machine::{ReadMachine, RecordUntracking, WriteMachine},
         reporting::{Entry, EntryOutcome, RunReport},
     },
     anyhow::Result,
     configuration::{BinaryName, GitHubRepository, PackageName, path_folding},
+    git_names::Commit,
     std::{
         collections::BTreeSet,
         fmt::Display,
@@ -91,7 +92,7 @@ pub enum Withdrawal {
     Remove {
         binary: BinaryName,
         workspace: GitHubRepository,
-        commit: Revision,
+        commit: Commit,
     },
     // ADR 0046
     Untrack {

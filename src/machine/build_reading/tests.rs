@@ -1,8 +1,7 @@
 use {
     super::*,
-    crate::machine::workspace_reading::{
-        Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-    },
+    crate::machine::workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
+    git_names::Commit,
     std::collections::BTreeSet,
 };
 
@@ -22,7 +21,8 @@ fn artifact(package_id: &str, kind: &str, target: &str, executable: Option<&str>
 
 fn workspace_of(members: &[(&str, &[&str])]) -> WorkspaceReading {
     WorkspaceReading {
-        revision: Revision::from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
+        revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
+            .expect("a full commit"),
         members: members
             .iter()
             .map(|(name, binaries)| {

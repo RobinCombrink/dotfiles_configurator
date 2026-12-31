@@ -47,9 +47,7 @@ use {
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::SetVariable,
             release_reading::{ReleaseAsset, ReleaseReading},
-            workspace_reading::{
-                Fingerprint, MemberReading, ObjectHash, Revision, WorkspaceReading,
-            },
+            workspace_reading::{Fingerprint, MemberReading, ObjectHash, WorkspaceReading},
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::{PinnedSource, PlannedSources, SourcesUnpinned, pinned_planning},
@@ -63,6 +61,7 @@ use {
         LauncherCopy, PRIVILEGE_NOT_HELD, TipStanding, dotfiles_repository_path, filesystem_root,
         repositories_root, repositories_root_path,
     },
+    git_names::Commit,
     machine_manifest_document::SlotsPerBank,
     reqwest::StatusCode,
     std::{
@@ -228,7 +227,7 @@ impl MachineWorld {
         }
 
         let newest = WorkspaceReading {
-            revision: Revision::from(WORKSPACE_REVISION),
+            revision: Commit::try_from(WORKSPACE_REVISION).expect("a full commit"),
             members: self.members.clone(),
         };
         let Some(before) = &self.members_before_the_unfetched_commits else {
@@ -239,7 +238,7 @@ impl MachineWorld {
         self.machine.hold_cargo_workspace(
             dotfiles_repository_path(),
             WorkspaceReading {
-                revision: Revision::from(EARLIER_WORKSPACE_REVISION),
+                revision: Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
                 members: before.clone(),
             },
         );
@@ -2116,7 +2115,7 @@ fn an_unfetched_commit_adds_a_crate(world: &mut MachineWorld, crate_name: String
 #[then(expr = "{string} was built once, from the newest commit")]
 fn crate_was_built_once_from_the_newest_commit(world: &mut MachineWorld, crate_name: String) {
     let crate_name = PackageName::try_from(crate_name.as_str()).expect("a package name");
-    let built_from: Vec<Revision> = world
+    let built_from: Vec<Commit> = world
         .machine
         .cargo_commands()
         .into_iter()
@@ -2128,7 +2127,10 @@ fn crate_was_built_once_from_the_newest_commit(world: &mut MachineWorld, crate_n
         })
         .collect();
 
-    assert_eq!(built_from, vec![Revision::from(WORKSPACE_REVISION)]);
+    assert_eq!(
+        built_from,
+        vec![Commit::try_from(WORKSPACE_REVISION).expect("a full commit")]
+    );
 }
 
 #[then(expr = "the run removed nothing from Alice's machine")]
@@ -2211,7 +2213,7 @@ fn left_behind_from(world: &mut MachineWorld, binary: &str, revision: &str) {
 fn an_earlier_build_left_a_binary(world: &mut MachineWorld, binary: String) {
     world.machine.hold_commit_in_clone(
         dotfiles_repository_path(),
-        Revision::from(EARLIER_WORKSPACE_REVISION),
+        Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
     );
     left_behind_from(world, &binary, EARLIER_WORKSPACE_REVISION);
 }
@@ -2267,7 +2269,7 @@ fn cargo_records_a_member(world: &mut MachineWorld, crate_name: String) {
     world.machine.hold_install_record(
         &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &dotfiles_repository(),
-        &Revision::from(WORKSPACE_REVISION),
+        &Commit::try_from(WORKSPACE_REVISION).expect("a full commit"),
         &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
     );
 }
@@ -2277,7 +2279,7 @@ fn cargo_records_a_crate_from_bobs_tools(world: &mut MachineWorld, crate_name: S
     world.machine.hold_install_record(
         &PackageName::try_from(crate_name.as_str()).expect("a package name"),
         &named_repository("Bob/tools"),
-        &Revision::from(EARLIER_WORKSPACE_REVISION),
+        &Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
         &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
     );
 }
@@ -2482,7 +2484,7 @@ fn replacing_a_binary_was_tried(world: &mut MachineWorld, binary: String, expect
 fn installed_from_older_content(world: &mut MachineWorld, crate_name: String) {
     world.machine.hold_cargo_workspace_member_at(
         dotfiles_repository_path(),
-        Revision::from(EARLIER_WORKSPACE_REVISION),
+        Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
         PackageName::try_from(crate_name.as_str()).expect("a package name"),
         content_named("what it held before"),
     );

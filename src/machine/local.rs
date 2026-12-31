@@ -24,7 +24,7 @@ use {
             placing::{RunningImages, failure_after},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_names,
-            workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{Fingerprint, WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::{SignInStanding, gh_within},
         reporting::{Advancing, RunReport, entry_of_this_task},
@@ -38,6 +38,7 @@ use {
     },
     estates::ReadAnswer,
     futures::StreamExt,
+    git_names::Commit,
     git2::{Cred, FetchOptions, RemoteCallbacks},
     platform::Platform,
     reqwest::{Client, header},
@@ -996,7 +997,7 @@ impl ReadMachine for LocalMachine<'_> {
     fn read_cargo_workspace_at(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
         workspace::read_at(repository_path, revision)
     }
@@ -1004,7 +1005,7 @@ impl ReadMachine for LocalMachine<'_> {
     fn resolve_commit(
         &self,
         repository_path: &Path,
-        revision: &Revision,
+        revision: &Commit,
     ) -> Result<(), WorkspaceReadFailure> {
         workspace::resolve_commit(repository_path, revision)
     }

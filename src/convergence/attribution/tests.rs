@@ -20,14 +20,14 @@ fn clone_of(name: &str) -> DeclaredClone {
 }
 
 fn stamped() -> Stamp {
-    Stamp::Commit(Revision::from(COMMIT))
+    Stamp::Commit(Commit::try_from(COMMIT).expect("a full commit"))
 }
 
 fn git_error() -> Arc<git2::Error> {
     Arc::new(git2::Error::from_str("refused"))
 }
 
-fn not_in_this_clone(revision: &Revision) -> WorkspaceReadFailure {
+fn not_in_this_clone(revision: &Commit) -> WorkspaceReadFailure {
     WorkspaceReadFailure::RevisionNotInClone {
         revision: revision.clone(),
         error: git_error(),
@@ -36,7 +36,7 @@ fn not_in_this_clone(revision: &Revision) -> WorkspaceReadFailure {
 
 fn holding_the_commit_only_in(
     name: &str,
-) -> impl Fn(&Path, &Revision) -> Result<(), WorkspaceReadFailure> {
+) -> impl Fn(&Path, &Commit) -> Result<(), WorkspaceReadFailure> {
     let holder = PathBuf::from("C:\\Repositories\\Alice").join(name);
     move |clone, revision| match clone == holder {
         true => Ok(()),
@@ -56,7 +56,7 @@ fn a_stamp_whose_commit_a_declared_clone_holds_is_attributed_to_that_workspace()
         attribution,
         Attribution::Attributed {
             workspace: repository("tools"),
-            commit: Revision::from(COMMIT),
+            commit: Commit::try_from(COMMIT).expect("a full commit"),
         }
     );
 }
@@ -72,7 +72,7 @@ fn a_stamp_whose_commit_no_declared_clone_holds_is_in_no_clone() {
     assert_eq!(
         attribution,
         Attribution::NotInAnyClone {
-            commit: Revision::from(COMMIT),
+            commit: Commit::try_from(COMMIT).expect("a full commit"),
         }
     );
 }
@@ -137,13 +137,13 @@ fn unclaimed(binary: &str, attribution: Attribution) -> UnclaimedBinary {
 fn attributed() -> Attribution {
     Attribution::Attributed {
         workspace: repository("dotfiles"),
-        commit: Revision::from(COMMIT),
+        commit: Commit::try_from(COMMIT).expect("a full commit"),
     }
 }
 
 fn in_no_clone() -> Attribution {
     Attribution::NotInAnyClone {
-        commit: Revision::from(COMMIT),
+        commit: Commit::try_from(COMMIT).expect("a full commit"),
     }
 }
 
@@ -167,7 +167,7 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
             withdrawals: vec![Withdrawal::Remove {
                 binary: BinaryName::try_from("session-census").expect("a binary name"),
                 workspace: repository("dotfiles"),
-                commit: Revision::from(COMMIT),
+                commit: Commit::try_from(COMMIT).expect("a full commit"),
             }],
             notices: Vec::new(),
         }

@@ -21,7 +21,7 @@ fn a_binary_naming_itself_and_a_commit_reports_that_commit() {
     let Stamp::Commit(commit) = stamp else {
         panic!("{stamp:?}");
     };
-    assert_eq!(commit, Revision::from(A_COMMIT));
+    assert_eq!(commit, Commit::try_from(A_COMMIT).expect("a full commit"));
 }
 
 #[test]
