@@ -6,12 +6,16 @@ use {
     indicatif::{MultiProgress, ProgressBar, ProgressStyle},
     std::{
         collections::BTreeMap,
+        convert::Infallible,
         fmt::Display,
         fs::{self, File, OpenOptions},
         io::Write,
         path::{Path, PathBuf},
         process,
-        sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+        sync::{
+            Arc, Mutex, MutexGuard, PoisonError,
+            mpsc::{self, RecvTimeoutError, Sender},
+        },
         thread::{self, JoinHandle},
         time::{Duration, Instant, SystemTime},
     },
@@ -117,40 +121,13 @@ impl Activity {
 }
 
 struct SilenceWatchdog {
-    end_of_run: Arc<EndOfRun>,
+    end_of_run: Option<Sender<Infallible>>,
     thread: Option<JoinHandle<()>>,
-}
-
-struct EndOfRun {
-    reached: Mutex<bool>,
-    announced: Condvar,
-}
-
-impl EndOfRun {
-    fn was_reached_within(&self, interval: Duration) -> bool {
-        let Ok(reached) = self.reached.lock() else {
-            return true;
-        };
-        match self
-            .announced
-            .wait_timeout_while(reached, interval, |reached| !*reached)
-        {
-            Ok((reached, _)) => *reached,
-            Err(_) => true,
-        }
-    }
-
-    fn reach(&self) {
-        if let Ok(mut reached) = self.reached.lock() {
-            *reached = true;
-        }
-        self.announced.notify_all();
-    }
 }
 
 impl Drop for SilenceWatchdog {
     fn drop(&mut self) {
-        self.end_of_run.reach();
+        drop(self.end_of_run.take());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -524,14 +501,10 @@ impl Drop for Doing<'_> {
 }
 
 fn watch_for_silence(shared: Arc<Shared>) -> SilenceWatchdog {
-    let end_of_run = Arc::new(EndOfRun {
-        reached: Mutex::new(false),
-        announced: Condvar::new(),
-    });
-    let watched_for = Arc::clone(&end_of_run);
+    let (end_of_run, watched_for) = mpsc::channel();
 
     let thread = thread::spawn(move || {
-        while !watched_for.was_reached_within(SILENCE_POLL_INTERVAL) {
+        while let Err(RecvTimeoutError::Timeout) = watched_for.recv_timeout(SILENCE_POLL_INTERVAL) {
             for (label, silence) in shared.fallen_silent() {
                 report_a_silence(&shared, &label, silence);
             }
@@ -539,7 +512,7 @@ fn watch_for_silence(shared: Arc<Shared>) -> SilenceWatchdog {
     });
 
     SilenceWatchdog {
-        end_of_run,
+        end_of_run: Some(end_of_run),
         thread: Some(thread),
     }
 }
