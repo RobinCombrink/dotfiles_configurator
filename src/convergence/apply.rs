@@ -4,7 +4,7 @@ use {
         configuration_source::WriteSource,
         confirmation::{Confirm, EnactTheChangeSet, Question, Yes},
         convergence::{
-            Blocked, Change, ChangeSet, HeldReason, Lane, Obstacle, SourceReadings,
+            Blocked, Change, ChangeSet, DriftReason, HeldReason, Lane, Obstacle, SourceReadings,
             build_stage::{self, BuiltMembers},
             converge::{Download, Fetched, converge},
             plan,
@@ -22,7 +22,7 @@ use {
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
     anyhow::{Context, anyhow},
-    configuration::{Identity, Migration, Notice, Resource, ResourceKind},
+    configuration::{GitHubRepository, Identity, Migration, Notice, Resource, ResourceKind},
     estates::Account,
     futures::future,
     std::{
@@ -463,6 +463,23 @@ struct Settled<'change, Outcome = Attempted> {
     attempted: Outcome,
 }
 
+impl<'change> Settled<'change, Reached> {
+    fn deepened(&self) -> Option<&'change GitHubRepository> {
+        let Reached::Attempted(Attempted::Converged) = &self.attempted else {
+            return None;
+        };
+        let (DriftReason::ShallowClone { .. }, ChangeSetResource::Declared(resource)) =
+            (&self.change.reason, &self.change.resource)
+        else {
+            return None;
+        };
+        match resource.declared() {
+            Resource::Repository(clone) => Some(&clone.repository),
+            _ => None,
+        }
+    }
+}
+
 impl Pass {
     fn of(
         mut settled: Vec<Settled<'_>>,
@@ -567,15 +584,8 @@ async fn attempt(
             !handled.contains(&key) && claimed.insert(key)
         })
         .collect();
-    let in_lane = |lane: Lane| {
-        pending
-            .iter()
-            .copied()
-            .filter(move |(_, change)| Lane::of(&change.resource) == lane)
-    };
-
     let mut settled: Vec<Settled<Reached>> = Vec::new();
-    for (position, change) in in_lane(Lane::Replacement) {
+    for (position, change) in in_lane(&pending, Lane::Replacement) {
         let attempted = match refusal_to_replace_again(change, self_replacement) {
             Some(refusal) => Reached::Attempted(failed(change, &entry_of(change), refusal, report)),
             None => converge_one(change, readings, machine, report).await,
@@ -596,19 +606,30 @@ async fn attempt(
         }
     }
 
-    for (position, change) in in_lane(Lane::Repositories) {
+    for (position, change) in in_lane(&pending, Lane::Repositories) {
         settled.push(Settled {
             position,
             change,
             attempted: converge_one(change, readings, machine, report).await,
         });
     }
+    let deepened: Vec<&GitHubRepository> = settled.iter().filter_map(Settled::deepened).collect();
+    let (awaiting_the_next_pass, pending): (Vec<_>, Vec<_>) =
+        pending
+            .into_iter()
+            .partition(|(_, change)| match &change.resource {
+                ChangeSetResource::Member(member) => deepened.contains(&member.repository()),
+                _ => false,
+            });
+    for (_, change) in awaiting_the_next_pass {
+        claimed.remove(&Handled::of(&change.resource, machine.home_directory()));
+    }
 
     let (mut fetched, failed_downloads) =
         fetch_ahead_of_the_lanes(&pending, readings, machine, report).await;
     settled.extend(failed_downloads);
     let mut work_in = |lane: Lane| -> Vec<Work> {
-        in_lane(lane)
+        in_lane(&pending, lane)
             .filter_map(|(position, change)| match download_of(change) {
                 None => Some(Work {
                     position,
@@ -639,6 +660,10 @@ async fn attempt(
             .iter()
             .filter(|withdrawal| withdrawal.lane() == lane)
             .filter(|withdrawal| !attempted_withdrawals.contains(withdrawal))
+            .filter(|withdrawal| match withdrawal {
+                Withdrawal::Remove { workspace, .. } => !deepened.contains(&workspace),
+                Withdrawal::Untrack { .. } | Withdrawal::Unlink { .. } => true,
+            })
             .collect()
     };
 
@@ -675,7 +700,7 @@ async fn attempt(
             .chain(instant),
     );
 
-    for (position, change) in in_lane(Lane::Commands) {
+    for (position, change) in in_lane(&pending, Lane::Commands) {
         settled.push(Settled {
             position,
             change,
@@ -688,6 +713,16 @@ async fn attempt(
         withdrawn,
         ..Pass::of(settled, claimed, false)
     }
+}
+
+fn in_lane<'change>(
+    pending: &[(usize, &'change Change)],
+    lane: Lane,
+) -> impl Iterator<Item = (usize, &'change Change)> {
+    pending
+        .iter()
+        .copied()
+        .filter(move |(_, change)| Lane::of(&change.resource) == lane)
 }
 
 // ADR 0042

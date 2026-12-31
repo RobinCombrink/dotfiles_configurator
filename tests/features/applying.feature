@@ -331,6 +331,26 @@ Feature: Applying a change set
     Then the machine is not reported as converged
     And 1 resource is reported as not having taken
 
+  Scenario: A crate is built from the commits the run fetches rather than the ones the clone held
+    Given Alice's configurations come from the dotfiles repository
+    And Alice declares the cargo workspace in the dotfiles repository
+    And "Alice/dotfiles" is already cloned on Alice's machine at a depth of 1
+    And the workspace holds the crate "stop-gate"
+    And a commit the clone does not hold yet changes the crate "stop-gate"
+    When Alice applies
+    Then "stop-gate" was built once, from the newest commit
+    And the machine is reported as converged
+
+  Scenario: A binary the commits the run fetches declare again is not removed
+    Given Alice's configurations come from the dotfiles repository
+    And Alice declares the cargo workspace in the dotfiles repository
+    And "Alice/dotfiles" is already cloned on Alice's machine at a depth of 1
+    And an earlier build of the dotfiles workspace left the binary "session-census" behind
+    And a commit the clone does not hold yet adds the crate "session-census"
+    When Alice applies
+    Then the run removed nothing from Alice's machine
+    And the machine is reported as converged
+
   Scenario: A crate whose binary is being executed is installed over the image moved aside
     Given Alice declares the cargo workspace in the dotfiles repository
     And the dotfiles repository has been cloned on Alice's machine

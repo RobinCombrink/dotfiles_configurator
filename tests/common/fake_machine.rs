@@ -107,6 +107,7 @@ struct MachineState {
     unreadable_presence_checks: Vec<PresenceCheck>,
     unreadable_releases: BTreeSet<GitHubRepository>,
     cargo_workspaces: BTreeMap<PathBuf, WorkspaceReading>,
+    cargo_workspaces_once_deepened: BTreeMap<PathBuf, WorkspaceReading>,
     earlier_cargo_workspaces: BTreeMap<(PathBuf, Revision), BTreeMap<CrateName, Fingerprint>>,
     install_records: Vec<InstallRecord>,
     uninstalls_refused: bool,
@@ -324,6 +325,17 @@ impl FakeMachine {
         self.state
             .borrow_mut()
             .cargo_workspaces
+            .insert(repository_path, reading);
+    }
+
+    pub fn hold_cargo_workspace_once_deepened(
+        &self,
+        repository_path: PathBuf,
+        reading: WorkspaceReading,
+    ) {
+        self.state
+            .borrow_mut()
+            .cargo_workspaces_once_deepened
             .insert(repository_path, reading);
     }
 
@@ -1591,6 +1603,7 @@ impl FakeMachine {
             unreadable_presence_checks,
             unreadable_releases,
             cargo_workspaces,
+            cargo_workspaces_once_deepened,
             earlier_cargo_workspaces,
             install_records,
             uninstalls_refused,
@@ -1657,7 +1670,7 @@ impl FakeMachine {
              {silent_applications:?}|\
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
-             {earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
+             {cargo_workspaces_once_deepened:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
              {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
@@ -2645,6 +2658,22 @@ impl WriteMachine for FakeMachine {
         let mut state = self.state.borrow_mut();
         state.deepenings.push((repository.clone(), answer.clone()));
         state.shallow_clones.remove(clone_directory);
+        let Some(fetched) = state.cargo_workspaces_once_deepened.remove(clone_directory) else {
+            return Ok(());
+        };
+        let held = state
+            .cargo_workspaces
+            .insert(clone_directory.to_path_buf(), fetched);
+        if let Some(held) = held {
+            let members = held
+                .members
+                .into_iter()
+                .map(|(crate_name, member)| (crate_name, member.desired))
+                .collect();
+            state
+                .earlier_cargo_workspaces
+                .insert((clone_directory.to_path_buf(), held.revision), members);
+        }
         Ok(())
     }
 

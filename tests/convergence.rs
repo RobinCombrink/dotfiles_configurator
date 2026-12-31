@@ -90,6 +90,7 @@ struct MachineWorld {
     resources: Vec<Resource>,
     workspaces: Vec<CargoWorkspace>,
     members: BTreeMap<CrateName, MemberReading>,
+    members_before_the_unfetched_commits: Option<BTreeMap<CrateName, MemberReading>>,
     notices: Vec<DeclaredNotice>,
     configurations_come_from_a_repository: bool,
     configurations_are_inside_a_checkout: bool,
@@ -136,6 +137,7 @@ impl MachineWorld {
             resources: Vec::new(),
             workspaces: Vec::new(),
             members: BTreeMap::new(),
+            members_before_the_unfetched_commits: None,
             notices: Vec::new(),
             configurations_come_from_a_repository: false,
             configurations_are_inside_a_checkout: true,
@@ -225,13 +227,24 @@ impl MachineWorld {
             return;
         }
 
+        let newest = WorkspaceReading {
+            revision: Revision::from(WORKSPACE_REVISION),
+            members: self.members.clone(),
+        };
+        let Some(before) = &self.members_before_the_unfetched_commits else {
+            self.machine
+                .hold_cargo_workspace(dotfiles_repository_path(), newest);
+            return;
+        };
         self.machine.hold_cargo_workspace(
             dotfiles_repository_path(),
             WorkspaceReading {
-                revision: Revision::from(WORKSPACE_REVISION),
-                members: self.members.clone(),
+                revision: Revision::from(EARLIER_WORKSPACE_REVISION),
+                members: before.clone(),
             },
         );
+        self.machine
+            .hold_cargo_workspace_once_deepened(dotfiles_repository_path(), newest);
     }
 
     fn change_set(&self) -> &ChangeSet {
@@ -2049,6 +2062,49 @@ fn workspace_holds_crate(world: &mut MachineWorld, crate_name: String) {
             ]),
         },
     );
+}
+
+#[given(expr = "a commit the clone does not hold yet changes the crate {string}")]
+fn an_unfetched_commit_changes_a_crate(world: &mut MachineWorld, crate_name: String) {
+    let before = MemberReading {
+        desired: content_named("what it held before"),
+        ..world.member(&crate_name).clone()
+    };
+    world
+        .members_before_the_unfetched_commits
+        .get_or_insert_default()
+        .insert(CrateName::from(crate_name.as_str()), before);
+}
+
+#[given(expr = "a commit the clone does not hold yet adds the crate {string}")]
+fn an_unfetched_commit_adds_a_crate(world: &mut MachineWorld, crate_name: String) {
+    workspace_holds_crate(world, crate_name);
+    world
+        .members_before_the_unfetched_commits
+        .get_or_insert_default();
+}
+
+#[then(expr = "{string} was built once, from the newest commit")]
+fn crate_was_built_once_from_the_newest_commit(world: &mut MachineWorld, crate_name: String) {
+    let crate_name = CrateName::from(crate_name.as_str());
+    let built_from: Vec<Revision> = world
+        .machine
+        .cargo_commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            CargoCommand::Built {
+                revision, members, ..
+            } if members.contains(&crate_name) => Some(revision),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(built_from, vec![Revision::from(WORKSPACE_REVISION)]);
+}
+
+#[then(expr = "the run removed nothing from Alice's machine")]
+fn the_run_removed_nothing(world: &mut MachineWorld) {
+    assert_eq!(world.outcome().work.removed, vec![]);
 }
 
 #[given(expr = "the crate {string} declares the binary {string}")]
