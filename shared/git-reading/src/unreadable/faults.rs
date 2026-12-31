@@ -3,6 +3,8 @@ use std::fmt;
 use std::string::FromUtf8Error;
 use std::sync::Arc;
 
+use git_names::NotARefName;
+
 #[derive(Debug, Clone)]
 pub struct StoreError(Arc<gix::Error>);
 
@@ -132,6 +134,63 @@ impl Error for RepositoryFault {
         match self {
             RepositoryFault::Store(error) => Some(error.raised()),
             RepositoryFault::OwnedByAnotherUser | RepositoryFault::ReferenceStorage { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum HeadFault {
+    Store(StoreError),
+    Absent,
+    NotUtf8(FromUtf8Error),
+    NotARef(NotARefName),
+}
+
+impl fmt::Display for HeadFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            HeadFault::Store(error) => error.fmt(formatter),
+            HeadFault::Absent => formatter.write_str("the repository holds none"),
+            HeadFault::NotUtf8(error) => not_utf8(error, formatter),
+            HeadFault::NotARef(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for HeadFault {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            HeadFault::Store(error) => Some(error.raised()),
+            HeadFault::Absent => None,
+            HeadFault::NotUtf8(error) => Some(error),
+            HeadFault::NotARef(error) => Some(error),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum UpstreamFault {
+    Configuration(StoreError),
+    NotUtf8(FromUtf8Error),
+    NotARef(NotARefName),
+}
+
+impl fmt::Display for UpstreamFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UpstreamFault::Configuration(error) => error.fmt(formatter),
+            UpstreamFault::NotUtf8(error) => not_utf8(error, formatter),
+            UpstreamFault::NotARef(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for UpstreamFault {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            UpstreamFault::Configuration(error) => Some(error.raised()),
+            UpstreamFault::NotUtf8(error) => Some(error),
+            UpstreamFault::NotARef(error) => Some(error),
         }
     }
 }

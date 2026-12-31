@@ -1,10 +1,25 @@
 use git_names::Commit;
 use gix::hash::Kind;
 
-use super::{Answers, Disagreement};
-use crate::{Change, Entry, Repository, Tree};
+use super::{Answers, Disagreement, tracked_spelled};
+use crate::{Change, Entry, Repository, Tracking, Tree};
 
 const NO_MODE: &str = "000000";
+
+pub(super) fn tracked(repository: &Repository) -> Result<Option<Vec<u8>>, Disagreement> {
+    Ok(match repository.tracked_commit()? {
+        Tracking::Tracked {
+            branch,
+            upstream,
+            commit,
+        } => Some(tracked_spelled(
+            &branch.local_reference(),
+            &upstream,
+            &commit,
+        )),
+        Tracking::Untracked(_) => None,
+    })
+}
 
 pub(super) fn listing(repository: &Repository, commit: &Commit) -> Result<Answers, Disagreement> {
     Ok(tree_of(repository, commit)?

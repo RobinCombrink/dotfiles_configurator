@@ -88,6 +88,7 @@ fn each_kind_of_read_is_judged_by_its_own_reads() {
             (ReadKind::Reference, Verdict::Agreed { reads: reads(2) }),
             (ReadKind::MergeBase, Verdict::NotRead),
             (ReadKind::TreeDiff, Verdict::NotRead),
+            (ReadKind::TrackedCommit, Verdict::NotRead),
         ]
     );
     assert!(!comparison.agreed());

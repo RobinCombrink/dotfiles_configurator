@@ -31,6 +31,11 @@ if let Some(head) = repository.resolve(&Revision::Head)?
   `git merge-base` prints where no commit-graph is written: the one committed last, and the one
   git's walk meets first where they tie. A commit-graph changes no answer here, though it can
   change git's own where commits share a second or are dated before their parents.
+- `tracked_commit` answers the commit named by the tracking ref of the branch checked out, or why
+  none is tracked: `HEAD` is not on a branch, the branch has no commit yet, it follows no remote
+  branch, or its tracking ref is not there or names something other than a commit. Following a
+  local branch counts as following no remote one. A tracking ref naming a missing object is
+  unreadable.
 - `tree` answers a commit's `Tree`, which borrows its repository.
 - `Tree::blob` reads the content at a path separated by `/`; a symbolic link's content is the
   path it points at.
@@ -68,7 +73,7 @@ this crate and through `git` processes, and reports every difference. At each fi
 commit of `HEAD` it compares the commit and its first parent as resolved, the recursive tree
 listing, the difference from the first parent, the content of every blob that difference names,
 and the merge base with the previous commit and between a merge's parents. It reads every ref
-once. It writes nothing to the repository: the git it asks never fetches, so a partial clone is
+once, and the tracked commit once. It writes nothing to the repository: the git it asks never fetches, so a partial clone is
 reported to differ at each object it has not fetched. It is run by hand:
 
 ```sh

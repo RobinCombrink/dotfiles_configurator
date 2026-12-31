@@ -7,12 +7,13 @@ use child_answer::git_environment::git_command;
 use child_answer::{Answered, CouldNotAsk, NotText, Refused, ask, ask_feeding};
 use git_names::{Commit, NotACommit, NotARefName, RefName, Revision};
 
-use super::Answers;
+use super::{Answers, tracked_spelled};
 use crate::ObjectId;
 
 const NAMES_NOTHING: i32 = 1;
 const NO_MERGE_BASE: i32 = 1;
 const BLOB: &str = "blob";
+const THIS_REPOSITORY: &str = ".";
 
 #[derive(Debug)]
 pub enum GitUnanswered {
@@ -150,6 +151,33 @@ pub(super) fn references(repository: &Path) -> Result<BTreeMap<RefName, Vec<u8>>
             Ok((RefName::try_from(name)?, object.as_bytes().to_vec()))
         })
         .collect()
+}
+
+pub(super) fn tracked(repository: &Path) -> Result<Option<Vec<u8>>, GitUnanswered> {
+    let arguments = ["symbolic-ref", "--quiet", "HEAD"];
+    let answered = ask(&mut never_fetching(repository, &arguments))?;
+    if answered.status.code() == Some(NAMES_NOTHING) {
+        return Ok(None);
+    }
+    let answered = answered.required()?;
+    let Ok(head) = RefName::try_from(answered.said()?.trim()) else {
+        return Ok(None);
+    };
+    if head.local_branch().is_none() {
+        return Ok(None);
+    }
+    let arguments = [
+        "for-each-ref",
+        "--format=%(upstream:remotename) %(upstream)",
+        head.as_str(),
+    ];
+    let answered = ask(&mut never_fetching(repository, &arguments))?.required()?;
+    let upstream = match answered.said()?.trim().split_once(' ') {
+        Some((remote, upstream)) if remote != THIS_REPOSITORY => RefName::try_from(upstream)?,
+        Some(_) | None => return Ok(None),
+    };
+    let commit = resolution(repository, &Revision::Ref(upstream.clone()))?;
+    Ok(commit.map(|commit| tracked_spelled(&head, &upstream, &commit)))
 }
 
 pub(super) fn resolution(

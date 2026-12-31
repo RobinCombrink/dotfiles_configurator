@@ -20,6 +20,7 @@ pub enum ReadKind {
     Reference,
     MergeBase,
     TreeDiff,
+    TrackedCommit,
 }
 
 impl fmt::Display for ReadKind {
@@ -31,6 +32,7 @@ impl fmt::Display for ReadKind {
             ReadKind::Reference => "ref",
             ReadKind::MergeBase => "merge-base",
             ReadKind::TreeDiff => "tree diff",
+            ReadKind::TrackedCommit => "tracked commit",
         })
     }
 }

@@ -11,6 +11,7 @@ use gix::refs::file::find::NotFound;
 use gix::sec::{Trust, trust};
 use gix::validate::path::component_is_windows_device;
 
+use crate::ObjectKind;
 use crate::entry::{ObjectId, commit_named};
 use crate::merge_base::best_merge_base;
 use crate::tree::Tree;
@@ -33,6 +34,20 @@ pub struct Repository {
 enum Objects {
     Whole,
     Partial,
+}
+
+pub(crate) enum Peeled<'repository> {
+    Commit(gix::Commit<'repository>),
+    Other(ObjectKind),
+}
+
+impl<'repository> Peeled<'repository> {
+    fn commit(self) -> Option<gix::Commit<'repository>> {
+        match self {
+            Peeled::Commit(commit) => Some(commit),
+            Peeled::Other(_) => None,
+        }
+    }
 }
 
 impl Repository {
@@ -136,14 +151,18 @@ impl Repository {
     fn commit_held(&self, commit: &Commit) -> gix::Result<Option<gix::Commit<'_>>> {
         let named = gix::ObjectId::from_hex(commit.as_str().as_bytes())?;
         match self.opened.try_find_object(named)? {
-            Some(object) => self.peeled(object),
+            Some(object) => Ok(self.peeled(object)?.commit()),
             None => Ok(None),
         }
     }
 
     fn commit_named_by(&self, reference: &str) -> gix::Result<Option<gix::Commit<'_>>> {
+        Ok(self.named_by(reference)?.and_then(Peeled::commit))
+    }
+
+    pub(crate) fn named_by(&self, reference: &str) -> gix::Result<Option<Peeled<'_>>> {
         match self.target_of(reference)? {
-            Some(target) => self.peeled(self.opened.find_object(target)?),
+            Some(target) => self.peeled(self.opened.find_object(target)?).map(Some),
             None => Ok(None),
         }
     }
@@ -151,14 +170,17 @@ impl Repository {
     fn peeled<'repository>(
         &'repository self,
         mut object: gix::Object<'repository>,
-    ) -> gix::Result<Option<gix::Commit<'repository>>> {
-        while object.kind == Kind::Tag {
-            let tagged = object.try_to_tag_ref()?.target();
-            object = self.opened.find_object(tagged)?;
-        }
-        match object.kind {
-            Kind::Commit => Ok(Some(object.try_into_commit()?)),
-            Kind::Tree | Kind::Blob | Kind::Tag => Ok(None),
+    ) -> gix::Result<Peeled<'repository>> {
+        loop {
+            match object.kind {
+                Kind::Tag => {
+                    let tagged = object.try_to_tag_ref()?.target();
+                    object = self.opened.find_object(tagged)?;
+                }
+                Kind::Commit => return Ok(Peeled::Commit(object.try_into_commit()?)),
+                Kind::Tree => return Ok(Peeled::Other(ObjectKind::Tree)),
+                Kind::Blob => return Ok(Peeled::Other(ObjectKind::Blob)),
+            }
         }
     }
 

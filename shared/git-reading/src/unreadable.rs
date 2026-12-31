@@ -4,14 +4,15 @@ use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 
-use git_names::{Commit, RefName, RemoteName, Revision};
+use git_names::{BranchName, Commit, RefName, RemoteName, Revision};
 
 use crate::tree_id::TreeId;
 
 pub(crate) use faults::ObjectFault;
 pub use faults::{
-    ComparisonError, DifferenceFault, EntriesFault, EntryFault, MergeBaseFault, ReferenceFault,
-    RemoteUrlFault, RepositoryFault, RevisionFault, StoreError, TreeFault,
+    ComparisonError, DifferenceFault, EntriesFault, EntryFault, HeadFault, MergeBaseFault,
+    ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault, StoreError, TreeFault,
+    UpstreamFault,
 };
 
 /// Why one reading of a repository failed, holding only the faults that reading can have.
@@ -54,6 +55,13 @@ pub enum Unreadable {
         reference: RefName,
         fault: ReferenceFault,
     },
+    Head {
+        fault: HeadFault,
+    },
+    Upstream {
+        of: BranchName,
+        fault: UpstreamFault,
+    },
     RemoteUrl {
         remote: RemoteName,
         fault: RemoteUrlFault,
@@ -89,6 +97,8 @@ impl Unreadable {
             Unreadable::Repository { fault, .. } => fault,
             Unreadable::Revision { fault, .. } => fault,
             Unreadable::Reference { fault, .. } => fault,
+            Unreadable::Head { fault } => fault,
+            Unreadable::Upstream { fault, .. } => fault,
             Unreadable::RemoteUrl { fault, .. } => fault,
             Unreadable::MergeBase { fault, .. } => fault,
             Unreadable::Tree { fault, .. } => fault,
@@ -107,6 +117,8 @@ impl fmt::Display for Unreadable {
             }
             Unreadable::Revision { revision, .. } => write!(formatter, "the revision {revision}"),
             Unreadable::Reference { reference, .. } => write!(formatter, "the ref {reference}"),
+            Unreadable::Head { .. } => formatter.write_str("HEAD"),
+            Unreadable::Upstream { of, .. } => write!(formatter, "the upstream of {of}"),
             Unreadable::RemoteUrl { remote, .. } => {
                 write!(formatter, "the URL of the remote {remote}")
             }

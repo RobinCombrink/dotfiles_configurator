@@ -68,6 +68,7 @@ fn one_repository_read_both_ways_agrees_and_counts_what_it_read() {
             (ReadKind::Reference, 3),
             (ReadKind::MergeBase, 5),
             (ReadKind::TreeDiff, 4),
+            (ReadKind::TrackedCommit, 1),
         ]
         .map(|(kind, reads)| {
             let reads = NonZeroUsize::new(reads).expect("at least one read");

@@ -72,6 +72,7 @@ struct Sides<'repository> {
 impl Sides<'_> {
     fn compared(&self) -> Result<Comparison, NotCompared> {
         let mut comparison = self.references()?;
+        self.compare_tracked_commits(&mut comparison)?;
         let history = spawned::first_parent_history(self.asked)?;
         let next = AtomicUsize::new(0);
         let workers = thread::available_parallelism().map_or(1, usize::from);
@@ -106,6 +107,16 @@ impl Sides<'_> {
             );
         }
         Ok(comparison)
+    }
+
+    fn compare_tracked_commits(&self, comparison: &mut Comparison) -> Result<(), NotCompared> {
+        comparison.compare(
+            ReadKind::TrackedCommit,
+            Revision::Head.to_string(),
+            in_process::tracked(&Repository::open(self.read)?),
+            spawned::tracked(self.asked)?,
+        );
+        Ok(())
     }
 
     fn share_of(&self, history: &[Lineage], next: &AtomicUsize) -> Result<Comparison, NotCompared> {
@@ -238,6 +249,10 @@ fn path_named(path: &[u8]) -> String {
         Ok(path) => path.to_owned(),
         Err(_) => path.escape_ascii().to_string(),
     }
+}
+
+fn tracked_spelled(branch: &RefName, upstream: &RefName, commit: &Commit) -> Vec<u8> {
+    format!("{branch} {upstream} {commit}").into_bytes()
 }
 
 fn name_of(commit: Commit) -> Vec<u8> {
