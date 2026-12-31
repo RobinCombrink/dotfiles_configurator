@@ -759,15 +759,39 @@ fn place_link(link_path: &Path, target_path: &Path) -> Result<()> {
         })?;
     }
 
-    replace_existing_link(link_path)?;
-
-    create_link(link_path, target_path).with_context(|| {
-        format!(
-            "Could not link {} to {}",
-            link_path.display(),
-            target_path.display()
-        )
+    link_swapped_in(link_path, |incoming| {
+        create_link(incoming, target_path).with_context(|| {
+            format!(
+                "Could not link {} to {}",
+                link_path.display(),
+                target_path.display()
+            )
+        })
     })
+}
+
+fn link_swapped_in(
+    link_path: &Path,
+    create_the_replacement: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    existing_link(link_path)?;
+    let incoming = incoming_name(link_path);
+    replace_existing_link(&incoming)?;
+    create_the_replacement(&incoming)?;
+
+    replace_existing_link(link_path)
+        .and_then(|()| {
+            fs::rename(&incoming, link_path).with_context(|| {
+                format!(
+                    "Could not move {} onto {}",
+                    incoming.display(),
+                    link_path.display()
+                )
+            })
+        })
+        .inspect_err(|_| {
+            let _ = replace_existing_link(&incoming);
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1558,9 +1582,9 @@ pub fn rewrite_unless_edited(migration: &Migration) -> Result<()> {
 }
 
 // ADR 0005
-fn replace_existing_link(link_path: &Path) -> Result<()> {
+fn existing_link(link_path: &Path) -> Result<Option<fs::Metadata>> {
     let Ok(metadata) = link_path.symlink_metadata() else {
-        return Ok(());
+        return Ok(None);
     };
 
     if !metadata.file_type().is_symlink() {
@@ -1570,6 +1594,13 @@ fn replace_existing_link(link_path: &Path) -> Result<()> {
             link_path.display()
         );
     }
+    Ok(Some(metadata))
+}
+
+fn replace_existing_link(link_path: &Path) -> Result<()> {
+    let Some(metadata) = existing_link(link_path)? else {
+        return Ok(());
+    };
 
     match links_a_directory(&metadata) {
         true => fs::remove_dir(link_path),

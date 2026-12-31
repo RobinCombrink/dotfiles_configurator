@@ -52,25 +52,108 @@ fn extensions_that_are_not_text_still_leave_the_ones_beside_them_searchable() {
 }
 
 #[cfg(target_family = "windows")]
-#[test]
-fn a_link_to_a_directory_is_removed_to_make_way_for_its_replacement() {
-    let directory = tempfile::tempdir().unwrap();
-    let target = directory.path().join("target");
-    fs::create_dir(&target).unwrap();
-    let link = directory.path().join("link");
+fn link_to_a_directory(link: &Path, target: &Path) {
     let junction = std::process::Command::new("cmd")
         .arg("/C")
         .arg("mklink")
         .arg("/J")
-        .arg(&link)
-        .arg(&target)
+        .arg(link)
+        .arg(target)
         .output()
         .unwrap();
     assert!(junction.status.success(), "{junction:?}");
+}
+
+#[cfg(target_family = "unix")]
+fn link_to_a_directory(link: &Path, target: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+fn a_directory_holding(directory: &Path, name: &str, contents: &str) -> PathBuf {
+    let path = directory.join(name);
+    fs::create_dir(&path).unwrap();
+    a_binary_at(&path, "settings", contents);
+    path
+}
+
+#[test]
+fn a_link_to_a_directory_is_removed_to_make_way_for_its_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let target = a_directory_holding(directory.path(), "target", "the settings");
+    let link = directory.path().join("link");
+    link_to_a_directory(&link, &target);
 
     replace_existing_link(&link).unwrap();
 
     assert!(link.symlink_metadata().is_err() && target.is_dir());
+}
+
+#[test]
+fn a_link_whose_replacement_is_refused_still_leads_where_it_did() {
+    let directory = tempfile::tempdir().unwrap();
+    let old = a_directory_holding(directory.path(), "old", "the old settings");
+    let link = directory.path().join("link");
+    link_to_a_directory(&link, &old);
+
+    let swapped = link_swapped_in(&link, |_| Err(anyhow!("a privilege is not held")));
+
+    assert_eq!(
+        (
+            swapped.unwrap_err().to_string(),
+            fs::read_to_string(link.join("settings")).unwrap(),
+        ),
+        (
+            "a privilege is not held".to_owned(),
+            "the old settings".to_owned(),
+        )
+    );
+}
+
+#[test]
+fn a_replaced_link_leads_to_the_new_target_and_leaves_nothing_beside_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let old = a_directory_holding(directory.path(), "old", "the old settings");
+    let new = a_directory_holding(directory.path(), "new", "the new settings");
+    let link = directory.path().join("link");
+    link_to_a_directory(&link, &old);
+    link_to_a_directory(&incoming_name(&link), &old);
+
+    link_swapped_in(&link, |incoming| {
+        link_to_a_directory(incoming, &new);
+        Ok(())
+    })
+    .unwrap();
+
+    assert_eq!(
+        (
+            fs::read_to_string(link.join("settings")).unwrap(),
+            incoming_name(&link).symlink_metadata().is_ok(),
+            fs::read_to_string(old.join("settings")).unwrap(),
+        ),
+        (
+            "the new settings".to_owned(),
+            false,
+            "the old settings".to_owned(),
+        )
+    );
+}
+
+#[test]
+fn a_file_where_a_link_is_declared_is_kept_and_no_link_is_asked_for() {
+    let directory = tempfile::tempdir().unwrap();
+    let own_file = a_binary_at(directory.path(), ".gitconfig", "written by hand");
+    let mut asked_for = false;
+
+    let swapped = link_swapped_in(&own_file, |_| {
+        asked_for = true;
+        Err(anyhow!("a privilege is not held"))
+    });
+
+    assert!(swapped.is_err(), "{swapped:?}");
+    assert_eq!(
+        (asked_for, fs::read_to_string(&own_file).unwrap()),
+        (false, "written by hand".to_owned())
+    );
 }
 
 #[test]
