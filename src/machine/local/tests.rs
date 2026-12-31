@@ -850,6 +850,43 @@ fn echoing_two_lines() -> (&'static str, Vec<String>) {
     )
 }
 
+#[cfg(target_family = "windows")]
+#[tokio::test]
+async fn a_command_prompt_command_quoting_a_path_acts_on_that_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = silent_report(directory.path());
+    let quoted = directory.path().join("two words");
+    let (program, making) = shell_invocation(
+        Shell::CommandPrompt,
+        &["mkdir".to_owned(), format!("\"{}\"", quoted.display())],
+    );
+    let (_, looking) = shell_invocation(
+        Shell::CommandPrompt,
+        &[format!("if exist \"{}\" echo found", quoted.display())],
+    );
+
+    let made = stream(
+        Path::new(program),
+        &making,
+        &[],
+        None,
+        StandardOutput::Shown,
+        &report,
+    )
+    .await
+    .unwrap();
+    let looked = capture(Path::new(program), &looking, &report).unwrap();
+
+    assert_eq!(
+        (
+            made.exited.succeeded(),
+            quoted.is_dir(),
+            looked.standard_output.trim()
+        ),
+        (true, true, "found")
+    );
+}
+
 #[test]
 fn a_machine_naming_executable_extensions_launches_only_a_file_carrying_one() {
     assert_eq!(

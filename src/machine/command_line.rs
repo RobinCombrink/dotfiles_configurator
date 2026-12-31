@@ -42,14 +42,19 @@ impl From<ShellCommand<'_>> for CommandLine {
     fn from(command: ShellCommand<'_>) -> Self {
         let opening: &[&str] = match command.shell {
             Shell::Bash => &["-c"],
-            Shell::CommandPrompt => &["/C"],
+            Shell::CommandPrompt => &["/S", "/C"],
             Shell::PowerShell => &["-NoProfile", "-Command"],
             Shell::Wsl => &["--exec", "bash", "-c"],
+        };
+        let declared = command.arguments.join(" ");
+        let read_by_the_shell = match command.shell {
+            Shell::CommandPrompt => format!("\"{declared}\""),
+            Shell::Bash | Shell::PowerShell | Shell::Wsl => declared,
         };
         let arguments = opening
             .iter()
             .map(|argument| (*argument).to_owned())
-            .chain([command.arguments.join(" ")])
+            .chain([read_by_the_shell])
             .collect();
         CommandLine::of(command.shell.program(), arguments)
     }

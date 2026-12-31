@@ -311,8 +311,9 @@ fn capture_with(
 ) -> Result<CommandOutput, ProgramStartFailure> {
     report.note(&rendered_invocation(program, arguments));
 
-    let output = ProcessCommand::new(launchable(program, environment))
-        .args(arguments)
+    let mut command = ProcessCommand::new(launchable(program, environment));
+    hand_over(&mut command, program, arguments);
+    let output = command
         .envs(environment.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .output()
@@ -345,8 +346,9 @@ fn capture_within(
         VersionReportFailure::NotStarted(ProgramStartFailure::of(program, error))
     };
 
-    let mut child = ProcessCommand::new(launchable(program, &[]))
-        .args(arguments)
+    let mut command = ProcessCommand::new(launchable(program, &[]));
+    hand_over(&mut command, program, arguments);
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -439,8 +441,8 @@ async fn stream(
     if let Some(directory) = working_directory {
         command.current_dir(directory);
     }
+    hand_over(command.as_std_mut(), program, arguments);
     let mut child = command
-        .args(arguments)
         .envs(environment.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -886,6 +888,26 @@ fn resolved_on(
             .map(|extension| directory.join(format!("{program}{extension}")))
             .find(|candidate| candidate.is_file())
     })
+}
+
+// 2026-12-28: `cmd` reads the `\"` that escapes a quote for other programs as two characters, so
+// `mkdir` of a quoted path holding a space exited 1. Windows 11.
+#[cfg(target_family = "windows")]
+fn hand_over(command: &mut ProcessCommand, program: &Path, arguments: &[String]) {
+    use std::os::windows::process::CommandExt;
+
+    if program != Path::new(configuration::Shell::CommandPrompt.program()) {
+        command.args(arguments);
+        return;
+    }
+    for argument in arguments {
+        command.raw_arg(argument);
+    }
+}
+
+#[cfg(not(target_family = "windows"))]
+fn hand_over(command: &mut ProcessCommand, _program: &Path, arguments: &[String]) {
+    command.args(arguments);
 }
 
 fn launchable(program: &Path, environment: &[(String, String)]) -> PathBuf {

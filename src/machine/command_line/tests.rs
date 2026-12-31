@@ -16,7 +16,7 @@ fn a_declared_command_reaches_its_shell_as_one_string_so_the_shell_does_the_quot
     let line = line_running(Shell::CommandPrompt, &["echo", "hello world"]);
 
     assert_eq!(line.program, "cmd");
-    assert_eq!(line.arguments, ["/C", "echo hello world"]);
+    assert_eq!(line.arguments, ["/S", "/C", "\"echo hello world\""]);
 }
 
 #[test]
