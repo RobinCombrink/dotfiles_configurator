@@ -1,18 +1,15 @@
 use {
     crate::{
-        configuration::{
-            estate::WithinTheRepository,
-            names::{
-                ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName,
-                DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName,
-                GitRemoteUrl, McpServerName, PythonInterpreter, RepositoryName,
-                RepositorySubdirectory, UvToolName, UvToolVersion, VariableName, VariableValue,
-                WingetPackageId, WingetVersion,
-            },
-            package_currency::PackageCurrency,
-            presence_check::PresenceCheck,
-            requirement::{Requirement, Tool},
+        estate::WithinTheRepository,
+        names::{
+            ApplicationName, BinaryName, CrateName, CrateVersion, DartPackageName, DotnetToolId,
+            DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
+            McpServerName, PythonInterpreter, RepositoryName, RepositorySubdirectory, UvToolName,
+            UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
         },
+        package_currency::PackageCurrency,
+        presence_check::PresenceCheck,
+        requirement::{Requirement, Tool},
         version::Version,
     },
     github_owner::Owner,
@@ -124,7 +121,7 @@ impl Resource {
         }
     }
 
-    pub(crate) fn tool_requirements(&self) -> Vec<Requirement> {
+    pub fn tool_requirements(&self) -> Vec<Requirement> {
         match self {
             Resource::Repository(_) => Vec::new(),
             Resource::Application(Application::Installer(installer)) => {
@@ -202,7 +199,7 @@ pub struct GitHubRepository {
 
 impl GitHubRepository {
     /// ```
-    /// # use dotfiles_configurator::configuration::{GitHubRepository, RepositoryName};
+    /// # use configuration::{GitHubRepository, RepositoryName};
     /// # use github_owner::Owner;
     /// let repository = GitHubRepository {
     ///     owner: Owner::try_from("Alice").expect("an owner"),
@@ -216,7 +213,7 @@ impl GitHubRepository {
     }
 
     /// ```
-    /// # use dotfiles_configurator::configuration::{GitHubRepository, RepositoryName};
+    /// # use configuration::{GitHubRepository, RepositoryName};
     /// # use github_owner::Owner;
     /// let repository = GitHubRepository {
     ///     owner: Owner::try_from("Alice").expect("an owner"),
@@ -451,7 +448,7 @@ impl Display for UnreportedVersion {
 }
 
 /// ```
-/// use dotfiles_configurator::configuration::ArchiveEntry;
+/// use configuration::ArchiveEntry;
 ///
 /// let nested = ArchiveEntry::try_from("bin/rg.exe".to_owned()).unwrap();
 ///
@@ -515,7 +512,7 @@ pub struct VersionWord(NonZeroUsize);
 
 impl VersionWord {
     /// ```
-    /// use {dotfiles_configurator::configuration::VersionWord, std::num::NonZeroUsize};
+    /// use {configuration::VersionWord, std::num::NonZeroUsize};
     ///
     /// let third = VersionWord::from(NonZeroUsize::new(3).unwrap());
     ///
@@ -732,7 +729,7 @@ pub enum DartSource {
 /// What a Dart package tracks: a branch or tag whose commit moves, or exactly one commit.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::{DartReference, GitCommit, GitReferenceName};
+/// # use configuration::{DartReference, GitCommit, GitReferenceName};
 /// let pinned: DartReference =
 ///     serde_json::from_str(r#""3bd27908c1a2b3c4d5e6f708192a3b4c5d6e7f80""#).unwrap();
 /// let tracking: DartReference = serde_json::from_str(r#""main""#).unwrap();

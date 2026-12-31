@@ -1,11 +1,5 @@
 use {
     crate::{
-        configuration::{
-            Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer,
-            EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer, LinkSource,
-            MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary,
-            RepositoryClone, Resource, Symlink, UvToolPackage, WingetPackage,
-        },
         convergence::{Change, Obstacle, SourceReadings, search_path_directory, symlink_location},
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
@@ -18,6 +12,12 @@ use {
         },
     },
     anyhow::{Context, Result, anyhow, bail},
+    configuration::{
+        Application, ApplicationSource, CargoPackage, CargoSource, ClaudeMcpServer,
+        EnvironmentVariable, FlutterSdkPackage, GitHubRepository, Installer, LinkSource,
+        MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary, RepositoryClone,
+        Resource, Symlink, UvToolPackage, WingetPackage,
+    },
     estates::ReadAnswer,
     std::{convert::Infallible, path::Path},
 };

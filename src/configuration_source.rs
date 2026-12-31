@@ -1,11 +1,5 @@
 use {
     crate::{
-        configuration::{
-            Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
-            GitCommit, GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate,
-            Reading, RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled,
-            Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
-        },
         desired_state::{
             DesiredState, EstateRoots, Irreconcilable, ResolvedConfiguration, SourceLocation,
             Unplaced,
@@ -14,6 +8,12 @@ use {
         source_reader::SourceReaders,
     },
     anyhow::{Result, anyhow},
+    configuration::{
+        Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
+        GitCommit, GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate,
+        Reading, RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled,
+        Unreadable, parse_configuration, resolve_estates, resolve_slots_per_bank,
+    },
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
     octocrab::{Octocrab, models::repos::Content},

@@ -3,12 +3,14 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 use estates::{Account, Reached, Read};
 use machine_manifest_document::EstateName;
 
-use crate::{
+use {
+    crate::{
+        configuration_source::ConfigurationSource,
+        confirmation::Asking,
+        machine::{HeadUnread, ReadMachine, WriteMachine},
+        prerequisite::{self, PrerequisiteUnmet, SignInUnmet, gh_within},
+    },
     configuration::GitHubRepository,
-    configuration_source::ConfigurationSource,
-    confirmation::Asking,
-    machine::{HeadUnread, ReadMachine, WriteMachine},
-    prerequisite::{self, PrerequisiteUnmet, SignInUnmet, gh_within},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,6 @@
 use {
     crate::{
         apply_lock::ApplyLock,
-        configuration::{Identity, Migration, Notice, Resource, ResourceKind},
         configuration_source::WriteSource,
         confirmation::{Confirm, EnactTheChangeSet, Question, Yes},
         convergence::{
@@ -23,6 +22,7 @@ use {
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
     anyhow::anyhow,
+    configuration::{Identity, Migration, Notice, Resource, ResourceKind},
     estates::Account,
     futures::future,
     std::{
@@ -336,9 +336,9 @@ fn notice_of_an_environment_change(converged: &[ChangeSetResource]) -> Option<No
 /// guards it is not part of it, having already spoken by the time a change exists.
 ///
 /// ```
-/// # use dotfiles_configurator::{
+/// # use {
 /// #     configuration::{Command, Resource, Shell},
-/// #     convergence::apply::Invocation,
+/// #     dotfiles_configurator::convergence::apply::Invocation,
 /// # };
 /// let declared = |argument: &str, shell: Shell| {
 ///     Resource::Command(Command {
@@ -381,9 +381,9 @@ impl From<&Resource> for Invocation {
 /// once.
 ///
 /// ```
-/// # use dotfiles_configurator::{
+/// # use {
 /// #     configuration::{Command, Identity, Resource, Shell},
-/// #     convergence::apply::{Handled, Invocation},
+/// #     dotfiles_configurator::convergence::apply::{Handled, Invocation},
 /// # };
 /// let refresh = Resource::Command(Command {
 ///     shell: Shell::Bash,

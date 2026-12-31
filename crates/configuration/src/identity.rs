@@ -1,5 +1,5 @@
 use {
-    crate::configuration::{
+    crate::{
         names::{
             ApplicationName, BinaryName, CrateName, DartPackageName, DotnetToolId, McpServerName,
             UvToolName, VariableName, WingetPackageId,
@@ -92,7 +92,7 @@ impl Display for Identity {
 }
 
 impl Resource {
-    pub(crate) fn identity_within(
+    pub fn identity_within(
         &self,
         clone_directory_of: impl Fn(&GitHubRepository) -> Option<std::path::PathBuf>,
         home_directory: &Path,

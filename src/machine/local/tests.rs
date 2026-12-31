@@ -1,11 +1,11 @@
 use {
     super::*,
     crate::{
-        configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell},
         convergence::Lane,
         machine::superseded_name,
         reporting::{Entry, RunKind, Screen},
     },
+    configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell},
     tokio::io::AsyncReadExt,
 };
 
@@ -938,7 +938,7 @@ async fn every_line_a_child_writes_while_converging_an_entry_reaches_the_log_pre
         &Resource::Package(Package::Cargo(CargoPackage {
             crate_name: CrateName::from("stop-gate"),
             source: CargoSource::Registry {
-                version: crate::configuration::PackageCurrency::Latest,
+                version: configuration::PackageCurrency::Latest,
             },
         })),
     );

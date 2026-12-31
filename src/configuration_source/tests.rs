@@ -1,7 +1,7 @@
 use super::*;
-use crate::configuration::{
+use configuration::{
     BUILD_GENERATION, Generation, Host, MachineClass, OLDEST_READABLE_GENERATION, Registration,
-    Resource, WithinTheRepository, selector::selector_written,
+    Resource, WithinTheRepository,
 };
 use std::{env, fs::File, io::Write, process};
 
@@ -381,7 +381,7 @@ fn write_configuration_declaring(
     slots: &str,
     resources: &str,
 ) {
-    let applies_to = selector_written(applies_to);
+    let applies_to = crate::seeders::selector_written(applies_to);
     let contents = format!(
         r#"{{
                 "version": "{BUILD_GENERATION}",
@@ -610,7 +610,7 @@ async fn a_configuration_in_the_superseded_format_is_rejected_by_file_name() {
 
 fn personal_estate() -> EstateDeclaration {
     EstateDeclaration {
-        name: crate::configuration::EstateName::try_from("personal").unwrap(),
+        name: configuration::EstateName::try_from("personal").unwrap(),
         folder: WithinTheRepository::try_from(PathBuf::from("estates/personal"))
             .expect("a folder within the repository"),
     }

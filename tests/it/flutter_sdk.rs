@@ -6,11 +6,11 @@ use {
             fvm_version_directory,
         },
     },
+    configuration::{
+        FlutterSdkPackage, FlutterVersion, Package, PackageCurrency, Requirement, Resource, Tool,
+        UvToolName, UvToolPackage, UvToolVersion,
+    },
     dotfiles_configurator::{
-        configuration::{
-            FlutterSdkPackage, FlutterVersion, Package, PackageCurrency, Requirement, Resource,
-            Tool, UvToolName, UvToolPackage, UvToolVersion,
-        },
         convergence::{
             ApplyOutcome, ChangeSet, DriftReason, Impediment, UnreadableReason, plan,
             source_reading::ReadFailure,

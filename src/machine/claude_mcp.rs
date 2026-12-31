@@ -1,6 +1,6 @@
-use crate::{
+use {
+    crate::machine::{CommandLine, CommandOutput},
     configuration::{ClaudeMcpServer, Tool},
-    machine::{CommandLine, CommandOutput},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

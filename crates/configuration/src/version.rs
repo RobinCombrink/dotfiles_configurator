@@ -9,7 +9,7 @@ impl TryFrom<&str> for Version {
     type Error = String;
 
     /// ```
-    /// use dotfiles_configurator::version::Version;
+    /// use configuration::Version;
     ///
     /// assert_eq!(Version::try_from("v3.2.0"), Version::try_from("3.2.0"));
     /// assert!(Version::try_from("version").is_err());

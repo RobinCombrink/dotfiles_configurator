@@ -1,9 +1,7 @@
 use {
-    crate::{
-        configuration::{
-            DartPackageName, GitCommit, GitReferenceName, GitRemoteUrl, RepositorySubdirectory,
-        },
-        machine::{FailedExit, FileReadFailure, ProgramStartFailure},
+    crate::machine::{FailedExit, FileReadFailure, ProgramStartFailure},
+    configuration::{
+        DartPackageName, GitCommit, GitReferenceName, GitRemoteUrl, RepositorySubdirectory,
     },
     git_reading::Unreadable,
     std::{
@@ -242,9 +240,8 @@ pub struct DartLocations {
 impl DartLocations {
     /// ```
     /// # use {
-    /// #     dotfiles_configurator::{
-    /// #         configuration::DartPackageName, machine::dart_reading::DartLocations,
-    /// #     },
+    /// #     configuration::DartPackageName,
+    /// #     dotfiles_configurator::machine::dart_reading::DartLocations,
     /// #     std::path::PathBuf,
     /// # };
     /// let locations = DartLocations {

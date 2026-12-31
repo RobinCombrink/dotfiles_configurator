@@ -276,15 +276,11 @@ fn a_flutter_release_is_installed_with_its_setup_and_made_global_by_its_number()
 fn installing_coderabbit_findings(reference: &str) -> DartInstall {
     DartInstall {
         package: DartPackage {
-            name: crate::configuration::DartPackageName::from("coderabbit_findings"),
+            name: configuration::DartPackageName::from("coderabbit_findings"),
             source: DartSource::Git {
-                url: crate::configuration::GitRemoteUrl::from(
-                    "https://github.com/Alice/dotfiles.git",
-                ),
-                path: crate::configuration::RepositorySubdirectory::from(
-                    "tools/coderabbit-findings",
-                ),
-                reference: crate::configuration::DartReference::from(reference),
+                url: configuration::GitRemoteUrl::from("https://github.com/Alice/dotfiles.git"),
+                path: configuration::RepositorySubdirectory::from("tools/coderabbit-findings"),
+                reference: configuration::DartReference::from(reference),
             },
         },
     }

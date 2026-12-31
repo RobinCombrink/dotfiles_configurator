@@ -3,8 +3,8 @@ use {
         declarations::{Reporting, declaring},
         fake_machine::FakeMachine,
     },
+    configuration::{DartPackage, DartReference, DartSource, Package, Resource},
     dotfiles_configurator::{
-        configuration::{DartPackage, DartReference, DartSource, Package, Resource},
         convergence::{ChangeSet, plan},
         machine::ReadMachine,
         reporting::RunKind,

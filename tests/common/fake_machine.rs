@@ -4,15 +4,15 @@
 
 use {
     anyhow::{Result, anyhow, bail},
+    configuration::{
+        Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
+        CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
+        FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest, McpServerName,
+        Migration, PresenceCheck, PythonInterpreter, ReleasedBinary, RepositoryClone, ShellCommand,
+        Tool, UvToolName, UvToolVersion, VariableName, VariableValue, Version, WingetPackageId,
+        WingetVersion,
+    },
     dotfiles_configurator::{
-        configuration::{
-            Answer, ApplicationName, ApplicationSource, BinaryName, ClaudeMcpServer, CloneDepth,
-            CrateName, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
-            FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest,
-            McpServerName, Migration, PresenceCheck, PythonInterpreter, ReleasedBinary,
-            RepositoryClone, ShellCommand, Tool, UvToolName, UvToolVersion, VariableName,
-            VariableValue, WingetPackageId, WingetVersion,
-        },
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
@@ -38,7 +38,6 @@ use {
         },
         prerequisite::gh_within,
         tool_directory_within,
-        version::Version,
     },
     estates::ReadAnswer,
     reqwest::StatusCode,
@@ -2333,7 +2332,7 @@ impl ReadMachine for FakeMachine {
         _gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<dotfiles_configurator::configuration::GitCommit, HeadUnread> {
+    ) -> Result<configuration::GitCommit, HeadUnread> {
         let state = self.state.borrow();
         let login = reached.account().as_declared().to_ascii_lowercase();
         if state
@@ -2345,10 +2344,9 @@ impl ReadMachine for FakeMachine {
             )));
         }
         match state.readable_sources.get(repository) {
-            Some(readers) if readers.contains(&login) => Ok(
-                dotfiles_configurator::configuration::GitCommit::try_from(SOURCE_HEAD)
-                    .expect("a commit"),
-            ),
+            Some(readers) if readers.contains(&login) => {
+                Ok(configuration::GitCommit::try_from(SOURCE_HEAD).expect("a commit"))
+            }
             _ => Err(HeadUnread::Unreadable(format!(
                 "{login} cannot read {repository} (HTTP 404)"
             ))),

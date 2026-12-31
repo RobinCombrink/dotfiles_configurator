@@ -1,5 +1,5 @@
 use {
-    crate::configuration::resource::GitHubRepository,
+    crate::resource::GitHubRepository,
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::fmt::Display,

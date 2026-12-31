@@ -2,7 +2,6 @@
 
 pub mod apply_lock;
 pub mod arguments;
-pub mod configuration;
 pub mod configuration_source;
 pub mod confirmation;
 pub mod convergence;
@@ -17,9 +16,10 @@ pub mod planned_run;
 pub mod prerequisite;
 pub mod reporting;
 pub mod repositories_root;
+#[cfg(test)]
+mod seeders;
 pub mod source_reader;
 pub mod subcommand;
 mod tool_directory;
-pub mod version;
 
 pub use tool_directory::tool_directory_within;

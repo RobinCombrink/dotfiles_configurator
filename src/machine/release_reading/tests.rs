@@ -1,4 +1,4 @@
-use {super::*, crate::configuration::RepositoryName, proptest::prelude::*};
+use {super::*, configuration::RepositoryName, proptest::prelude::*};
 
 fn toolbox() -> GitHubRepository {
     GitHubRepository {

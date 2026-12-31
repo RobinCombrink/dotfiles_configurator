@@ -12,9 +12,9 @@ use {
         planned_run::PlannedRun,
         reporting::RunReport,
         source_reader::SourceReaders,
-        version::Version,
     },
     anyhow::{Result, anyhow, bail},
+    configuration::Version,
     machine_manifest_document::RepositoriesRoot,
     std::fmt::Display,
 };

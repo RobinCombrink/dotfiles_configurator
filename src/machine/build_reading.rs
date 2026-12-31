@@ -1,8 +1,6 @@
 use {
-    crate::{
-        configuration::{BinaryName, CrateName},
-        machine::WorkspaceBuild,
-    },
+    crate::machine::WorkspaceBuild,
+    configuration::{BinaryName, CrateName},
     serde::Deserialize,
     std::{collections::BTreeMap, path::PathBuf},
 };

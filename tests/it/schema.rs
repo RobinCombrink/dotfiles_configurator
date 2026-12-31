@@ -1,5 +1,5 @@
 use {
-    dotfiles_configurator::configuration::{Configuration, MachineManifest},
+    configuration::{Configuration, MachineManifest},
     persisted_file::rendered_schema,
     std::{env, fs, path::PathBuf},
 };

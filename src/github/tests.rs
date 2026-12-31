@@ -3,7 +3,7 @@ use super::*;
 fn dotfiles() -> GitHubRepository {
     GitHubRepository {
         owner: github_owner::Owner::try_from("Alice").expect("an owner"),
-        repository: crate::configuration::RepositoryName::from("dotfiles"),
+        repository: configuration::RepositoryName::from("dotfiles"),
     }
 }
 

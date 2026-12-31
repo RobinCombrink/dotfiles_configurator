@@ -1,6 +1,5 @@
 use {
     crate::{
-        configuration::{BinaryName, CrateName, path_folding},
         convergence::{Assessment, DriftReason, Finding},
         machine::{
             CommandOutput, FailedExit, ReadMachine, VersionReportFailure,
@@ -11,6 +10,7 @@ use {
             },
         },
     },
+    configuration::{BinaryName, CrateName, path_folding},
     std::{
         collections::{BTreeMap, BTreeSet},
         fmt::Display,

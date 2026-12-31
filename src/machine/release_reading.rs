@@ -1,8 +1,5 @@
 use {
-    crate::{
-        configuration::{AssetPattern, GitHubRepository},
-        version::Version,
-    },
+    configuration::{AssetPattern, GitHubRepository, Version},
     estates::Account,
     reqwest::StatusCode,
     std::{fmt::Display, sync::Arc},

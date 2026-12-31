@@ -1,5 +1,5 @@
 use {
-    crate::configuration::{CrateName, CrateVersion},
+    configuration::{CrateName, CrateVersion},
     reqwest::StatusCode,
     serde::Deserialize,
     std::{fmt::Display, sync::Arc},
@@ -99,9 +99,7 @@ impl std::error::Error for CrateIndexReadFailure {
 /// The file of the crates.io sparse index that lists every published version of a crate.
 ///
 /// ```
-/// # use dotfiles_configurator::{
-/// #     configuration::CrateName, machine::crate_index_reading::index_file_of,
-/// # };
+/// # use {configuration::CrateName, dotfiles_configurator::machine::crate_index_reading::index_file_of};
 /// assert_eq!(index_file_of(&CrateName::from("a")), "1/a");
 /// assert_eq!(index_file_of(&CrateName::from("jq")), "2/jq");
 /// assert_eq!(index_file_of(&CrateName::from("Cfg")), "3/c/cfg");

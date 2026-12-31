@@ -1,6 +1,5 @@
 use {
     crate::{
-        configuration::CrateName,
         convergence::{Change, SourceReadings},
         desired_state::ChangeSetResource,
         machine::{
@@ -10,6 +9,7 @@ use {
         },
         reporting::{Entry, EntryOutcome, RunReport},
     },
+    configuration::CrateName,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,

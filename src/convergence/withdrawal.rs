@@ -1,6 +1,5 @@
 use {
     crate::{
-        configuration::{BinaryName, CrateName, GitHubRepository, path_folding},
         convergence::{
             Lane,
             cargo_listing::{InstalledFrom, installed_crates},
@@ -9,6 +8,7 @@ use {
         reporting::{Entry, EntryOutcome, RunReport},
     },
     anyhow::Result,
+    configuration::{BinaryName, CrateName, GitHubRepository, path_folding},
     std::{
         collections::BTreeSet,
         fmt::Display,

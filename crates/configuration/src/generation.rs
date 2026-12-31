@@ -21,7 +21,7 @@ impl Generation {
     /// The generation this many steps from this one.
     ///
     /// ```
-    /// # use dotfiles_configurator::configuration::BUILD_GENERATION;
+    /// # use configuration::BUILD_GENERATION;
     /// assert_eq!(BUILD_GENERATION.stepped_by(1).stepped_by(-1), BUILD_GENERATION);
     /// ```
     pub fn stepped_by(self, steps: i32) -> Self {

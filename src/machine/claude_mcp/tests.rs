@@ -1,9 +1,9 @@
 use super::*;
-use crate::{
-    configuration::{McpScope, McpServerName},
-    machine::Exited,
-};
 use std::collections::BTreeMap;
+use {
+    crate::machine::Exited,
+    configuration::{McpScope, McpServerName},
+};
 
 fn claude_said(code: i32, standard_error: &str) -> CommandOutput {
     CommandOutput {

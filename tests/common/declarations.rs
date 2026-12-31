@@ -6,15 +6,15 @@ use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
     },
+    configuration::{
+        ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource, CargoWorkspace,
+        Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName,
+        GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package, PackageCurrency,
+        RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName, Resource, Selector,
+        SlotsPerBank, VersionWord, WingetPackage, WithinTheRepository,
+    },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
-        configuration::{
-            ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource,
-            CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration,
-            EstateName, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
-            PackageCurrency, RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName,
-            Resource, Selector, SlotsPerBank, VersionWord, WingetPackage, WithinTheRepository,
-        },
         configuration_source::AbsoluteDirectory,
         confirmation::Operator,
         convergence::{ApplyOutcome, Enactment, apply::apply},
@@ -139,9 +139,7 @@ pub async fn enacted_signing_in(
 pub fn estate_roots() -> Arc<EstateRoots> {
     let account = |login: &str| estates::Account::try_from(login).expect("an account login");
     let owner = |login: &str| github_owner::Owner::try_from(login).expect("an owner login");
-    let estate = |name: &str| {
-        dotfiles_configurator::configuration::EstateName::try_from(name).expect("an estate name")
-    };
+    let estate = |name: &str| configuration::EstateName::try_from(name).expect("an estate name");
     EstateRoots::of(
         Estates::beneath(repositories_root())
             .with(

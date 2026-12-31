@@ -1,8 +1,8 @@
 use {
     super::*,
-    crate::configuration::{
+    configuration::{
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
-        RepositoryName, SlotsPerBank, Unreadable, selector::selector_written,
+        RepositoryName, SlotsPerBank, Unreadable,
     },
     estates::{Account, Reach},
     machine_manifest_document::RepositoriesRoot,
@@ -55,15 +55,12 @@ fn dotfiles() -> GitHubRepository {
 }
 
 fn document(applies_to: &str, body: &str) -> Configuration {
-    let applies_to = selector_written(applies_to);
+    let applies_to = crate::seeders::selector_written(applies_to);
     let written =
         format!(r#"{{ "version": "{BUILD_GENERATION}", "applies_to": {applies_to}, {body} }}"#);
-    crate::configuration::parse_configuration(
-        &written,
-        &ConfigurationName::from("the test configuration"),
-    )
-    .unwrap_or_else(|refusal: Unreadable| panic!("{refusal}"))
-    .configuration
+    configuration::parse_configuration(&written, &ConfigurationName::from("the test configuration"))
+        .unwrap_or_else(|refusal: Unreadable| panic!("{refusal}"))
+        .configuration
 }
 
 fn read_from_the_repository_of(
@@ -349,7 +346,7 @@ fn a_repository_whose_owner_is_in_no_estate_clones_into_the_estate_its_configura
     let mut declaring = document("work", DECLARING_STRANGERS_TOOLS);
     declaring.estate = Some(EstateDeclaration {
         name: estate("work"),
-        folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from("estates/work"))
+        folder: configuration::WithinTheRepository::try_from(PathBuf::from("estates/work"))
             .expect("a folder within the repository"),
     });
     let work = ResolvedConfiguration::read(
@@ -433,10 +430,8 @@ fn configurations_of_one_source_declaring_and_not_declaring_an_estate_claim_alik
         let mut declaring = document("personal", SYMLINK);
         declaring.estate = Some(EstateDeclaration {
             name: estate("personal"),
-            folder: crate::configuration::WithinTheRepository::try_from(PathBuf::from(
-                "estates/personal",
-            ))
-            .expect("a folder within the repository"),
+            folder: configuration::WithinTheRepository::try_from(PathBuf::from("estates/personal"))
+                .expect("a folder within the repository"),
         });
         ResolvedConfiguration::read(
             ConfigurationName::from("personal"),
@@ -527,7 +522,7 @@ fn a_search_path_entry_resolving_to_two_directories_is_refused() {
         let mut declaring = document(estate_name, entry);
         declaring.estate = Some(EstateDeclaration {
             name: estate(estate_name),
-            folder: crate::configuration::WithinTheRepository::try_from(
+            folder: configuration::WithinTheRepository::try_from(
                 PathBuf::from("estates").join(estate_name),
             )
             .expect("a folder within the repository"),
@@ -597,10 +592,8 @@ fn declaring_an_estate(name: &str, body: &str, location: SourceLocation) -> Reso
     let mut declaring = document("personal", body);
     declaring.estate = Some(EstateDeclaration {
         name: estate(name),
-        folder: crate::configuration::WithinTheRepository::try_from(
-            Path::new("estates").join(name),
-        )
-        .expect("a folder within the repository"),
+        folder: configuration::WithinTheRepository::try_from(Path::new("estates").join(name))
+            .expect("a folder within the repository"),
     });
     ResolvedConfiguration::read(ConfigurationName::from(name), declaring, location, &roots())
         .unwrap()
@@ -702,7 +695,7 @@ fn a_released_binary_claims_the_name_its_entry_carries_rather_than_the_whole_pat
     assert_eq!(
         binary.identity(Path::new(HOME_DIRECTORY)),
         Some(Identity::InstalledBinary(
-            crate::configuration::BinaryName::try_from("rg").expect("a binary name")
+            configuration::BinaryName::try_from("rg").expect("a binary name")
         ))
     );
 }

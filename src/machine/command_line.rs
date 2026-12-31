@@ -1,9 +1,7 @@
 use {
-    crate::{
-        configuration::{Shell, ShellCommand},
-        machine::CommandOutput,
-    },
+    crate::machine::CommandOutput,
     anyhow::anyhow,
+    configuration::{Shell, ShellCommand},
     std::fmt::Display,
 };
 

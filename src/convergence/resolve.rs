@@ -1,10 +1,10 @@
 use {
     crate::{
-        configuration::Identity,
         convergence::assess::SourceReadings,
         desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace},
     },
     anyhow::{Result, bail},
+    configuration::Identity,
     std::{collections::BTreeMap, path::Path},
 };
 

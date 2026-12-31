@@ -1,8 +1,6 @@
 use {
-    crate::{
-        configuration::{Application, Package, Resource},
-        desired_state::ChangeSetResource,
-    },
+    crate::desired_state::ChangeSetResource,
+    configuration::{Application, Package, Resource},
     std::fmt::Display,
 };
 

@@ -1,9 +1,11 @@
 use super::*;
-use crate::{
+use {
+    crate::{
+        confirmation::{EnactTheChangeSet, ObtainTheNewerBuild, Operator, Question, Yes},
+        currency::SelfReplacement,
+        machine::{ContentDigest, ElevatedWork},
+    },
     configuration::GitHubRepository,
-    confirmation::{EnactTheChangeSet, ObtainTheNewerBuild, Operator, Question, Yes},
-    currency::SelfReplacement,
-    machine::{ContentDigest, ElevatedWork},
 };
 
 fn parse(arguments: &[&str]) -> RunArguments {

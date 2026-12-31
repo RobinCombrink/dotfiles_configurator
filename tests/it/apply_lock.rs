@@ -3,9 +3,9 @@ use {
         declarations::{Reporting, declaring},
         fake_machine::FakeMachine,
     },
+    configuration::{Package, PackageCurrency, Resource, WingetPackage},
     dotfiles_configurator::{
         apply_lock::ApplyLock,
-        configuration::{Package, PackageCurrency, Resource, WingetPackage},
         confirmation::Operator,
         convergence::{Enactment, apply::apply},
         currency::SelfReplacement,

@@ -489,6 +489,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b05b61dc5112cbb17e4b6cd61790d9845d13888356391624cbe7e41efeac1e75"
 
 [[package]]
+name = "configuration"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cargo-names",
+ "estates",
+ "git-names",
+ "github-owner",
+ "machine-manifest-document",
+ "proptest",
+ "regex",
+ "schemars",
+ "semver",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "strum",
+ "url",
+]
+
+[[package]]
 name = "console"
 version = "0.16.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -759,6 +780,7 @@ dependencies = [
  "chrono",
  "clap",
  "clock",
+ "configuration",
  "console",
  "cucumber",
  "dunce",
@@ -789,7 +811,6 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "serde_path_to_error",
  "sha2",
  "strum",
  "tar",

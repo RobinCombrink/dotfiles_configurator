@@ -1,21 +1,20 @@
 use {
     crate::{
-        configuration::{
-            AnsweringCandidate, CrateVersion, DotnetToolVersion, GitHubRepository, LinkSource,
-            Migration, Notice, PresenceCheck, Requirement, Resource, Symlink, UvToolVersion,
-            VariableValue, WingetVersion,
-        },
         desired_state::{
             ChangeSetResource, DesiredState, Precedence, ResolvedResource, ResolvedWorkspace,
         },
         machine::{dart_reading::DartDrift, fvm_reading::FlutterDrift},
         reporting::RunReport,
-        version::Version,
     },
     apply::Handled,
     assess::{ServerDifference, WantedVersion},
     attribution::{Decided, DeclaredClone, decided, unclaimed_binaries},
     cargo_listing::InstalledFrom,
+    configuration::{
+        AnsweringCandidate, CrateVersion, DotnetToolVersion, GitHubRepository, LinkSource,
+        Migration, Notice, PresenceCheck, Requirement, Resource, Symlink, UvToolVersion,
+        VariableValue, Version, WingetVersion,
+    },
     member_currency::{BinaryDrift, SearchPathFinding},
     std::{collections::BTreeSet, fmt::Display, path::PathBuf},
 };
@@ -323,21 +322,19 @@ impl Display for DriftReason {
 
 // ADR 0025
 pub(crate) fn search_path_directory(
-    entry: &crate::configuration::SearchPathEntry,
+    entry: &configuration::SearchPathEntry,
     resource: &ResolvedResource,
     machine: &impl crate::machine::ReadMachine,
 ) -> Option<std::path::PathBuf> {
     match &entry.directory {
-        crate::configuration::SearchPathDirectory::ToolBinaries => {
-            Some(machine.binaries_directory())
-        }
-        crate::configuration::SearchPathDirectory::Prerequisites => Some(
+        configuration::SearchPathDirectory::ToolBinaries => Some(machine.binaries_directory()),
+        configuration::SearchPathDirectory::Prerequisites => Some(
             crate::prerequisite::prerequisites_within(machine.home_directory()),
         ),
-        crate::configuration::SearchPathDirectory::Repository { repository, path } => resource
+        configuration::SearchPathDirectory::Repository { repository, path } => resource
             .clone_directory(repository)
             .map(|clone_directory| clone_directory.join(path)),
-        crate::configuration::SearchPathDirectory::Home { path } => {
+        configuration::SearchPathDirectory::Home { path } => {
             Some(machine.resolve_against_home(path))
         }
     }

@@ -1,5 +1,5 @@
 use {
-    crate::configuration::CrateName,
+    configuration::CrateName,
     std::{
         collections::BTreeSet,
         ffi::{OsStr, OsString},

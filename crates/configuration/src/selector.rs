@@ -39,7 +39,7 @@ where
 
 impl Selector {
     /// ```
-    /// use dotfiles_configurator::configuration::{Host, Labels, MachineClass, Selector};
+    /// use configuration::{Host, Labels, MachineClass, Selector};
     ///
     /// let personal_cloud = Labels { class: MachineClass::Personal, host: Host::Cloud };
     ///
@@ -74,14 +74,6 @@ impl Display for Selector {
                 write!(formatter, "machines of class {class} on a {host} host")
             }
         }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn selector_written(applies_to: &str) -> String {
-    match applies_to {
-        "everywhere" => "{}".to_owned(),
-        class => format!(r#"{{ "class": "{class}" }}"#),
     }
 }
 

@@ -1,13 +1,12 @@
 use {
     crate::{
-        configuration::{Host, Labels, MachineClass},
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         currency::{SelfReplacement, this_build},
         handover::Handover,
         machine::{ElevatedBatch, local::elevation},
-        version::Version,
     },
     clap::{Args, Parser, Subcommand},
+    configuration::{Host, Labels, MachineClass, Version},
     std::{ffi::OsString, fmt::Display, path::PathBuf},
     strum::VariantArray,
 };

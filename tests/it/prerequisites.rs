@@ -1,23 +1,26 @@
 use std::path::{Path, PathBuf};
 
 use crate::fake_machine::{FakeMachine, ScriptedSignIn};
-use dotfiles_configurator::{
-    confirmation::Asking,
-    convergence::ChangeSet,
-    ending::Convergence,
-    machine::{
-        ReadMachine,
-        release_reading::{ReleaseAsset, ReleaseReading},
-    },
-    prerequisite::{
-        PrerequisiteUnmet, Prerequisites, SIGN_IN_DEADLINE, SignIn, SignInFailure, SignInStanding,
-        SignInUnmet, assessed, gh_asset_for, gh_repository, gh_within, installed, signed_in,
-    },
-    version::Version,
-};
 use estates::Account;
 use machine_manifest_document::EstateName;
 use reqwest::Url;
+use {
+    configuration::Version,
+    dotfiles_configurator::{
+        confirmation::Asking,
+        convergence::ChangeSet,
+        ending::Convergence,
+        machine::{
+            ReadMachine,
+            release_reading::{ReleaseAsset, ReleaseReading},
+        },
+        prerequisite::{
+            PrerequisiteUnmet, Prerequisites, SIGN_IN_DEADLINE, SignIn, SignInFailure,
+            SignInStanding, SignInUnmet, assessed, gh_asset_for, gh_repository, gh_within,
+            installed, signed_in,
+        },
+    },
+};
 
 fn account(spelled: &str) -> Account {
     Account::try_from(spelled).expect("an account")
@@ -49,7 +52,7 @@ fn installing_estate(machine: &FakeMachine, named: &str, account: &str) {
 fn publishing_gh(machine: &FakeMachine) -> String {
     let pattern = gh_asset_for(std::env::consts::OS, std::env::consts::ARCH)
         .expect("gh ships for the platform the tests run on");
-    let dotfiles_configurator::configuration::AssetPattern::EndsWith(suffix) = pattern else {
+    let configuration::AssetPattern::EndsWith(suffix) = pattern else {
         panic!("gh's asset is matched by its ending");
     };
     let name = format!("gh_2.89.0{suffix}");

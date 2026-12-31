@@ -3,12 +3,8 @@ use {
         declarations::{Reporting, declaring, enacted, named_repository},
         fake_machine::{Checkout, FakeMachine, TipStanding, repositories_root_path},
     },
-    dotfiles_configurator::{
-        configuration::{CloneDepth, Resource},
-        convergence::plan,
-        ending::Convergence,
-        reporting::RunKind,
-    },
+    configuration::{CloneDepth, Resource},
+    dotfiles_configurator::{convergence::plan, ending::Convergence, reporting::RunKind},
     std::{num::NonZeroU32, path::PathBuf},
 };
 

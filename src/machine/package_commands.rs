@@ -1,14 +1,12 @@
 use {
-    crate::{
-        configuration::{
-            DartPackage, DartSource, DotnetToolId, DotnetToolVersion, FlutterVersion,
-            PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
-        },
-        machine::{
-            CommandLine, CommandOutput, Exited, Placement, invocation::without_terminal_prompts,
-        },
+    crate::machine::{
+        CommandLine, CommandOutput, Exited, Placement, invocation::without_terminal_prompts,
     },
     anyhow::Result,
+    configuration::{
+        DartPackage, DartSource, DotnetToolId, DotnetToolVersion, FlutterVersion,
+        PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
+    },
     std::{convert::Infallible, path::PathBuf},
 };
 

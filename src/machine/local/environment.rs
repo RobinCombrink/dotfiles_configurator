@@ -1,3 +1,11 @@
+use {
+    crate::machine::environment_reading::{
+        MachineSearchPath, RegistryReadFailure, SearchPathReading,
+    },
+    anyhow::Result,
+    configuration::{VariableName, VariableValue},
+    std::path::Path,
+};
 #[cfg(target_family = "windows")]
 use {
     crate::machine::{
@@ -14,14 +22,6 @@ use {
             HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
         },
     },
-};
-use {
-    crate::{
-        configuration::{VariableName, VariableValue},
-        machine::environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
-    },
-    anyhow::Result,
-    std::path::Path,
 };
 
 #[cfg(target_family = "windows")]

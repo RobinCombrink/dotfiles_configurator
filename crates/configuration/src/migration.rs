@@ -7,7 +7,7 @@ use {
         selector::Selector,
         workspace::CargoWorkspace,
     },
-    crate::configuration::DeclaredNotice,
+    crate::DeclaredNotice,
     anyhow::{Context as _, Result, ensure},
     machine_manifest_document::SlotsPerBank,
     serde::Deserialize,

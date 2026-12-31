@@ -1,13 +1,11 @@
 use {
-    crate::{
-        configuration::{
-            BinaryName, CrateName, CrateVersion, DotnetToolId, McpServerName, Tool, WingetPackageId,
-        },
-        machine::{
-            CommandLine, CommandOutput,
-            build_cache::CloneName,
-            workspace_reading::{Revision, WorkspaceReading},
-        },
+    crate::machine::{
+        CommandLine, CommandOutput,
+        build_cache::CloneName,
+        workspace_reading::{Revision, WorkspaceReading},
+    },
+    configuration::{
+        BinaryName, CrateName, CrateVersion, DotnetToolId, McpServerName, Tool, WingetPackageId,
     },
     std::{
         collections::BTreeSet,

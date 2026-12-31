@@ -1,7 +1,7 @@
 use {
     crate::declarations::Reporting,
+    configuration::CrateName,
     dotfiles_configurator::{
-        configuration::CrateName,
         machine::{
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
             build_reading::WorkspaceBuilt,

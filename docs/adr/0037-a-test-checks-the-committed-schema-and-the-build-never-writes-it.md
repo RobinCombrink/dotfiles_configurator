@@ -17,10 +17,6 @@ mutated a tracked file. The objection to a test — that nothing regenerates the
 build, so it goes stale until a later run notices — is answered by the test failing: a stale
 schema fails the ordinary test run, locally and in CI, rather than going unnoticed.
 
-The build script still compiles `src/configuration.rs`, per
-[ADR 0031](0031-the-configuration-module-tree-compiles-under-two-crate-roots.md), so that a second
-crate root keeps the configuration tree from reaching `crate::machine`. It writes nothing.
-
 ## Considered options
 
 - **Generate into `OUT_DIR` and fail the build on a difference.** It breaks every build,
@@ -37,5 +33,5 @@ crate root keeps the configuration tree from reaching `crate::machine`. It write
 
 - **Regenerating the schema is a deliberate act.** A type change fails the schema test until the
   file is regenerated and committed with it.
-- **The build script's only output is the Windows icon.** Compiling the configuration tree
-  produces nothing, so a build leaves the working tree as it found it.
+- **The build script's only output is the Windows icon**, so a build leaves the working tree as it
+  found it.

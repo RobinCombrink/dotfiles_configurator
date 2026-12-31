@@ -1,7 +1,7 @@
 use super::*;
-use crate::{
+use {
+    crate::machine::Exited,
     configuration::{McpScope, McpServerName},
-    machine::Exited,
 };
 
 fn pinned(version: &str) -> WantedVersion {

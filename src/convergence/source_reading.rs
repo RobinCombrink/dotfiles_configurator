@@ -1,9 +1,5 @@
 use {
     crate::{
-        configuration::{
-            CrateName, DotnetToolId, GitHubRepository, Tool, UnreportedVersion, UvToolName,
-            VersionInvocation, WingetPackageId,
-        },
         convergence::Impediment,
         machine::{
             FailedExit, FileReadFailure, ProgramStartFailure, VersionReportFailure,
@@ -12,6 +8,10 @@ use {
             fvm_reading::FvmReadFailure, release_reading::ReleaseReadFailure,
             workspace_reading::WorkspaceReadFailure,
         },
+    },
+    configuration::{
+        CrateName, DotnetToolId, GitHubRepository, Tool, UnreportedVersion, UvToolName,
+        VersionInvocation, WingetPackageId,
     },
     std::{fmt::Display, path::PathBuf},
 };

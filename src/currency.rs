@@ -1,14 +1,11 @@
 use {
-    crate::{
-        configuration::{
-            ArchiveEntry, AssetPattern, GitHubRepository, ReleasedBinary, RepositoryName,
-            VersionWord,
-        },
-        machine::{
-            ReadMachine,
-            release_reading::{ReleaseReadFailure, ReleaseReading},
-        },
-        version::Version,
+    crate::machine::{
+        ReadMachine,
+        release_reading::{ReleaseReadFailure, ReleaseReading},
+    },
+    configuration::{
+        ArchiveEntry, AssetPattern, GitHubRepository, ReleasedBinary, RepositoryName, Version,
+        VersionWord,
     },
     github_owner::Owner,
     std::num::NonZeroUsize,
@@ -63,7 +60,7 @@ pub fn this_build() -> Version {
 /// by the one it replaced has spent that, so one run replaces itself at most once.
 ///
 /// ```
-/// # use dotfiles_configurator::{currency::SelfReplacement, version::Version};
+/// # use {configuration::Version, dotfiles_configurator::currency::SelfReplacement};
 /// assert_eq!(SelfReplacement::from(None), SelfReplacement::Available);
 /// assert_eq!(
 ///     SelfReplacement::from(Some(Version::try_from("3.18.0").unwrap())),

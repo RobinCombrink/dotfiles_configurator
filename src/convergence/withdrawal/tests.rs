@@ -1,4 +1,4 @@
-use {super::*, crate::configuration::RepositoryName, github_owner::Owner};
+use {super::*, configuration::RepositoryName, github_owner::Owner};
 
 const EARLIER: &str = "0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66";
 const LATER: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";

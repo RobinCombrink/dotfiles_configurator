@@ -9,6 +9,7 @@ edition = "2024"
 members = [
     "crates/cargo-names",
     "crates/cargo-workspace",
+    "crates/configuration",
     "crates/estates",
     "crates/github-owner",
     "crates/machine-manifest-document",
@@ -107,11 +108,9 @@ indicatif = { workspace = true, features = ["tokio"] }
 anyhow.workspace = true
 url = { workspace = true, features = ["serde"] }
 secrecy.workspace = true
-schemars = { workspace = true, features = ["url2"] }
-serde.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 serde-saphyr.workspace = true
-serde_path_to_error.workspace = true
 strum = { workspace = true, features = ["derive"] }
 futures.workspace = true
 toml.workspace = true
@@ -120,6 +119,7 @@ semver.workspace = true
 clock = { path = "shared/clock" }
 console.workspace = true
 cargo-names = { path = "crates/cargo-names" }
+configuration = { path = "crates/configuration" }
 workspace-lock = { path = "crates/workspace-lock" }
 workspace-members = { path = "crates/workspace-members" }
 persisted-file = { path = "shared/persisted-file" }
@@ -127,16 +127,16 @@ platform = { path = "shared/platform" }
 git-names = { path = "shared/git-names" }
 git-reading = { path = "shared/git-reading" }
 sha2.workspace = true
-github-owner = { path = "crates/github-owner", features = ["schema"] }
-machine-manifest-document = { path = "crates/machine-manifest-document", features = ["schema"] }
-estates = { path = "crates/estates", features = ["schema"] }
+github-owner = { path = "crates/github-owner" }
+machine-manifest-document = { path = "crates/machine-manifest-document" }
+estates = { path = "crates/estates" }
 flate2.workspace = true
 tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-estates = { path = "crates/estates", features = ["fake", "schema"] }
+estates = { path = "crates/estates", features = ["fake"] }
 bytes.workspace = true
 clock = { path = "shared/clock", features = ["fake"] }
 cucumber.workspace = true
@@ -148,26 +148,12 @@ indicatif = { workspace = true, features = ["tokio", "in_memory"] }
 persisted-file = { path = "shared/persisted-file", features = ["schema"] }
 proptest.workspace = true
 regex.workspace = true
+schemars.workspace = true
 seeding = { path = "shared/seeding" }
 
 [[test]]
 name = "convergence"
 harness = false
-
-[build-dependencies]
-anyhow.workspace = true
-cargo-names = { path = "crates/cargo-names" }
-git-names = { path = "shared/git-names" }
-schemars = { workspace = true, features = ["url2"] }
-serde.workspace = true
-serde_json.workspace = true
-semver.workspace = true
-serde_path_to_error.workspace = true
-strum = { workspace = true, features = ["derive"] }
-url = { workspace = true, features = ["serde"] }
-github-owner = { path = "crates/github-owner", features = ["schema"] }
-machine-manifest-document = { path = "crates/machine-manifest-document", features = ["schema"] }
-estates = { path = "crates/estates", features = ["schema"] }
 
 [target.'cfg(target_family = "windows")'.build-dependencies]
 winresource.workspace = true

@@ -3,11 +3,11 @@ use {
         declarations::{Reporting, content_held_now, declaring, dotfiles_repository, enacted},
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
+    configuration::{
+        BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Notice, Resource, Variable,
+        VariableName, VariableValue,
+    },
     dotfiles_configurator::{
-        configuration::{
-            BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Notice, Resource, Variable,
-            VariableName, VariableValue,
-        },
         confirmation::Operator,
         convergence::{ApplyOutcome, Enactment, WorkDone, apply::apply},
         currency::SelfReplacement,

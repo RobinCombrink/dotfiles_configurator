@@ -8,13 +8,12 @@ use {
         },
         fake_machine::{FakeMachine, filesystem_root, repositories_root},
     },
+    configuration::{
+        Application, BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, CrateName,
+        EstateName, GitHubRepository, Package, PackageCurrency, RepositoryClone, RepositoryName,
+        Resource, UvToolPackage, Version,
+    },
     dotfiles_configurator::{
-        configuration::BUILD_GENERATION,
-        configuration::{
-            Application, BinaryName, CargoWorkspace, CloneDepth, CrateName, EstateName,
-            GitHubRepository, Package, PackageCurrency, RepositoryClone, RepositoryName, Resource,
-            UvToolPackage,
-        },
         configuration_source::{AbsoluteDirectory, ConfigurationSource},
         confirmation::Operator,
         convergence::plan,
@@ -31,7 +30,6 @@ use {
         planned_run::PlannedRun,
         reporting::RunKind,
         source_reader::SourceReaders,
-        version::Version,
     },
     estates::{Reach, ReadAnswer},
     machine_manifest_document::{Host, Labels, MachineClass},
@@ -139,7 +137,7 @@ async fn many_uv_tools_ask_uv_once_for_what_it_holds_and_once_for_what_is_behind
 #[tokio::test]
 async fn a_package_whose_manager_is_absent_leaves_that_manager_unasked() {
     let machine = FakeMachine::default();
-    machine.remove_tool(dotfiles_configurator::configuration::Tool::Winget);
+    machine.remove_tool(configuration::Tool::Winget);
     let desired_state = desired_state(vec![winget_package("Microsoft.PowerShell")]);
 
     plan(

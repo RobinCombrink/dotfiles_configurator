@@ -2,17 +2,15 @@
 mod tests;
 
 use {
-    crate::{
-        configuration::{
-            DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitReferenceName,
-            GitRemoteUrl, RepositorySubdirectory,
+    crate::machine::{
+        CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
+        dart_reading::{
+            DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
         },
-        machine::{
-            CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
-            dart_reading::{
-                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
-            },
-        },
+    },
+    configuration::{
+        DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitReferenceName,
+        GitRemoteUrl, RepositorySubdirectory,
     },
     git_names::RemoteName,
     git_reading::{Entry, Repository, TreeId, Unreadable},

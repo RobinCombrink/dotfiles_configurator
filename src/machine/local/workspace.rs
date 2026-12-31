@@ -1,11 +1,9 @@
 use {
-    crate::{
-        configuration::{BinaryName, CrateName},
-        machine::workspace_reading::{
-            CrateListingFailure, Fingerprint, InferableBinary, MemberReading, MemberTree,
-            ObjectHash, Revision, WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
-        },
+    crate::machine::workspace_reading::{
+        CrateListingFailure, Fingerprint, InferableBinary, MemberReading, MemberTree, ObjectHash,
+        Revision, WorkspaceReadFailure, WorkspaceReading, read_member_manifest,
     },
+    configuration::{BinaryName, CrateName},
     git2::{BranchType, Commit, ObjectType, Oid, Repository, Tree},
     std::{
         collections::{BTreeMap, BTreeSet},

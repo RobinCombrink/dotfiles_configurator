@@ -3,15 +3,17 @@ use crate::{
     fake_machine::{FakeMachine, home_directory_path},
     planned_run::holding_a_version_1_manifest,
 };
-use dotfiles_configurator::{
-    configuration::{Host, Labels, MachineClass, MachineManifest},
-    convergence::{DriftReason, plan},
-    desired_state::DesiredState,
-    planned_run::PlannedRun,
-    reporting::RunKind,
-    subcommand::Apply,
-};
 use machine_manifest_document::EitherGeneration;
+use {
+    configuration::{Host, Labels, MachineClass, MachineManifest},
+    dotfiles_configurator::{
+        convergence::{DriftReason, plan},
+        desired_state::DesiredState,
+        planned_run::PlannedRun,
+        reporting::RunKind,
+        subcommand::Apply,
+    },
+};
 
 fn recording(manifest: MachineManifest) -> DesiredState {
     DesiredState::of(Vec::new(), rendered(manifest), &home_directory_path())

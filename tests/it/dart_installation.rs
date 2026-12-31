@@ -1,17 +1,15 @@
 use {
-    dotfiles_configurator::{
-        configuration::{
-            DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitRemoteUrl,
-            RepositorySubdirectory,
+    configuration::{
+        DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitRemoteUrl,
+        RepositorySubdirectory,
+    },
+    dotfiles_configurator::machine::{
+        CommandOutput, Exited,
+        dart_reading::{
+            DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+            UnreadMirror,
         },
-        machine::{
-            CommandOutput, Exited,
-            dart_reading::{
-                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
-                UnreadMirror,
-            },
-            local::dart,
-        },
+        local::dart,
     },
     std::{
         fs,

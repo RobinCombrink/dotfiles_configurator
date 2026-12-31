@@ -6,20 +6,16 @@ use {
         },
         fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
+    configuration::Requirement,
+    configuration::{
+        Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
+        CargoWorkspace, ClaudeMcpServer, Command, CrateName, EnvironmentVariable, Installer,
+        LinkSource, McpScope, McpServerName, Package, PackageCurrency, PresenceCheck, Registration,
+        ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion, Variable,
+        VariableName, VariableValue, Version, WingetPackage,
+    },
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
-        configuration::Requirement,
-        convergence::{Impediment, UnreadableReason},
-        machine::ReadMachine,
-    },
-    dotfiles_configurator::{
-        configuration::{
-            Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
-            CargoWorkspace, ClaudeMcpServer, Command, CrateName, EnvironmentVariable, Installer,
-            LinkSource, McpScope, McpServerName, Package, PackageCurrency, PresenceCheck,
-            Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
-            Variable, VariableName, VariableValue, WingetPackage,
-        },
         confirmation::{Asking, Confirm, Confirmation},
         convergence::{ApplyOutcome, Enactment, apply::apply, plan},
         currency::{SelfReplacement, own_currency},
@@ -32,7 +28,10 @@ use {
             },
         },
         reporting::RunKind,
-        version::Version,
+    },
+    dotfiles_configurator::{
+        convergence::{Impediment, UnreadableReason},
+        machine::ReadMachine,
     },
     std::{
         collections::{BTreeMap, BTreeSet},

@@ -20,12 +20,23 @@ fn the_binary_this_build_installs_over_itself_carries_the_name_it_runs_under() {
 }
 
 #[test]
+fn a_released_binary_installs_at_its_name_within_the_binaries_directory() {
+    let installed = own_currency().path_within(Path::new("binaries"));
+
+    assert_eq!(installed.parent(), Some(Path::new("binaries")));
+    assert_eq!(
+        installed.file_stem(),
+        Some(std::ffi::OsStr::new("dotfiles_configurator"))
+    );
+}
+
+#[test]
 fn the_version_a_released_build_reports_is_read_out_of_the_word_it_prints_it_in() {
     let printed = format!("{} 3.7.0", env!("CARGO_PKG_NAME"));
 
     assert_eq!(
         own_currency().reported_version(&printed).unwrap(),
-        crate::version::Version::try_from("3.7.0").unwrap()
+        configuration::Version::try_from("3.7.0").unwrap()
     );
 }
 

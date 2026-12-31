@@ -1,9 +1,9 @@
 use {
     crate::{
-        configuration::{Labels, RecordedSource},
         configuration_source::{ConfigurationSource, DEFAULT_SOURCE},
         machine::{FileReadFailure, ReadMachine},
     },
+    configuration::{Labels, RecordedSource},
     machine_manifest_document::{EitherGeneration, MachineManifest},
     std::{
         fmt::{Display, Formatter},

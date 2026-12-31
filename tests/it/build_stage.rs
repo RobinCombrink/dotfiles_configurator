@@ -5,11 +5,11 @@ use {
         },
         fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     },
+    configuration::{
+        BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package, PackageCurrency,
+        Resource, WingetPackage,
+    },
     dotfiles_configurator::{
-        configuration::{
-            BinaryName, CargoPackage, CargoSource, CargoWorkspace, CrateName, Package,
-            PackageCurrency, Resource, WingetPackage,
-        },
         convergence::ApplyOutcome,
         machine::ReadMachine,
         machine::build_cache::{CloneName, KeptBuilds},

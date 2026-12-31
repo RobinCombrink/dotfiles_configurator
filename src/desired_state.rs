@@ -1,14 +1,13 @@
 use {
     crate::{
-        configuration::{
-            Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
-            CrateName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource,
-            Migration, Notice, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
-            SearchPathDirectory, SearchPathEntry, Selector, Tool,
-        },
-        configuration_source::AbsoluteDirectory,
-        currency,
+        configuration_source::AbsoluteDirectory, currency,
         machine::workspace_reading::WorkspaceReading,
+    },
+    configuration::{
+        Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
+        CrateName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource,
+        Migration, Notice, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
+        SearchPathDirectory, SearchPathEntry, Selector, Tool,
     },
     estates::{Directory, DirectoryRefused, Estates, Read, ReadAnswer, Subject},
     github_owner::Owner,
@@ -22,7 +21,7 @@ use {
 };
 
 #[cfg(target_family = "windows")]
-use crate::configuration::Package;
+use configuration::Package;
 
 // ADR 0025
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,10 +1,8 @@
 use {
     super::*,
-    crate::{
-        configuration::CrateName,
-        machine::{Exited, ResolvedCargoSource, superseded_name},
-    },
+    crate::machine::{Exited, ResolvedCargoSource, superseded_name},
     anyhow::bail,
+    configuration::CrateName,
     std::{cell::RefCell, collections::BTreeMap},
 };
 

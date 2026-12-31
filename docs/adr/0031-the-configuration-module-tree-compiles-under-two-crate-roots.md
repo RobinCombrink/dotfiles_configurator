@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0062](0062-the-configuration-types-are-a-crate-of-their-own.md)
 ---
 
 # The configuration module tree compiles under two crate roots

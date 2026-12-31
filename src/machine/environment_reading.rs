@@ -1,7 +1,7 @@
 #[cfg(target_family = "windows")]
-use {crate::configuration::VariableName, std::sync::Arc};
+use {configuration::VariableName, std::sync::Arc};
 use {
-    crate::configuration::path_folding,
+    configuration::path_folding,
     std::{
         fmt::Display,
         path::{Path, PathBuf},

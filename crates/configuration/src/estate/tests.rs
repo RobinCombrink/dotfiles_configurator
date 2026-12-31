@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::configuration::{
+    crate::{
         BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryClone, RepositoryName,
         Resource, Selector,
     },

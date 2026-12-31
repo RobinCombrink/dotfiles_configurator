@@ -1,5 +1,6 @@
 use {
-    crate::{configuration::FlutterVersion, machine::ReadInvocation},
+    crate::machine::ReadInvocation,
+    configuration::FlutterVersion,
     serde::Deserialize,
     std::{
         error::Error,

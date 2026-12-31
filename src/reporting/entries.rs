@@ -1,10 +1,10 @@
 use {
     crate::{
-        configuration::{Resource, ResourceKind},
         convergence::{HeldReason, Lane},
         machine::PrivilegeRefusal,
     },
     clock::Clock,
+    configuration::{Resource, ResourceKind},
     indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle},
     std::{
         fmt::{self, Display},

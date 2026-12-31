@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::configuration::{BUILD_GENERATION, Selector},
+    crate::{BUILD_GENERATION, Selector},
 };
 
 fn configuration(slots_per_bank: Option<SlotsPerBank>) -> Configuration {

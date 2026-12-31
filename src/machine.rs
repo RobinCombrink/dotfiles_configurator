@@ -1,21 +1,19 @@
 use {
-    crate::{
-        configuration::{
-            Answer, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, GitHubRepository,
-            PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
-        },
-        machine::{
-            build_cache::KeptBuilds,
-            build_reading::{BuiltMember, WorkspaceBuilt},
-            clone_reading::CloneReadFailure,
-            crate_index_reading::CrateIndexReadFailure,
-            dart_reading::{DartLocations, DartMirrors, DartReadFailure, DartReading},
-            environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
-            release_reading::{ReleaseReadFailure, ReleaseReading},
-            workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
-        },
+    crate::machine::{
+        build_cache::KeptBuilds,
+        build_reading::{BuiltMember, WorkspaceBuilt},
+        clone_reading::CloneReadFailure,
+        crate_index_reading::CrateIndexReadFailure,
+        dart_reading::{DartLocations, DartMirrors, DartReadFailure, DartReading},
+        environment_reading::{MachineSearchPath, RegistryReadFailure, SearchPathReading},
+        release_reading::{ReleaseReadFailure, ReleaseReading},
+        workspace_reading::{Fingerprint, Revision, WorkspaceReadFailure, WorkspaceReading},
     },
     anyhow::Result,
+    configuration::{
+        Answer, ClaudeMcpServer, CrateName, CrateVersion, DartPackage, GitHubRepository,
+        PresenceCheck, ShellCommand, Tool, VariableName, VariableValue, path_folding,
+    },
     std::{
         collections::BTreeMap,
         convert::Infallible,
@@ -439,7 +437,7 @@ pub trait ReadMachine {
     /// all. A repository that could not be asked is an error rather than an empty answer.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{configuration::GitHubRepository, machine::ReadMachine};
+    /// # use {configuration::GitHubRepository, dotfiles_configurator::machine::ReadMachine};
     /// # use estates::{Reached, Read};
     /// # async fn has_published(
     /// #     machine: &impl ReadMachine,
@@ -486,7 +484,7 @@ pub trait ReadMachine {
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> impl std::future::Future<Output = Result<crate::configuration::GitCommit, HeadUnread>>;
+    ) -> impl std::future::Future<Output = Result<configuration::GitCommit, HeadUnread>>;
 
     fn newest_published_crate(
         &self,
@@ -574,7 +572,7 @@ pub trait WriteMachine: ReadMachine {
 
     fn clone_repository(
         &self,
-        clone: &crate::configuration::RepositoryClone,
+        clone: &configuration::RepositoryClone,
         clone_directory: &Path,
         answer: &estates::ReadAnswer,
     ) -> impl std::future::Future<Output = Result<()>>;
@@ -589,13 +587,13 @@ pub trait WriteMachine: ReadMachine {
 
     fn download_installer(
         &self,
-        installer: &crate::configuration::Installer,
+        installer: &configuration::Installer,
         release_asset: Option<&release_reading::ReleaseAsset>,
-    ) -> impl std::future::Future<Output = Result<Downloaded<crate::configuration::Installer>>>;
+    ) -> impl std::future::Future<Output = Result<Downloaded<configuration::Installer>>>;
 
     fn install_application(
         &self,
-        downloaded: Downloaded<crate::configuration::Installer>,
+        downloaded: Downloaded<configuration::Installer>,
     ) -> impl std::future::Future<Output = Result<Placement<PrivilegeRefusal>>>;
 
     // ADR 0042
@@ -607,9 +605,9 @@ pub trait WriteMachine: ReadMachine {
     // ADR 0016
     fn download_released_binary(
         &self,
-        binary: &crate::configuration::ReleasedBinary,
+        binary: &configuration::ReleasedBinary,
         asset: &release_reading::ReleaseAsset,
-    ) -> impl std::future::Future<Output = Result<Downloaded<crate::configuration::ReleasedBinary>>>;
+    ) -> impl std::future::Future<Output = Result<Downloaded<configuration::ReleasedBinary>>>;
 
     fn install_gh(
         &self,
@@ -620,7 +618,7 @@ pub trait WriteMachine: ReadMachine {
     // ADR 0016
     fn install_released_binary(
         &self,
-        downloaded: Downloaded<crate::configuration::ReleasedBinary>,
+        downloaded: Downloaded<configuration::ReleasedBinary>,
     ) -> Result<Placement<UnmovedProgram>>;
 
     /// Makes the search path carry a directory. The postcondition is membership, so calling it for

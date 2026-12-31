@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
+
 use {
     anyhow::{Context as _, anyhow},
     schemars::JsonSchema,
@@ -5,34 +7,20 @@ use {
     std::fmt::Display,
 };
 
-// ADR 0031
-#[path = "configuration/estate.rs"]
 pub mod estate;
-#[path = "configuration/generation.rs"]
 pub mod generation;
-#[path = "configuration/identity.rs"]
 pub mod identity;
-#[path = "configuration/migration.rs"]
 pub mod migration;
-#[path = "configuration/names.rs"]
 pub mod names;
-#[path = "configuration/package_currency.rs"]
 pub mod package_currency;
-#[path = "configuration/path_folding.rs"]
-pub(crate) mod path_folding;
-#[path = "configuration/presence_check.rs"]
+pub mod path_folding;
 pub mod presence_check;
-#[path = "configuration/requirement.rs"]
 pub mod requirement;
-#[path = "configuration/resource.rs"]
 pub mod resource;
-#[path = "configuration/selector.rs"]
 pub mod selector;
-#[path = "configuration/slots_per_bank.rs"]
 pub mod slots_per_bank;
-#[path = "configuration/unreadable.rs"]
 pub mod unreadable;
-#[path = "configuration/workspace.rs"]
+mod version;
 pub mod workspace;
 
 pub use {
@@ -64,6 +52,7 @@ pub use {
     selector::Selector,
     slots_per_bank::{SlotsPerBankUnsettled, resolve_slots_per_bank},
     unreadable::Unreadable,
+    version::Version,
     workspace::CargoWorkspace,
 };
 
@@ -142,7 +131,7 @@ impl Display for DeclaredNotice {
 /// facts the site that raised it held and rendered to text only where it is shown.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::Notice;
+/// # use configuration::Notice;
 /// let notice = Notice::EnvironmentChanged.to_string();
 /// assert!(notice.contains("open a new one"));
 /// assert!(notice.contains("restart session-daemon"));
@@ -344,5 +333,4 @@ impl Configuration {
 }
 
 #[cfg(test)]
-#[path = "configuration/tests.rs"]
 mod tests;

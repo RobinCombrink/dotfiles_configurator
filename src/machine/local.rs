@@ -1,10 +1,5 @@
 use {
     crate::{
-        configuration::{
-            Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateName,
-            CrateVersion, DartPackage, GitHubRepository, Installer, Migration, PresenceCheck,
-            ReleasedBinary, RepositoryClone, ShellCommand, VariableName, VariableValue,
-        },
         configuration_source::WriteSource,
         machine::{
             CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
@@ -33,6 +28,11 @@ use {
         reporting::{Advancing, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
+    configuration::{
+        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateName,
+        CrateVersion, DartPackage, GitHubRepository, Installer, Migration, PresenceCheck,
+        ReleasedBinary, RepositoryClone, ShellCommand, VariableName, VariableValue,
+    },
     estates::ReadAnswer,
     futures::StreamExt,
     git2::{Cred, FetchOptions, RemoteCallbacks},
@@ -1094,7 +1094,7 @@ impl ReadMachine for LocalMachine<'_> {
         gh: &Path,
         repository: &GitHubRepository,
         reached: &estates::Reached<estates::Read>,
-    ) -> Result<crate::configuration::GitCommit, crate::machine::HeadUnread> {
+    ) -> Result<configuration::GitCommit, crate::machine::HeadUnread> {
         let client = client_reading(gh, reached).map_err(crate::machine::HeadUnread::Unasked)?;
         crate::github::head_commit(repository, &client)
             .await

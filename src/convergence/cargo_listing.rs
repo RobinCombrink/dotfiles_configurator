@@ -1,4 +1,4 @@
-use crate::configuration::CrateName;
+use configuration::CrateName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledCrate {

@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::configuration::estate::OutsideTheRepository,
+    crate::estate::OutsideTheRepository,
     machine_manifest_document::{EstateName, Host, Labels, MachineClass, SlotsPerBank},
     std::path::Path,
 };
@@ -180,17 +180,6 @@ fn an_archive_entry_is_known_by_a_name_carrying_no_platform_executable_suffix() 
 #[test]
 fn an_archive_entry_whose_own_name_holds_a_path_separator_names_no_binary() {
     assert!(ArchiveEntry::try_from("bin\\rg".to_owned()).is_err());
-}
-
-#[test]
-fn a_released_binary_installs_at_its_name_within_the_binaries_directory() {
-    let installed = crate::currency::own_currency().path_within(Path::new("binaries"));
-
-    assert_eq!(installed.parent(), Some(Path::new("binaries")));
-    assert_eq!(
-        installed.file_stem(),
-        Some(std::ffi::OsStr::new("dotfiles_configurator"))
-    );
 }
 
 #[test]

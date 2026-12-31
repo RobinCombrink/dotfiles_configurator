@@ -1,8 +1,6 @@
 use {
-    super::*,
-    crate::{configuration::RepositoryName, convergence::member_currency::UnreadableStamp},
-    github_owner::Owner,
-    std::sync::Arc,
+    super::*, crate::convergence::member_currency::UnreadableStamp, configuration::RepositoryName,
+    github_owner::Owner, std::sync::Arc,
 };
 
 const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";

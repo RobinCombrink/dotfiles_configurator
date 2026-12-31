@@ -1,5 +1,5 @@
 use {
-    crate::configuration::{
+    crate::{
         Configuration,
         names::ConfigurationName,
         resource::{LinkSource, Symlink},

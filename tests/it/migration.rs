@@ -1,10 +1,10 @@
 // ADR 0026
 use {
     crate::{declarations::Reporting, fake_machine::FakeMachine},
+    configuration::{
+        BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
+    },
     dotfiles_configurator::{
-        configuration::{
-            BUILD_GENERATION, Host, Labels, MachineClass, Migration, OLDEST_READABLE_GENERATION,
-        },
         configuration_source::{
             AbsoluteDirectory, ConfigurationSource, LoadFailure, load_desired_state,
         },

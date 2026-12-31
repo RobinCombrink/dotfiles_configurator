@@ -5,11 +5,11 @@ use {
         },
         fake_machine::{FakeMachine, filesystem_root},
     },
+    configuration::{
+        BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Resource, Variable,
+        VariableName, VariableValue,
+    },
     dotfiles_configurator::{
-        configuration::{
-            BinaryName, CargoWorkspace, CrateName, EnvironmentVariable, Resource, Variable,
-            VariableName, VariableValue,
-        },
         convergence::{
             ApplyOutcome, Assessment, ChangeSet, HeldReason, Impediment, SourceReadings,
             UnreadableReason, assess, plan, source_reading::ReadFailure,

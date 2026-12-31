@@ -1,5 +1,5 @@
 use {
-    crate::configuration::{Configuration, names::ConfigurationName},
+    crate::{Configuration, names::ConfigurationName},
     machine_manifest_document::SlotsPerBank,
     std::fmt::Display,
 };

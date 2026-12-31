@@ -2,15 +2,6 @@
 use crate::machine::environment_reading::SearchPathPlace;
 use {
     crate::{
-        configuration::{
-            Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command,
-            CrateName, CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage,
-            DotnetToolVersion, EnvironmentVariable, FlutterSdkPackage, FlutterVersion,
-            GitHubRepository, Installer, MachineManifest, Package, PackageCurrency, Registration,
-            ReleasedBinary, RenderedManifest, RepositoryClone, Requirement, Resource,
-            SearchPathEntry, Symlink, Tool, UvToolName, UvToolPackage, UvToolVersion, Variable,
-            WingetPackage, WingetPackageId, WingetVersion,
-        },
         convergence::{
             Assessment, DriftReason, Finding, Impediment, ReadSource, SourceReading,
             UnreadableReason,
@@ -31,7 +22,15 @@ use {
             workspace_reading::WorkspaceReading,
         },
         prerequisite::{self, Prerequisites, SignIn, SignInStanding, UnassessedSignIn},
-        version::Version,
+    },
+    configuration::{
+        Application, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer, Command, CrateName,
+        CrateVersion, DartPackage, DotnetToolId, DotnetToolPackage, DotnetToolVersion,
+        EnvironmentVariable, FlutterSdkPackage, FlutterVersion, GitHubRepository, Installer,
+        MachineManifest, Package, PackageCurrency, Registration, ReleasedBinary, RenderedManifest,
+        RepositoryClone, Requirement, Resource, SearchPathEntry, Symlink, Tool, UvToolName,
+        UvToolPackage, UvToolVersion, Variable, Version, WingetPackage, WingetPackageId,
+        WingetVersion,
     },
     estates::{Account, ReadAnswer},
     std::{
@@ -278,9 +277,7 @@ impl SourceReadings {
     /// The version uv reports a tool installed at, or `None` where uv has not installed it.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::UvToolName, convergence::SourceReadings,
-    /// # };
+    /// # use {configuration::UvToolName, dotfiles_configurator::convergence::SourceReadings};
     /// # fn describe(readings: &SourceReadings) -> String {
     /// match readings.installed_uv_tool(&UvToolName::from("serena-agent")) {
     ///     Ok(Some(version)) => format!("installed at {version}"),
@@ -302,9 +299,7 @@ impl SourceReadings {
     /// Whether uv holds a tool pinned to one version, which `uv tool upgrade` leaves in place.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::UvToolName, convergence::SourceReadings,
-    /// # };
+    /// # use {configuration::UvToolName, dotfiles_configurator::convergence::SourceReadings};
     /// # fn describe(readings: &SourceReadings) -> String {
     /// match readings.uv_tool_is_pinned(&UvToolName::from("serena-agent")) {
     ///     Ok(true) => "pinned".to_owned(),
@@ -320,9 +315,7 @@ impl SourceReadings {
     /// The newer version a tool would be upgraded to, or `None` where no newer one resolves.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::UvToolName, convergence::SourceReadings,
-    /// # };
+    /// # use {configuration::UvToolName, dotfiles_configurator::convergence::SourceReadings};
     /// # fn describe(readings: &SourceReadings) -> String {
     /// match readings.newer_uv_tool(&UvToolName::from("serena-agent")) {
     ///     Ok(Some(latest)) => format!("{latest} resolves"),
@@ -346,9 +339,7 @@ impl SourceReadings {
     /// published nothing at all.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::GitHubRepository, convergence::SourceReadings,
-    /// # };
+    /// # use {configuration::GitHubRepository, dotfiles_configurator::convergence::SourceReadings};
     /// # fn version_of(readings: &SourceReadings, repository: &GitHubRepository) -> String {
     /// match readings.release_of(repository) {
     ///     Ok(Some(release)) => release.version.to_string(),
@@ -370,9 +361,7 @@ impl SourceReadings {
     /// The newer version winget would upgrade a package to, or `None` where it offers none.
     ///
     /// ```no_run
-    /// # use dotfiles_configurator::{
-    /// #     configuration::WingetPackageId, convergence::SourceReadings,
-    /// # };
+    /// # use {configuration::WingetPackageId, dotfiles_configurator::convergence::SourceReadings};
     /// # fn describe(readings: &SourceReadings) -> String {
     /// match readings.winget_upgrade_of(&WingetPackageId::from("jqlang.jq")) {
     ///     Ok(Some(offered)) => format!("winget offers {offered}"),

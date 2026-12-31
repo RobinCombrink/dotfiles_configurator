@@ -1,11 +1,9 @@
 use {
-    dotfiles_configurator::{
-        configuration::{BinaryName, CrateName},
-        machine::{
-            clone_reading::CloneReadFailure,
-            local::{clone, workspace},
-            workspace_reading::{Revision, WorkspaceReadFailure},
-        },
+    configuration::{BinaryName, CrateName},
+    dotfiles_configurator::machine::{
+        clone_reading::CloneReadFailure,
+        local::{clone, workspace},
+        workspace_reading::{Revision, WorkspaceReadFailure},
     },
     git2::{IndexAddOption, Repository, Signature},
     std::{fs, path::Path, sync::Arc},

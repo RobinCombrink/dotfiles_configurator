@@ -1,6 +1,5 @@
 use {
     crate::{
-        configuration::{BinaryName, GitHubRepository, Notice},
         convergence::{
             member_currency::{Stamp, stamp_at},
             withdrawal::{Withdrawal, claimed_binary_files},
@@ -10,6 +9,7 @@ use {
             workspace_reading::{Revision, WorkspaceReadFailure},
         },
     },
+    configuration::{BinaryName, GitHubRepository, Notice},
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},

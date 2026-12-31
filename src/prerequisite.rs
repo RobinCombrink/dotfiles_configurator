@@ -9,12 +9,14 @@ use estates::{Account, EstateFile, Reached, Read, SignInRefused};
 use github_owner::Owner;
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
-use crate::{
+use {
+    crate::{
+        confirmation::Asking,
+        convergence::ChangeSet,
+        ending::Convergence,
+        machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
+    },
     configuration::{AssetPattern, GitHubRepository, RepositoryName},
-    confirmation::Asking,
-    convergence::ChangeSet,
-    ending::Convergence,
-    machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
 };
 
 const GH_OWNER: &str = "cli";

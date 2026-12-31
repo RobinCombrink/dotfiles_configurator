@@ -1,6 +1,6 @@
 use {
-    crate::configuration::{BinaryName, CrateName},
     cargo_names::PackageName,
+    configuration::{BinaryName, CrateName},
     serde::Deserialize,
     std::{
         collections::{BTreeMap, BTreeSet},

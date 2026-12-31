@@ -1,5 +1,5 @@
 use {
-    crate::configuration::resource::Shell,
+    crate::resource::Shell,
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{

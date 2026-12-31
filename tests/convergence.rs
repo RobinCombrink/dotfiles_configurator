@@ -6,6 +6,18 @@ mod declarations;
 mod fake_machine;
 
 use {
+    configuration::{
+        Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
+        BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
+        ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
+        DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
+        Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
+        McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
+        PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource, Registration,
+        RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector,
+        Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
+        VariableName, VariableValue, Version, WingetVersion, WithinTheRepository,
+    },
     cucumber::{World, given, then, when},
     declarations::{
         CapturedScreen, dotfiles_repository, manifest_for, named_repository,
@@ -15,18 +27,6 @@ use {
     dotfiles_configurator::prerequisite::SigningIn,
     dotfiles_configurator::{
         apply_lock::ApplyLock,
-        configuration::{
-            Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
-            BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
-            ConfigurationName, CrateName, CrateVersion, DartPackage, DartReference, DartSource,
-            DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName,
-            Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
-            McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
-            PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource, Registration,
-            RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector,
-            Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
-            VariableName, VariableValue, WingetVersion, WithinTheRepository,
-        },
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Confirm, Confirmation, Operator},
         convergence::{
@@ -55,7 +55,6 @@ use {
         reporting::{RunKind, RunReport},
         source_reader::SourceReaders,
         subcommand::{Apply, Plan},
-        version::Version,
     },
     estates::ReadAnswer,
     fake_machine::{
@@ -555,14 +554,14 @@ fn declare_winget_package_kept_at(
     id: String,
     version: PackageCurrency<WingetVersion>,
 ) {
-    world.resources.push(Resource::Package(
-        dotfiles_configurator::configuration::Package::Winget(
-            dotfiles_configurator::configuration::WingetPackage {
+    world
+        .resources
+        .push(Resource::Package(configuration::Package::Winget(
+            configuration::WingetPackage {
                 id: id.into(),
                 version,
             },
-        ),
-    ));
+        )));
 }
 
 #[given(expr = "Alice declares the winget package {string}")]
@@ -985,26 +984,26 @@ fn configurations_come_from_a_repository(world: &mut MachineWorld) {
 
 #[given(expr = "Alice declares the command {string} with no presence check")]
 fn declare_command_without_check(world: &mut MachineWorld, command: String) {
-    world.resources.push(Resource::Command(
-        dotfiles_configurator::configuration::Command {
+    world
+        .resources
+        .push(Resource::Command(configuration::Command {
             shell: Shell::Bash,
             args: vec![command],
             presence_check: None,
-        },
-    ));
+        }));
 }
 
 #[given(
     expr = "Alice's employer's configuration declares the command {string} with no presence check"
 )]
 fn employers_configuration_declares_a_command(world: &mut MachineWorld, command: String) {
-    world.employers_resources.push(Resource::Command(
-        dotfiles_configurator::configuration::Command {
+    world
+        .employers_resources
+        .push(Resource::Command(configuration::Command {
             shell: Shell::Bash,
             args: vec![command],
             presence_check: None,
-        },
-    ));
+        }));
 }
 
 fn output_check(invocation: &str, shell: Shell) -> PresenceCheck {
@@ -1017,35 +1016,35 @@ fn output_check(invocation: &str, shell: Shell) -> PresenceCheck {
 
 #[given(expr = "Alice declares the command {string} checked by the output of {string}")]
 fn declare_command_checked_by_output(world: &mut MachineWorld, command: String, check: String) {
-    world.resources.push(Resource::Command(
-        dotfiles_configurator::configuration::Command {
+    world
+        .resources
+        .push(Resource::Command(configuration::Command {
             shell: Shell::Bash,
             args: vec![command],
             presence_check: Some(output_check(&check, Shell::Bash)),
-        },
-    ));
+        }));
 }
 
 #[given(expr = "Alice declares the command {string} checked through WSL")]
 fn declare_command_checked_through_wsl(world: &mut MachineWorld, command: String) {
-    world.resources.push(Resource::Command(
-        dotfiles_configurator::configuration::Command {
+    world
+        .resources
+        .push(Resource::Command(configuration::Command {
             shell: Shell::Bash,
             args: vec![command],
             presence_check: Some(output_check("completions --status", Shell::Wsl)),
-        },
-    ));
+        }));
 }
 
 #[given(expr = "Alice declares the command {string} run in PowerShell with no presence check")]
 fn declare_command_run_in_power_shell(world: &mut MachineWorld, command: String) {
-    world.resources.push(Resource::Command(
-        dotfiles_configurator::configuration::Command {
+    world
+        .resources
+        .push(Resource::Command(configuration::Command {
             shell: Shell::PowerShell,
             args: vec![command],
             presence_check: None,
-        },
-    ));
+        }));
 }
 
 #[given(expr = "the check {string} already passes on Alice's machine")]
@@ -1944,32 +1943,32 @@ fn machine_holds_a_manifest_giving_each_bank(world: &mut MachineWorld, slots: u6
 
 #[given(expr = "Alice declares the cargo package {string}")]
 fn declare_cargo_package(world: &mut MachineWorld, crate_name: String) {
-    world.resources.push(Resource::Package(
-        dotfiles_configurator::configuration::Package::Cargo(
-            dotfiles_configurator::configuration::CargoPackage {
+    world
+        .resources
+        .push(Resource::Package(configuration::Package::Cargo(
+            configuration::CargoPackage {
                 crate_name: CrateName::from(crate_name.as_str()),
-                source: dotfiles_configurator::configuration::CargoSource::Registry {
+                source: configuration::CargoSource::Registry {
                     version: PackageCurrency::Latest,
                 },
             },
-        ),
-    ));
+        )));
 }
 
 #[given(expr = "Alice declares the cargo package {string} at {string}")]
 fn declare_pinned_cargo_package(world: &mut MachineWorld, crate_name: String, version: String) {
-    world.resources.push(Resource::Package(
-        dotfiles_configurator::configuration::Package::Cargo(
-            dotfiles_configurator::configuration::CargoPackage {
+    world
+        .resources
+        .push(Resource::Package(configuration::Package::Cargo(
+            configuration::CargoPackage {
                 crate_name: CrateName::from(crate_name.as_str()),
-                source: dotfiles_configurator::configuration::CargoSource::Registry {
+                source: configuration::CargoSource::Registry {
                     version: PackageCurrency::Exactly(
                         CrateVersion::try_from(version.as_str()).expect("a version"),
                     ),
                 },
             },
-        ),
-    ));
+        )));
 }
 
 #[given(expr = "cargo holds {string} at {string} on Alice's machine")]
@@ -3299,10 +3298,10 @@ fn application_precedes_symlink(world: &mut MachineWorld) {
         .collect();
     let application = kinds
         .iter()
-        .position(|kind| *kind == dotfiles_configurator::configuration::ResourceKind::Application);
+        .position(|kind| *kind == configuration::ResourceKind::Application);
     let symlink = kinds
         .iter()
-        .position(|kind| *kind == dotfiles_configurator::configuration::ResourceKind::Symlink);
+        .position(|kind| *kind == configuration::ResourceKind::Symlink);
 
     assert!(
         application < symlink,

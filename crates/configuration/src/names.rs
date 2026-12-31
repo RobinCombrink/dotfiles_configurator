@@ -55,7 +55,7 @@ name!(
     /// disagree.
     ///
     /// ```
-    /// # use {dotfiles_configurator::configuration::ConfigurationName, std::path::Path};
+    /// # use {configuration::ConfigurationName, std::path::Path};
     /// let path = Path::new("/config/personal.dotconfig.json");
     ///
     /// assert_eq!(
@@ -101,7 +101,7 @@ name!(
 /// leaves Cargo to pick among several.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::CrateVersion;
+/// # use configuration::CrateVersion;
 /// assert!(CrateVersion::try_from("27.1.0").is_ok());
 /// assert!(CrateVersion::try_from("^27").is_err());
 /// ```
@@ -195,7 +195,7 @@ impl UvToolName {
     /// form a Python package index compares names in.
     ///
     /// ```
-    /// # use dotfiles_configurator::configuration::UvToolName;
+    /// # use configuration::UvToolName;
     /// assert!(UvToolName::from("Serena_Agent").is_listed_as("serena-agent"));
     /// assert!(!UvToolName::from("serena").is_listed_as("serena-agent"));
     /// ```
@@ -226,7 +226,7 @@ impl DotnetToolId {
     /// Whether dotnet names this tool by the id it lists, which it may spell in another case.
     ///
     /// ```
-    /// # use dotfiles_configurator::configuration::DotnetToolId;
+    /// # use configuration::DotnetToolId;
     /// assert!(DotnetToolId::from("Dotnet-Stryker").is_listed_as("dotnet-stryker"));
     /// assert!(!DotnetToolId::from("csharp-ls").is_listed_as("csharp-ls-vs"));
     /// ```
@@ -239,7 +239,7 @@ impl DotnetToolId {
 /// installed or published at, ordered as versions written as MAJOR.MINOR.PATCH are ordered.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::DotnetToolVersion;
+/// # use configuration::DotnetToolVersion;
 /// assert!(DotnetToolVersion::try_from("5.0.0").is_ok());
 /// assert!(DotnetToolVersion::try_from("5.0").is_err());
 /// assert!(
@@ -313,7 +313,7 @@ impl JsonSchema for DotnetToolVersion {
 /// A numbered release of the Flutter SDK, which is neither a channel nor a pre-release of one.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::FlutterVersion;
+/// # use configuration::FlutterVersion;
 /// assert!(FlutterVersion::try_from("3.50.4").is_ok());
 /// assert!(FlutterVersion::try_from("stable").is_err());
 /// assert!(FlutterVersion::try_from("3.50").is_err());
@@ -435,7 +435,7 @@ impl VariableValue {
     /// permanently.
     ///
     /// ```
-    /// # use dotfiles_configurator::configuration::VariableValue;
+    /// # use configuration::VariableValue;
     /// assert!(VariableValue::from("%USERPROFILE%\\bin").carries_a_reference());
     /// assert!(!VariableValue::from("nvim").carries_a_reference());
     /// ```
@@ -451,7 +451,7 @@ const REFERENCE_MARKER: char = '%';
 /// with a value of its own, so it is refused where a name is made rather than where one is used.
 ///
 /// ```
-/// # use dotfiles_configurator::configuration::VariableName;
+/// # use configuration::VariableName;
 /// assert!(VariableName::try_from("EDITOR").is_ok());
 /// assert!(VariableName::try_from("Path").is_err());
 /// assert!(VariableName::try_from("pAtH").is_err());

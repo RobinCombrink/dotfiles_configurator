@@ -1,12 +1,14 @@
 use crate::fake_machine::FakeMachine;
-use dotfiles_configurator::{
-    configuration::{Host, Labels, MachineClass, RecordedSource},
-    configuration_source::ConfigurationSource,
-    machine::ReadMachine,
-    planned_run::PlannedRun,
-    subcommand::{Apply, Plan},
-};
 use machine_manifest_document::MachineManifest;
+use {
+    configuration::{Host, Labels, MachineClass, RecordedSource},
+    dotfiles_configurator::{
+        configuration_source::ConfigurationSource,
+        machine::ReadMachine,
+        planned_run::PlannedRun,
+        subcommand::{Apply, Plan},
+    },
+};
 
 const SOURCE: &str = "github:Alice/configurations/config";
 

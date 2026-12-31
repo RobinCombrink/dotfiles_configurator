@@ -1,10 +1,7 @@
 use {
-    crate::{
-        configuration::{GitCommit, GitHubRepository},
-        configuration_source::EnvironmentFailure,
-        machine::HeadUnread,
-    },
+    crate::{configuration_source::EnvironmentFailure, machine::HeadUnread},
     anyhow::{Result, anyhow},
+    configuration::{GitCommit, GitHubRepository},
     octocrab::{Octocrab, models::repos::Content},
     serde::Deserialize,
     std::sync::Arc,

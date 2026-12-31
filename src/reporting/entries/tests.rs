@@ -1,13 +1,11 @@
 use {
     super::*,
-    crate::{
-        configuration::{
-            CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
-        },
-        machine::UvObstacle,
-    },
+    crate::machine::UvObstacle,
     chrono::DateTime,
     clock::{FakeClock, SystemClock, TimeControl},
+    configuration::{
+        CargoPackage, CargoSource, CrateName, Package, WingetPackage, WingetPackageId,
+    },
     indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
 };
@@ -36,7 +34,7 @@ fn cargo_package(name: &str) -> Resource {
     Resource::Package(Package::Cargo(CargoPackage {
         crate_name: CrateName::from(name),
         source: CargoSource::Registry {
-            version: crate::configuration::PackageCurrency::Latest,
+            version: configuration::PackageCurrency::Latest,
         },
     }))
 }
@@ -44,7 +42,7 @@ fn cargo_package(name: &str) -> Resource {
 fn winget_package(id: &str) -> Resource {
     Resource::Package(Package::Winget(WingetPackage {
         id: WingetPackageId::from(id),
-        version: crate::configuration::PackageCurrency::Latest,
+        version: configuration::PackageCurrency::Latest,
     }))
 }
 
