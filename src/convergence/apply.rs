@@ -21,7 +21,7 @@ use {
         prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
-    anyhow::anyhow,
+    anyhow::{Context, anyhow},
     configuration::{Identity, Migration, Notice, Resource, ResourceKind},
     estates::Account,
     futures::future,
@@ -202,7 +202,9 @@ pub async fn apply(
         machine.sweep_superseded_images();
     }
 
-    let (first_change_set, first_readings) = plan(desired_state, machine, report).await?;
+    let (first_change_set, first_readings) = plan(desired_state, machine, report)
+        .await
+        .context("Nothing was applied")?;
 
     let mut confirmed = None;
     if first_change_set.would_enact_something() {
@@ -238,7 +240,15 @@ pub async fn apply(
         let (change_set, readings) =
             match (first_planned.take(), sign_ins_of_this_pass.signed_any_in) {
                 (Some(already_planned), false) => already_planned,
-                _ => plan(desired_state, machine, report).await?,
+                _ => match plan(desired_state, machine, report).await {
+                    Ok(planned) => planned,
+                    Err(unplanned) => {
+                        work.notices
+                            .extend(notice_of_an_environment_change(&work.converged));
+                        report.conclude(work.closing());
+                        return Err(unplanned);
+                    }
+                },
             };
         work.passes += 1;
         let yes = match confirmed.take() {

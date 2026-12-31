@@ -106,6 +106,7 @@ struct MachineWorld {
     change_set: Option<ChangeSet>,
     second_change_set: Option<ChangeSet>,
     enactment: Option<Enactment>,
+    abandoned: Option<String>,
     answering: Answering,
     self_replacement: SelfReplacement,
     migrations: Vec<Migration>,
@@ -151,6 +152,7 @@ impl MachineWorld {
             change_set: None,
             second_change_set: None,
             enactment: None,
+            abandoned: None,
             answering: Answering::default(),
             self_replacement: SelfReplacement::Available,
             migrations: Vec::new(),
@@ -1368,6 +1370,11 @@ fn dotfiles_repository_is_not_cloned(world: &mut MachineWorld) {
     );
 }
 
+#[given(expr = "the dotfiles repository cannot be read once it is cloned")]
+fn dotfiles_repository_cannot_be_read(world: &mut MachineWorld) {
+    world.machine.make_workspaces_unreadable();
+}
+
 #[given(expr = "Alice has a configuration declaring version {string}")]
 fn configuration_with_version(world: &mut MachineWorld, version: String) {
     world.documents.push(document(&version, "everywhere", "[]"));
@@ -2472,6 +2479,47 @@ async fn alice_applies(world: &mut MachineWorld) {
     world.fingerprint_before = Some(world.machine.fingerprint());
 
     alice_applies_once(world).await;
+}
+
+#[when(expr = "Alice applies until a repository cannot be read")]
+async fn alice_applies_until_a_repository_cannot_be_read(world: &mut MachineWorld) {
+    world.publish_workspace();
+    let report = world.open_a_report(RunKind::Apply);
+    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
+    let refusal = apply(
+        &alone,
+        &world.desired_state(),
+        &world.machine,
+        &report,
+        &world.answering,
+        &SigningIn::none(),
+        &world.self_replacement,
+    )
+    .await
+    .expect_err("the run read every repository");
+    world.abandoned = Some(format!("{refusal:#}"));
+    world.report = Some(report);
+}
+
+#[then(expr = "the run ends naming {string} as a repository it could not read")]
+fn the_run_names_the_unreadable_repository(world: &mut MachineWorld, repository: String) {
+    let refusal = world.abandoned.as_ref().expect("the run was not abandoned");
+
+    assert!(
+        refusal.contains(&repository) && refusal.contains("could not be read"),
+        "expected the run to end over {repository}, got: {refusal}"
+    );
+}
+
+#[then(regex = r"^Alice is (told|not told) that nothing was applied$")]
+fn alice_is_told_whether_anything_was_applied(world: &mut MachineWorld, told: String) {
+    let refusal = world.abandoned.as_ref().expect("the run was not abandoned");
+
+    assert_eq!(
+        refusal.contains("Nothing was applied"),
+        told == "told",
+        "{refusal}"
+    );
 }
 
 #[when(expr = "Alice applies twice")]

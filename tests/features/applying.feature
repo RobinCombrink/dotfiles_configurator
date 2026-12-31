@@ -37,6 +37,24 @@ Feature: Applying a change set
     Then the outcome names no workspace as uncloned
     And the machine is reported as converged
 
+  Scenario: A run that cannot read a repository it has just cloned still reports what it did
+    Given Alice's configurations come from the dotfiles repository
+    And Alice declares the cargo workspace in the dotfiles repository
+    And the dotfiles repository has not been cloned on Alice's machine
+    And the dotfiles repository cannot be read once it is cloned
+    When Alice applies until a repository cannot be read
+    Then the run ends naming "Alice/dotfiles" as a repository it could not read
+    And the log of Alice's run names "1 converged, 0 failed"
+    And Alice is not told that nothing was applied
+
+  Scenario: A run that cannot read a repository before it changes anything says nothing was applied
+    Given Alice declares the cargo workspace in the dotfiles repository
+    And the dotfiles repository has been cloned on Alice's machine
+    And the dotfiles repository cannot be read once it is cloned
+    When Alice applies until a repository cannot be read
+    Then the run ends naming "Alice/dotfiles" as a repository it could not read
+    And Alice is told that nothing was applied
+
   Scenario: A build behind its own latest release installs the newer one over itself
     Given a newer configurator than this machine holds has been released
     When Alice applies

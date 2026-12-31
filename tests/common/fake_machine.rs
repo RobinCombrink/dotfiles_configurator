@@ -120,6 +120,7 @@ struct MachineState {
     displacing_installs: usize,
     member_install_arguments: Vec<Vec<String>>,
     cargo_commands: Vec<CargoCommand>,
+    workspaces_unreadable: bool,
     workspace_builds_fail: bool,
     members_failing_to_build: BTreeSet<CrateName>,
     registry_crates: BTreeMap<CrateName, CrateVersion>,
@@ -479,6 +480,10 @@ impl FakeMachine {
 
     pub fn cargo_commands(&self) -> Vec<CargoCommand> {
         self.state.borrow().cargo_commands.clone()
+    }
+
+    pub fn make_workspaces_unreadable(&self) {
+        self.state.borrow_mut().workspaces_unreadable = true;
     }
 
     pub fn make_workspace_builds_fail(&self) {
@@ -1599,6 +1604,7 @@ impl FakeMachine {
             displacing_installs,
             member_install_arguments: _,
             cargo_commands,
+            workspaces_unreadable,
             workspace_builds_fail,
             members_failing_to_build,
             registry_crates,
@@ -1652,7 +1658,7 @@ impl FakeMachine {
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
              {earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
-             {cargo_commands:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
+             {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
              {clones:?}|{deepenings:?}|{shallow_clones:?}|{checkouts:?}|\
@@ -2142,6 +2148,11 @@ impl ReadMachine for FakeMachine {
         state.workspace_reads.push(repository_path.to_path_buf());
         if !is_cloned {
             return Ok(None);
+        }
+        if state.workspaces_unreadable {
+            return Err(WorkspaceReadFailure::NotABranch {
+                clone: repository_path.to_path_buf(),
+            });
         }
 
         Ok(state.cargo_workspaces.get(repository_path).cloned())
