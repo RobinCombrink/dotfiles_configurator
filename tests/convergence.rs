@@ -1339,6 +1339,11 @@ fn wsl_is_absent(world: &mut MachineWorld) {
     world.machine.remove_tool(Tool::Wsl);
 }
 
+#[given(expr = "claude is absent from Alice's machine")]
+fn claude_is_absent(world: &mut MachineWorld) {
+    world.machine.remove_tool(Tool::Claude);
+}
+
 #[given(expr = "pwsh is absent from Alice's machine")]
 fn pwsh_is_absent(world: &mut MachineWorld) {
     world.machine.remove_tool(Tool::PowerShell);

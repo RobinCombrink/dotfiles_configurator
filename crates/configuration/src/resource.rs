@@ -140,8 +140,12 @@ impl Resource {
             Resource::Package(Package::Fvm(_)) => {
                 vec![Requirement::Tool(Tool::Fvm), Requirement::Tool(Tool::Git)]
             }
-            Resource::EnvironmentVariable(_) | Resource::Symlink(_) => Vec::new(),
-            Resource::Registration(_) => vec![Requirement::Tool(Tool::Claude)],
+            Resource::EnvironmentVariable(_)
+            | Resource::Symlink(_)
+            | Resource::Registration(Registration::MachineManifest(_)) => Vec::new(),
+            Resource::Registration(Registration::ClaudeMcpServer(_)) => {
+                vec![Requirement::Tool(Tool::Claude)]
+            }
             Resource::Command(command) => {
                 let mut requirements = check_requirements(command.presence_check.as_ref());
                 requirements.extend(shell_requirement(command.shell));
