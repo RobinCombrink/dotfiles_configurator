@@ -3,7 +3,7 @@ use {
     crate::{
         confirmation::{EnactTheChangeSet, ObtainTheNewerBuild, Operator, Question, Yes},
         currency::SelfReplacement,
-        machine::{ContentDigest, ElevatedWork},
+        machine::{Batched, ContentDigest, ElevatedWork},
     },
     configuration::GitHubRepository,
 };
@@ -406,10 +406,15 @@ fn a_plan_has_nothing_to_answer_in_advance_and_refuses_the_flag() {
 
 #[test]
 fn an_elevated_batch_reads_back_the_entries_it_was_started_with() {
-    let batch = ElevatedBatch::of([ElevatedWork::Installer {
-        installer_path: PathBuf::from("SteamSetup.exe"),
-        digest: ContentDigest::of(&b"Steam's installer"[..]).unwrap(),
-    }]);
+    let batch = ElevatedBatch {
+        entries: vec![Batched {
+            work: ElevatedWork::Installer {
+                installer_path: PathBuf::from("SteamSetup.exe"),
+                digest: ContentDigest::of(&b"Steam's installer"[..]).unwrap(),
+            },
+            carried: (),
+        }],
+    };
     let written = serde_json::to_string(&batch).unwrap();
 
     let parsed = Arguments::parsed_from([

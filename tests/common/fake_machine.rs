@@ -16,10 +16,10 @@ use {
         configuration_source::WriteSource,
         currency::{own_currency, own_release_asset_name, own_release_repository},
         machine::{
-            Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
-            DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch, ElevatedOutcome,
-            ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand, HeadUnread,
-            MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
+            Answered, Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse,
+            DartInstall, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
+            ElevatedOutcome, ElevatedWork, Elevation, Exited, FileReadFailure, FvmCommand,
+            HeadUnread, MemberInstall, OsError, PackageCommand, Placement, PrivilegeRefusal,
             ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking, Removal,
             UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VersionReportFailure,
             WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
@@ -1934,6 +1934,12 @@ const ELEVATION_REQUIRED: OsError = OsError(740);
 #[cfg(target_family = "windows")]
 const ACCESS_DENIED: OsError = OsError(5);
 
+fn refused(work: ElevatedWork, met: OsError) -> Placement<PrivilegeRefusal> {
+    Placement::Stopped(
+        PrivilegeRefusal::of(work, met).expect("the error that work is refused with"),
+    )
+}
+
 struct WingetRow {
     id: String,
     version: String,
@@ -2601,13 +2607,13 @@ impl WriteMachine for FakeMachine {
             );
         }
         if state.links_refused_for_want_of_a_privilege {
-            return Ok(Placement::Stopped(PrivilegeRefusal {
-                work: ElevatedWork::Link {
+            return Ok(refused(
+                ElevatedWork::Link {
                     link_path: link_path.to_path_buf(),
                     target_path: target_path.to_path_buf(),
                 },
-                os_error: PRIVILEGE_NOT_HELD,
-            }));
+                PRIVILEGE_NOT_HELD,
+            ));
         }
 
         state
@@ -2750,18 +2756,21 @@ impl WriteMachine for FakeMachine {
                     .map(|()| Placement::Placed);
             }
 
-            Ok(Placement::Stopped(PrivilegeRefusal {
-                work: ElevatedWork::Installer {
+            Ok(refused(
+                ElevatedWork::Installer {
                     installer_path: downloaded.path().to_path_buf(),
                     digest: ContentDigest::of(installer.name.to_string().as_bytes())?,
                 },
-                os_error: ELEVATION_REQUIRED,
-            }))
+                ELEVATION_REQUIRED,
+            ))
         })
         .await
     }
 
-    async fn run_elevated(&self, batch: &ElevatedBatch<()>) -> Result<Elevation> {
+    async fn run_elevated<Asker: Copy>(
+        &self,
+        batch: &ElevatedBatch<Asker>,
+    ) -> Result<Elevation<Asker>> {
         self.working("elevated batch".to_owned(), || {
             let (declined, unrunnable) = {
                 let mut state = self.state.borrow_mut();
@@ -2775,15 +2784,15 @@ impl WriteMachine for FakeMachine {
                 bail!("the elevated relaunch exited with code 1");
             }
 
-            let entries = batch
+            let answered = batch
                 .entries
                 .iter()
-                .map(|Batched { work, .. }| Batched {
-                    work: work.clone(),
+                .map(|Batched { work, carried }| Answered {
+                    asker: *carried,
                     outcome: self.performed_elevated(work),
                 })
                 .collect();
-            Ok(Elevation::Performed(ElevatedBatch { entries }))
+            Ok(Elevation::Performed(answered))
         })
         .await
     }
@@ -2846,12 +2855,12 @@ impl WriteMachine for FakeMachine {
         self.worked(format!("Machine PATH {}", directory.display()));
         let mut state = self.state.borrow_mut();
         if !state.elevated {
-            return Ok(Placement::Stopped(PrivilegeRefusal {
-                work: ElevatedWork::MachineSearchPathFront {
+            return Ok(refused(
+                ElevatedWork::MachineSearchPathFront {
                     directory: directory.to_path_buf(),
                 },
-                os_error: ACCESS_DENIED,
-            }));
+                ACCESS_DENIED,
+            ));
         }
 
         fronted(&mut state.machine_search_path, directory);

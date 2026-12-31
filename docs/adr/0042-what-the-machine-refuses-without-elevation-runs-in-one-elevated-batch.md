@@ -39,7 +39,8 @@ so one entry's failure decides no other's, and the next pass reads the machine a
 The elevated side creates that results file before it runs any entry, and only where nothing is at
 its path, a link included, so a file a same-user process placed there first fails the batch
 before anything runs elevated, and is left as it was. The parent reads the results file only from
-a batch that exited zero, and otherwise fails every entry.
+a batch that exited zero, and only where it answers every entry the parent asked for; otherwise it
+fails every entry.
 
 An installer still runs from its download path, which the user can write, so the batch carries the
 installer's SHA-256, recorded by the parent when it collects the refusal. The elevated side opens

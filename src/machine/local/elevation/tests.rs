@@ -2,6 +2,15 @@
 use windows_sys::Win32::{Foundation::LocalFree, UI::Shell::CommandLineToArgvW};
 use {super::*, crate::reporting::RunKind, std::path::PathBuf};
 
+fn batch_of(works: impl IntoIterator<Item = ElevatedWork>) -> ElevatedBatch<()> {
+    ElevatedBatch {
+        entries: works
+            .into_iter()
+            .map(|work| Batched { work, carried: () })
+            .collect(),
+    }
+}
+
 #[tokio::test]
 async fn an_entry_the_elevated_side_cannot_settle_decides_nothing_for_the_one_beside_it() {
     let directory = tempfile::tempdir().unwrap();
@@ -11,7 +20,7 @@ async fn an_entry_the_elevated_side_cannot_settle_decides_nothing_for_the_one_be
     let occupied = directory.path().join(".npmrc");
     fs::write(&occupied, "a file of Alice's own").unwrap();
     let free = directory.path().join(".gitconfig");
-    let batch = ElevatedBatch::of([
+    let batch = batch_of([
         ElevatedWork::Link {
             link_path: occupied.clone(),
             target_path: target.clone(),
@@ -27,12 +36,18 @@ async fn an_entry_the_elevated_side_cannot_settle_decides_nothing_for_the_one_be
 
     let settled: ElevatedBatch<ElevatedOutcome> =
         serde_json::from_str(&fs::read_to_string(&results).unwrap()).unwrap();
+    let converged: Vec<ElevatedWork> = settled
+        .entries
+        .into_iter()
+        .filter(|entry| entry.carried == ElevatedOutcome::Converged)
+        .map(|entry| entry.work)
+        .collect();
     assert_eq!(
-        settled.outcome_of(&ElevatedWork::Link {
+        converged,
+        [ElevatedWork::Link {
             link_path: free,
             target_path: target,
-        }),
-        Some(&ElevatedOutcome::Converged)
+        }]
     );
 }
 
@@ -42,7 +57,7 @@ async fn a_results_file_already_in_place_is_refused_and_left_as_it_was() {
     let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Elevated).unwrap();
     let target = directory.path().join("gitconfig");
     fs::write(&target, "[user]").unwrap();
-    let batch = ElevatedBatch::of([ElevatedWork::Link {
+    let batch = batch_of([ElevatedWork::Link {
         link_path: directory.path().join(".gitconfig"),
         target_path: target,
     }]);
@@ -69,7 +84,7 @@ fn a_results_file_settling_in(directory: &Path) -> PathBuf {
     let settled = ElevatedBatch {
         entries: vec![Batched {
             work: the_settled_link(),
-            outcome: ElevatedOutcome::Converged,
+            carried: ElevatedOutcome::Converged,
         }],
     };
     fs::write(&results, serde_json::to_string(&settled).unwrap()).unwrap();
@@ -82,7 +97,9 @@ fn a_batch_that_exited_non_zero_is_not_believed_whatever_its_results_file_says()
     let directory = tempfile::tempdir().unwrap();
     let results = a_results_file_settling_in(directory.path());
 
-    assert!(settled_by(Exited::Code(1), &results).is_err());
+    let asked = batch_of([the_settled_link()]);
+
+    assert!(settled_by(Exited::Code(1), &results, &asked).is_err());
 }
 
 #[cfg(target_family = "windows")]
@@ -91,12 +108,32 @@ fn a_batch_that_exited_zero_is_read_from_its_results_file() {
     let directory = tempfile::tempdir().unwrap();
     let results = a_results_file_settling_in(directory.path());
 
-    let settled = settled_by(Exited::Code(0), &results).unwrap();
+    let asked = batch_of([the_settled_link()]);
+
+    let answered = settled_by(Exited::Code(0), &results, &asked).unwrap();
 
     assert_eq!(
-        settled.outcome_of(&the_settled_link()),
-        Some(&ElevatedOutcome::Converged)
+        answered,
+        [Answered {
+            asker: (),
+            outcome: ElevatedOutcome::Converged
+        }]
     );
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn a_results_file_lacking_an_answer_to_work_that_was_asked_for_is_not_believed() {
+    let directory = tempfile::tempdir().unwrap();
+    let results = a_results_file_settling_in(directory.path());
+    let asked = batch_of([
+        the_settled_link(),
+        ElevatedWork::MachineSearchPathFront {
+            directory: PathBuf::from(r"C:\Users\Alice\.cargo\bin"),
+        },
+    ]);
+
+    assert!(settled_by(Exited::Code(0), &results, &asked).is_err());
 }
 
 fn an_installer_collected_in(directory: &Path) -> (PathBuf, ContentDigest) {
@@ -167,7 +204,7 @@ fn split_as_windows_does(command_line: &str) -> Vec<String> {
 
 #[cfg(target_family = "windows")]
 fn a_batch_of_awkward_paths() -> ElevatedBatch<()> {
-    ElevatedBatch::of([
+    batch_of([
         ElevatedWork::Link {
             link_path: PathBuf::from(r"C:\Users\Alice Smith\.claude\skills\stop-gate"),
             target_path: PathBuf::from(r#"C:\Repositories\dotfiles\claude\mods\"quoted"\"#),
@@ -215,7 +252,7 @@ fn the_results_file_on_the_command_line_reaches_the_elevated_side_as_it_was_name
 #[cfg(target_family = "windows")]
 #[test]
 fn a_batch_longer_than_a_command_line_accepts_is_refused_rather_than_split() {
-    let batch = ElevatedBatch::of((0..400).map(|position| ElevatedWork::Link {
+    let batch = batch_of((0..400).map(|position| ElevatedWork::Link {
         link_path: PathBuf::from(format!(r"C:\Users\Alice\.claude\skills\skill-{position}")),
         target_path: PathBuf::from(format!(r"C:\Repositories\dotfiles\claude\mods\{position}")),
     }));

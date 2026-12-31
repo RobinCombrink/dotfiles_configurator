@@ -178,24 +178,15 @@ impl<'report> LocalMachine<'report> {
     }
 
     async fn run_installer(&self, installer_path: &Path) -> Result<Placement<PrivilegeRefusal>> {
-        match run_installer_at(installer_path, self.report).await {
-            Ok(()) => Ok(Placement::Placed),
-            Err(error) => {
-                let Some(os_error) = refused_for_want_of(&error, Want::Elevation) else {
-                    return Err(error);
-                };
-                let digest = fs::File::open(installer_path)
-                    .and_then(ContentDigest::of)
-                    .with_context(|| format!("Could not read {}", installer_path.display()))?;
-                Ok(Placement::Stopped(PrivilegeRefusal {
-                    work: ElevatedWork::Installer {
-                        installer_path: installer_path.to_path_buf(),
-                        digest,
-                    },
-                    os_error,
-                }))
-            }
-        }
+        placed_or_refused(run_installer_at(installer_path, self.report).await, || {
+            let digest = fs::File::open(installer_path)
+                .and_then(ContentDigest::of)
+                .with_context(|| format!("Could not read {}", installer_path.display()))?;
+            Ok(ElevatedWork::Installer {
+                installer_path: installer_path.to_path_buf(),
+                digest,
+            })
+        })
     }
 
     fn git_credential(&self, answer: &ReadAnswer) -> Result<Option<GitCredential>> {
@@ -801,33 +792,31 @@ fn link_swapped_in(
         })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Want {
-    Privilege,
-    Elevation,
-}
-
-#[cfg(target_family = "windows")]
-fn refused_for_want_of(error: &anyhow::Error, want: Want) -> Option<OsError> {
-    use windows_sys::Win32::Foundation::{ERROR_ELEVATION_REQUIRED, ERROR_PRIVILEGE_NOT_HELD};
-
-    let refusal = OsError(
-        match want {
-            Want::Privilege => ERROR_PRIVILEGE_NOT_HELD,
-            Want::Elevation => ERROR_ELEVATION_REQUIRED,
-        }
-        .cast_signed(),
-    );
-    error
+fn placed_or_refused(
+    acted: Result<()>,
+    work: impl FnOnce() -> Result<ElevatedWork>,
+) -> Result<Placement<PrivilegeRefusal>> {
+    let Err(failure) = acted else {
+        return Ok(Placement::Placed);
+    };
+    let met: Vec<OsError> = failure
         .chain()
         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
-        .any(|cause| cause.raw_os_error() == Some(refusal.0))
-        .then_some(refusal)
-}
+        .filter_map(std::io::Error::raw_os_error)
+        .map(OsError)
+        .collect();
+    if met.is_empty() {
+        return Err(failure);
+    }
 
-#[cfg(target_family = "unix")]
-fn refused_for_want_of(_error: &anyhow::Error, _want: Want) -> Option<OsError> {
-    None
+    let work = match work() {
+        Ok(work) => work,
+        Err(undescribed) => return Err(failure.context(format!("{undescribed:#}"))),
+    };
+    met.into_iter()
+        .find_map(|met| PrivilegeRefusal::of(work.clone(), met))
+        .map(Placement::Stopped)
+        .ok_or(failure)
 }
 
 #[cfg(target_family = "windows")]
@@ -1229,19 +1218,12 @@ impl WriteMachine for LocalMachine<'_> {
         link_path: &Path,
         target_path: &Path,
     ) -> Result<Placement<PrivilegeRefusal>> {
-        match place_link(link_path, target_path) {
-            Ok(()) => Ok(Placement::Placed),
-            Err(error) => match refused_for_want_of(&error, Want::Privilege) {
-                Some(os_error) => Ok(Placement::Stopped(PrivilegeRefusal {
-                    work: ElevatedWork::Link {
-                        link_path: link_path.to_path_buf(),
-                        target_path: target_path.to_path_buf(),
-                    },
-                    os_error,
-                })),
-                None => Err(error),
-            },
-        }
+        placed_or_refused(place_link(link_path, target_path), || {
+            Ok(ElevatedWork::Link {
+                link_path: link_path.to_path_buf(),
+                target_path: target_path.to_path_buf(),
+            })
+        })
     }
 
     fn remove_link(&self, link_path: &Path) -> Result<()> {
@@ -1367,12 +1349,18 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     #[cfg(target_family = "windows")]
-    async fn run_elevated(&self, batch: &ElevatedBatch<()>) -> Result<Elevation> {
+    async fn run_elevated<Asker: Copy>(
+        &self,
+        batch: &ElevatedBatch<Asker>,
+    ) -> Result<Elevation<Asker>> {
         elevation::run_elevated(batch, self.report).await
     }
 
     #[cfg(target_family = "unix")]
-    async fn run_elevated(&self, _batch: &ElevatedBatch<()>) -> Result<Elevation> {
+    async fn run_elevated<Asker: Copy>(
+        &self,
+        _batch: &ElevatedBatch<Asker>,
+    ) -> Result<Elevation<Asker>> {
         bail!("Elevation is asked for only on Windows")
     }
 
@@ -1442,7 +1430,14 @@ impl WriteMachine for LocalMachine<'_> {
         &self,
         directory: &Path,
     ) -> Result<Placement<PrivilegeRefusal>> {
-        environment::put_first_on_machine_search_path(directory)
+        placed_or_refused(
+            environment::put_first_on_machine_search_path(directory),
+            || {
+                Ok(ElevatedWork::MachineSearchPathFront {
+                    directory: directory.to_path_buf(),
+                })
+            },
+        )
     }
 
     fn set_environment_variable(&self, name: &VariableName, value: &VariableValue) -> Result<()> {

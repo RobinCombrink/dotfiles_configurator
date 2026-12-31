@@ -8,15 +8,13 @@ use {
 };
 #[cfg(target_family = "windows")]
 use {
-    crate::machine::{
-        ElevatedWork, OsError, Placement, PrivilegeRefusal,
-        environment_reading::{RegistryKey, RegistryValueName, carrying, entries_of, fronting},
+    crate::machine::environment_reading::{
+        RegistryKey, RegistryValueName, carrying, entries_of, fronting,
     },
     anyhow::Context,
     std::{iter::once, path::PathBuf, ptr, sync::Arc},
     windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type, Value},
     windows_sys::Win32::{
-        Foundation::ERROR_ACCESS_DENIED,
         System::Environment::ExpandEnvironmentStringsW,
         UI::WindowsAndMessaging::{
             HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
@@ -37,7 +35,7 @@ const SEARCH_PATH: &str = "Path";
 pub(super) const VALUE_NOT_FOUND: i32 = 0x8007_0002u32 as i32; // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 
 #[cfg(target_family = "windows")]
-const ACCESS_DENIED: i32 = 0x8007_0005u32 as i32; // HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED)
+const FAILED_WITH_AN_OS_ERROR: u32 = 0x8007; // the upper half of every HRESULT_FROM_WIN32
 
 #[cfg(target_family = "windows")]
 const BROADCAST_TIMEOUT: u32 = 5_000; // 5 seconds
@@ -54,21 +52,22 @@ pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailu
 }
 
 #[cfg(target_family = "windows")]
-pub fn put_first_on_machine_search_path(directory: &Path) -> Result<Placement<PrivilegeRefusal>> {
-    match fronted_machine_search_path(directory) {
-        Ok(()) => Ok(Placement::Placed),
-        Err(error) if error.code().0 == ACCESS_DENIED => Ok(Placement::Stopped(PrivilegeRefusal {
-            work: ElevatedWork::MachineSearchPathFront {
-                directory: directory.to_path_buf(),
-            },
-            os_error: OsError(ERROR_ACCESS_DENIED.cast_signed()),
-        })),
-        Err(error) => Err(error).with_context(|| {
+pub fn put_first_on_machine_search_path(directory: &Path) -> Result<()> {
+    fronted_machine_search_path(directory)
+        .map_err(|failure| std::io::Error::from_raw_os_error(os_error_within(failure.code().0)))
+        .with_context(|| {
             format!(
                 "Could not put {} first on the Machine PATH",
                 directory.display()
             )
-        }),
+        })
+}
+
+#[cfg(target_family = "windows")]
+fn os_error_within(result: i32) -> i32 {
+    match result.cast_unsigned() >> 16 {
+        FAILED_WITH_AN_OS_ERROR => result & 0xFFFF,
+        _ => result,
     }
 }
 

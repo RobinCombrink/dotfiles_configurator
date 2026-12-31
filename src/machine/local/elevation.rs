@@ -9,7 +9,7 @@ use {
 };
 #[cfg(target_family = "windows")]
 use {
-    crate::machine::{Elevation, Exited, Placement},
+    crate::machine::{Answered, Elevation, Exited},
     std::{
         env,
         ffi::OsStr,
@@ -60,7 +60,10 @@ pub async fn perform(batch: ElevatedBatch<()>, results: &Path, report: &RunRepor
             },
         };
         report.note(&format!("{work}: {outcome}"));
-        entries.push(Batched { work, outcome });
+        entries.push(Batched {
+            work,
+            carried: outcome,
+        });
     }
 
     let settled = serde_json::to_string(&ElevatedBatch { entries })
@@ -85,10 +88,7 @@ async fn performed(work: &ElevatedWork, report: &RunReport) -> Result<()> {
         }
         #[cfg(target_family = "windows")]
         ElevatedWork::MachineSearchPathFront { directory } => {
-            match super::environment::put_first_on_machine_search_path(directory)? {
-                Placement::Placed => Ok(()),
-                Placement::Stopped(refusal) => bail!("{refusal}, elevated"),
-            }
+            super::environment::put_first_on_machine_search_path(directory)
         }
     }
 }
@@ -128,11 +128,14 @@ enum Launched {
 
 // ADR 0042
 #[cfg(target_family = "windows")]
-pub async fn run_elevated(batch: &ElevatedBatch<()>, report: &RunReport) -> Result<Elevation> {
+pub async fn run_elevated<Asker: Copy>(
+    batch: &ElevatedBatch<Asker>,
+    report: &RunReport,
+) -> Result<Elevation<Asker>> {
     let executable = env::current_exe().context("Could not find this program to elevate it")?;
     let results = results_path();
     let _ = fs::remove_file(&results);
-    let parameters = command_line_parameters(batch, &results)?;
+    let parameters = command_line_parameters(&batch.without_askers(), &results)?;
     within_the_longest_command_line(&executable, &parameters)?;
 
     report.note(&format!("{} {parameters}", executable.display()));
@@ -150,11 +153,15 @@ pub async fn run_elevated(batch: &ElevatedBatch<()>, report: &RunReport) -> Resu
     };
     report.note(&format!("{} {exited}", executable.display()));
 
-    settled_by(exited, &results).map(Elevation::Performed)
+    settled_by(exited, &results, batch).map(Elevation::Performed)
 }
 
 #[cfg(target_family = "windows")]
-fn settled_by(exited: Exited, results: &Path) -> Result<ElevatedBatch<ElevatedOutcome>> {
+fn settled_by<Asker: Copy>(
+    exited: Exited,
+    results: &Path,
+    asked: &ElevatedBatch<Asker>,
+) -> Result<Vec<Answered<Asker>>> {
     if !exited.succeeded() {
         bail!(
             "The elevated batch {exited}, so {} is not read as what it settled",
@@ -170,8 +177,9 @@ fn settled_by(exited: Exited, results: &Path) -> Result<ElevatedBatch<ElevatedOu
             results.display()
         )
     })?;
-    serde_json::from_str(&written)
-        .with_context(|| format!("{} is not what an elevated batch writes", results.display()))
+    let settled = serde_json::from_str(&written)
+        .with_context(|| format!("{} is not what an elevated batch writes", results.display()))?;
+    asked.answered_by(settled)
 }
 
 #[cfg(target_family = "windows")]

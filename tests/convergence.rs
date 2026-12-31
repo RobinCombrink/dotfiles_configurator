@@ -42,8 +42,8 @@ use {
         desired_state::{ChangeSetResource, DesiredState},
         ending::Convergence,
         machine::{
-            CommandOutput, ElevatedWork, Exited, FailedExit, OsError, PrivilegeRefusal,
-            ReadInvocation, ReadMachine, WriteMachine,
+            CommandOutput, ElevatedWork, Exited, FailedExit, OsError, ReadInvocation, ReadMachine,
+            WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::SetVariable,
             release_reading::{ReleaseAsset, ReleaseReading},
@@ -2427,11 +2427,11 @@ fn the_run_fails_a_link_refused_a_privilege(world: &mut MachineWorld, name: Stri
         .iter()
         .filter(|failure| failure.resource.name() == name)
         .filter_map(|failure| match &failure.reason {
-            FailureReason::Refused(PrivilegeRefusal {
-                work: ElevatedWork::Link { .. },
-                os_error,
-            }) => Some(*os_error),
-            FailureReason::Refused(_) | FailureReason::Error(_) => None,
+            FailureReason::Refused(refusal) => match refusal.work() {
+                ElevatedWork::Link { .. } => Some(refusal.os_error()),
+                _ => None,
+            },
+            FailureReason::Error(_) => None,
         })
         .collect();
 

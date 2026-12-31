@@ -1,4 +1,5 @@
 use {
+    anyhow::{Context, Result},
     serde::{Deserialize, Serialize},
     sha2::{Digest, Sha256},
     std::{
@@ -47,6 +48,23 @@ impl Display for ElevatedWork {
     }
 }
 
+const PRIVILEGE_NOT_HELD: OsError = OsError(1314);
+const ELEVATION_REQUIRED: OsError = OsError(740);
+#[cfg(target_family = "windows")]
+const ACCESS_DENIED: OsError = OsError(5);
+
+impl ElevatedWork {
+    // ADR 0042
+    fn error_wanting_elevation(&self) -> OsError {
+        match self {
+            ElevatedWork::Link { .. } => PRIVILEGE_NOT_HELD,
+            ElevatedWork::Installer { .. } => ELEVATION_REQUIRED,
+            #[cfg(target_family = "windows")]
+            ElevatedWork::MachineSearchPathFront { .. } => ACCESS_DENIED,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentDigest([u8; 32]);
 
@@ -84,26 +102,41 @@ impl Display for OsError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivilegeRefusal {
-    pub work: ElevatedWork,
-    pub os_error: OsError,
+pub struct PrivilegeRefusal(ElevatedWork);
+
+impl PrivilegeRefusal {
+    pub fn of(work: ElevatedWork, met: OsError) -> Option<Self> {
+        (work.error_wanting_elevation() == met).then_some(Self(work))
+    }
+
+    pub fn work(&self) -> &ElevatedWork {
+        &self.0
+    }
+
+    pub fn into_work(self) -> ElevatedWork {
+        self.0
+    }
+
+    pub fn os_error(&self) -> OsError {
+        self.0.error_wanting_elevation()
+    }
 }
 
 impl Display for PrivilegeRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Could not {}: {}", self.work, self.os_error)
+        write!(formatter, "Could not {}: {}", self.work(), self.os_error())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ElevatedBatch<Outcome> {
-    pub entries: Vec<Batched<Outcome>>,
+pub struct ElevatedBatch<Carried> {
+    pub entries: Vec<Batched<Carried>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Batched<Outcome> {
+pub struct Batched<Carried> {
     pub work: ElevatedWork,
-    pub outcome: Outcome,
+    pub carried: Carried,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,29 +154,53 @@ impl Display for ElevatedOutcome {
     }
 }
 
-impl ElevatedBatch<()> {
-    pub fn of(works: impl IntoIterator<Item = ElevatedWork>) -> Self {
-        Self {
-            entries: works
-                .into_iter()
-                .map(|work| Batched { work, outcome: () })
+impl<Asker: Copy> ElevatedBatch<Asker> {
+    pub fn without_askers(&self) -> ElevatedBatch<()> {
+        ElevatedBatch {
+            entries: self
+                .entries
+                .iter()
+                .map(|asked| Batched {
+                    work: asked.work.clone(),
+                    carried: (),
+                })
                 .collect(),
         }
     }
-}
 
-impl ElevatedBatch<ElevatedOutcome> {
-    pub fn outcome_of(&self, work: &ElevatedWork) -> Option<&ElevatedOutcome> {
+    // ADR 0042
+    pub fn answered_by(
+        &self,
+        settled: ElevatedBatch<ElevatedOutcome>,
+    ) -> Result<Vec<Answered<Asker>>> {
+        let mut unclaimed = settled.entries;
         self.entries
             .iter()
-            .find(|batched| batched.work == *work)
-            .map(|batched| &batched.outcome)
+            .map(|asked| {
+                let answer = unclaimed
+                    .iter()
+                    .position(|settled| settled.work == asked.work)
+                    .with_context(|| {
+                        format!("The elevated batch did not settle: {}", asked.work)
+                    })?;
+                Ok(Answered {
+                    asker: asked.carried,
+                    outcome: unclaimed.remove(answer).carried,
+                })
+            })
+            .collect()
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Elevation {
-    Performed(ElevatedBatch<ElevatedOutcome>),
+pub struct Answered<Asker> {
+    pub asker: Asker,
+    pub outcome: ElevatedOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Elevation<Asker> {
+    Performed(Vec<Answered<Asker>>),
     Declined,
 }
 

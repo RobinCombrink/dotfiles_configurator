@@ -15,8 +15,8 @@ use {
         ending::Convergence,
         handover::Handover,
         machine::{
-            ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement, PrivilegeRefusal,
-            ReadMachine, WriteMachine, build_reading::BuiltMember,
+            Answered, Batched, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement,
+            PrivilegeRefusal, ReadMachine, WriteMachine, build_reading::BuiltMember,
         },
         prerequisite::{SigningIn, UnassessedSignIn, UnsignedIn},
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
@@ -732,7 +732,7 @@ async fn settled_with_elevation<'change>(
     report: &RunReport,
 ) -> Vec<Settled<'change>> {
     let mut settled = Vec::new();
-    let mut awaiting = Vec::new();
+    let mut entries = Vec::new();
     for Settled {
         position,
         change,
@@ -745,52 +745,62 @@ async fn settled_with_elevation<'change>(
                 change,
                 attempted,
             }),
-            Reached::AwaitingElevation(work) => awaiting.push((position, change, work)),
+            Reached::AwaitingElevation(work) => entries.push(Batched {
+                work,
+                carried: (position, change),
+            }),
         }
     }
-    if awaiting.is_empty() {
+    if entries.is_empty() {
         return settled;
     }
 
-    let batch = ElevatedBatch::of(awaiting.iter().map(|(_, _, work)| work.clone()));
+    let batch = ElevatedBatch { entries };
     let elevation = {
         let _doing = report.doing(format!(
             "asking for elevation to settle {} refused resource(s)",
-            awaiting.len()
+            batch.entries.len()
         ));
         machine.run_elevated(&batch).await
     };
 
-    for (position, change, work) in awaiting {
-        let attempted = conclude(
-            change,
-            &entry_of(change),
-            elevated_outcome(&elevation, &work),
-            report,
-        );
+    for ((position, change), outcome) in elevated_outcomes(&batch, elevation) {
         settled.push(Settled {
             position,
             change,
-            attempted,
+            attempted: conclude(change, &entry_of(change), outcome, report),
         });
     }
     settled
 }
 
-fn elevated_outcome(
-    elevation: &anyhow::Result<Elevation>,
-    work: &ElevatedWork,
-) -> anyhow::Result<Placement<Obstacle>> {
+fn elevated_outcomes<Asker: Copy>(
+    batch: &ElevatedBatch<Asker>,
+    elevation: anyhow::Result<Elevation<Asker>>,
+) -> Vec<(Asker, anyhow::Result<Placement<Obstacle>>)> {
+    let each_answered = |answer: &dyn Fn() -> anyhow::Result<Placement<Obstacle>>| {
+        batch
+            .entries
+            .iter()
+            .map(|asked| (asked.carried, answer()))
+            .collect()
+    };
     match elevation {
-        Ok(Elevation::Declined) => Ok(Placement::Stopped(Obstacle::Held(
-            HeldReason::ElevationDeclined,
-        ))),
-        Ok(Elevation::Performed(settled)) => match settled.outcome_of(work) {
-            Some(ElevatedOutcome::Converged) => Ok(Placement::Placed),
-            Some(ElevatedOutcome::Failed { reason }) => Err(anyhow!("{reason}")),
-            None => Err(anyhow!("the elevated batch reported nothing for {work}")),
-        },
-        Err(error) => Err(anyhow!("the elevated batch could not be run: {error:#}")),
+        Ok(Elevation::Performed(answered)) => answered
+            .into_iter()
+            .map(|Answered { asker, outcome }| match outcome {
+                ElevatedOutcome::Converged => (asker, Ok(Placement::Placed)),
+                ElevatedOutcome::Failed { reason } => (asker, Err(anyhow!(reason))),
+            })
+            .collect(),
+        Ok(Elevation::Declined) => each_answered(&|| {
+            Ok(Placement::Stopped(Obstacle::Held(
+                HeldReason::ElevationDeclined,
+            )))
+        }),
+        Err(error) => {
+            each_answered(&|| Err(anyhow!("the elevated batch could not be run: {error:#}")))
+        }
     }
 }
 
@@ -1015,7 +1025,7 @@ fn reached(
     match outcome {
         Ok(Placement::Stopped(Obstacle::Refused(refusal))) if !machine.is_elevated() => {
             report.awaiting_elevation(entry, &refusal.to_string());
-            Reached::AwaitingElevation(refusal.work)
+            Reached::AwaitingElevation(refusal.into_work())
         }
         outcome => Reached::Attempted(conclude(change, entry, outcome, report)),
     }

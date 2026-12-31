@@ -7,47 +7,114 @@ fn linking(name: &str) -> ElevatedWork {
     }
 }
 
+fn installing_steam() -> ElevatedWork {
+    ElevatedWork::Installer {
+        installer_path: PathBuf::from("SteamSetup.exe"),
+        digest: ContentDigest::of(&b"Steam's installer"[..]).unwrap(),
+    }
+}
+
+fn asked_by<const ASKED: usize>(entries: [(&str, ElevatedWork); ASKED]) -> ElevatedBatch<&str> {
+    ElevatedBatch {
+        entries: entries
+            .into_iter()
+            .map(|(carried, work)| Batched { work, carried })
+            .collect(),
+    }
+}
+
+fn settled<const SETTLED: usize>(
+    entries: [(ElevatedWork, ElevatedOutcome); SETTLED],
+) -> ElevatedBatch<ElevatedOutcome> {
+    ElevatedBatch {
+        entries: entries
+            .into_iter()
+            .map(|(work, carried)| Batched { work, carried })
+            .collect(),
+    }
+}
+
+fn failed(reason: &str) -> ElevatedOutcome {
+    ElevatedOutcome::Failed {
+        reason: reason.to_owned(),
+    }
+}
+
 #[test]
-fn each_entry_of_a_settled_batch_answers_for_its_own_work() {
-    let settled = ElevatedBatch {
-        entries: vec![
-            Batched {
-                work: linking(".gitconfig"),
-                outcome: ElevatedOutcome::Failed {
-                    reason: "os error 5".to_owned(),
-                },
-            },
-            Batched {
-                work: linking(".npmrc"),
-                outcome: ElevatedOutcome::Converged,
-            },
-        ],
-    };
+fn each_asker_is_answered_with_the_outcome_of_its_own_work() {
+    let asked = asked_by([("npm", linking(".npmrc")), ("git", linking(".gitconfig"))]);
+
+    let answered = asked
+        .answered_by(settled([
+            (linking(".gitconfig"), failed("os error 5")),
+            (linking(".npmrc"), ElevatedOutcome::Converged),
+        ]))
+        .unwrap();
 
     assert_eq!(
-        settled.outcome_of(&linking(".npmrc")),
-        Some(&ElevatedOutcome::Converged)
+        answered,
+        [
+            Answered {
+                asker: "npm",
+                outcome: ElevatedOutcome::Converged
+            },
+            Answered {
+                asker: "git",
+                outcome: failed("os error 5")
+            },
+        ]
     );
 }
 
 #[test]
-fn a_refusal_is_shown_with_the_os_error_it_was_refused_with() {
-    let refusal = PrivilegeRefusal {
-        work: linking(".gitconfig"),
-        os_error: OsError(1314),
-    };
+fn results_lacking_an_answer_to_work_that_was_asked_for_are_refused() {
+    let asked = asked_by([("git", linking(".gitconfig")), ("npm", linking(".npmrc"))]);
 
-    assert!(refusal.to_string().contains("(os error 1314)"), "{refusal}");
+    let answered = asked.answered_by(settled([(
+        linking(".gitconfig"),
+        ElevatedOutcome::Converged,
+    )]));
+
+    assert!(answered.is_err(), "{answered:?}");
 }
 
 #[test]
-fn work_a_settled_batch_never_held_has_no_outcome_in_it() {
-    let settled = ElevatedBatch {
-        entries: vec![Batched {
-            work: linking(".gitconfig"),
-            outcome: ElevatedOutcome::Converged,
-        }],
+fn a_link_is_refused_for_want_of_a_privilege_by_os_error_1314_alone() {
+    let refused = [5, 740, 1314]
+        .map(OsError)
+        .into_iter()
+        .filter_map(|met| PrivilegeRefusal::of(linking(".gitconfig"), met))
+        .map(|refusal| refusal.os_error())
+        .collect::<Vec<_>>();
+
+    assert_eq!(refused, [OsError(1314)]);
+}
+
+#[test]
+fn an_installer_is_refused_for_want_of_elevation_by_os_error_740_alone() {
+    let refused = [5, 740, 1314]
+        .map(OsError)
+        .into_iter()
+        .filter_map(|met| PrivilegeRefusal::of(installing_steam(), met))
+        .map(|refusal| refusal.os_error())
+        .collect::<Vec<_>>();
+
+    assert_eq!(refused, [OsError(740)]);
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn the_machine_path_is_refused_for_want_of_elevation_by_os_error_5_alone() {
+    let fronting = ElevatedWork::MachineSearchPathFront {
+        directory: PathBuf::from("cargo-binaries"),
     };
 
-    assert_eq!(settled.outcome_of(&linking(".npmrc")), None);
+    let refused = [5, 740, 1314]
+        .map(OsError)
+        .into_iter()
+        .filter_map(|met| PrivilegeRefusal::of(fronting.clone(), met))
+        .map(|refusal| refusal.os_error())
+        .collect::<Vec<_>>();
+
+    assert_eq!(refused, [OsError(5)]);
 }

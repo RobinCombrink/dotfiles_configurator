@@ -50,8 +50,8 @@ pub use {
     claude_mcp::Removal,
     command_line::CommandLine,
     elevation::{
-        Batched, ContentDigest, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, OsError,
-        PrivilegeRefusal,
+        Answered, Batched, ContentDigest, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation,
+        OsError, PrivilegeRefusal,
     },
     invocation::{
         CargoInstall, MemberInstall, ReadInvocation, RecordUntracking, WorkspaceBuild,
@@ -537,10 +537,10 @@ pub trait WriteMachine: ReadMachine {
     ) -> impl std::future::Future<Output = Result<Placement<PrivilegeRefusal>>>;
 
     // ADR 0042
-    fn run_elevated(
+    fn run_elevated<Asker: Copy>(
         &self,
-        batch: &ElevatedBatch<()>,
-    ) -> impl std::future::Future<Output = Result<Elevation>>;
+        batch: &ElevatedBatch<Asker>,
+    ) -> impl std::future::Future<Output = Result<Elevation<Asker>>>;
 
     // ADR 0016
     fn download_released_binary(

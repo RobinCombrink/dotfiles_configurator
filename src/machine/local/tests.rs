@@ -1216,42 +1216,52 @@ fn a_binary_written_where_none_is_installed_needs_no_displacement() {
     assert!(!directory.path().join("rg.exe.superseded").exists());
 }
 
-#[cfg(target_family = "windows")]
-fn refused_with(os_error: i32) -> anyhow::Error {
-    anyhow::Error::from(std::io::Error::from_raw_os_error(os_error))
-        .context("Could not link C:\\Users\\Alice\\.gitconfig to C:\\dotfiles\\gitconfig")
+fn failing_with(os_error: i32) -> Result<()> {
+    Err(std::io::Error::from_raw_os_error(os_error))
+        .context("Could not link .gitconfig to dotfiles/gitconfig")
 }
 
-#[cfg(target_family = "windows")]
+fn linking_gitconfig() -> Result<ElevatedWork> {
+    Ok(ElevatedWork::Link {
+        link_path: PathBuf::from(".gitconfig"),
+        target_path: PathBuf::from("dotfiles/gitconfig"),
+    })
+}
+
 #[test]
-fn a_link_refused_with_os_error_1314_wants_a_privilege() {
+fn work_that_failed_with_its_own_refusal_is_stopped_by_that_refusal() {
+    let placement = placed_or_refused(failing_with(1314), linking_gitconfig).unwrap();
+
     assert_eq!(
-        refused_for_want_of(&refused_with(1314), Want::Privilege),
-        Some(OsError(1314))
+        placement,
+        Placement::Stopped(
+            PrivilegeRefusal::of(linking_gitconfig().unwrap(), OsError(1314)).unwrap()
+        )
     );
 }
 
-#[cfg(target_family = "windows")]
 #[test]
-fn a_link_refused_for_any_other_reason_wants_no_privilege() {
-    assert_eq!(refused_for_want_of(&refused_with(5), Want::Privilege), None);
-}
+fn work_that_failed_for_any_other_reason_keeps_that_failure() {
+    let failure = placed_or_refused(failing_with(740), linking_gitconfig).unwrap_err();
 
-#[cfg(target_family = "windows")]
-#[test]
-fn an_installer_refused_with_os_error_740_wants_elevation() {
     assert_eq!(
-        refused_for_want_of(&refused_with(740), Want::Elevation),
-        Some(OsError(740))
+        failure
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::raw_os_error),
+        Some(740)
     );
 }
 
-#[cfg(target_family = "windows")]
 #[test]
-fn an_installer_refused_for_want_of_a_privilege_is_not_read_as_wanting_elevation() {
+fn work_that_cannot_be_described_after_failing_keeps_the_failure_it_met() {
+    let failure = placed_or_refused(failing_with(740), || bail!("Could not read SteamSetup.exe"))
+        .unwrap_err();
+
     assert_eq!(
-        refused_for_want_of(&refused_with(1314), Want::Elevation),
-        None
+        failure
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::raw_os_error),
+        Some(740)
     );
 }
 

@@ -66,13 +66,14 @@ fn failed(reason: &str) -> EntryOutcome {
 
 #[test]
 fn a_refusal_ends_its_entry_failed_with_the_refusal_as_its_reason() {
-    let refusal = PrivilegeRefusal {
-        work: crate::machine::ElevatedWork::Link {
+    let refusal = PrivilegeRefusal::of(
+        crate::machine::ElevatedWork::Link {
             link_path: ".gitconfig".into(),
             target_path: "dotfiles/gitconfig/.gitconfig".into(),
         },
-        os_error: crate::machine::OsError(1314),
-    };
+        crate::machine::OsError(1314),
+    )
+    .unwrap();
 
     assert_eq!(
         Ending::from(EntryOutcome::Refused {
