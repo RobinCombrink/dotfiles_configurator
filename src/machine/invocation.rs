@@ -3,8 +3,8 @@ use {
         CommandLine, CommandOutput, build_cache::CloneName, workspace_reading::WorkspaceReading,
     },
     configuration::{
-        BinaryName, CargoPackage, CargoSource, DotnetToolId, McpServerName, PackageCurrency,
-        PackageName, Tool, WingetPackageId,
+        BinaryName, BuildProfile, CargoPackage, CargoSource, DotnetToolId, McpServerName,
+        PackageCurrency, PackageName, Tool, WingetPackageId,
     },
     git_names::Commit,
     std::{
@@ -196,6 +196,7 @@ impl CargoInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberInstall {
     pub source: WorkspaceSource,
+    pub profile: Option<BuildProfile>,
     pub crate_name: PackageName,
     pub directory: PathBuf,
 }
@@ -212,7 +213,7 @@ impl MemberInstall {
     }
 
     pub fn command_line(&self, build_cache: &Path) -> CommandLine {
-        let arguments = vec![
+        let mut arguments = vec![
             "install".to_owned(),
             "--locked".to_owned(),
             "--no-track".to_owned(),
@@ -225,6 +226,7 @@ impl MemberInstall {
                 .display()
                 .to_string(),
         ];
+        arguments.extend(self.profile.iter().flat_map(naming_the_profile));
         CommandLine::of(Tool::Cargo.program(), arguments)
             .within(self.source.environment(build_cache))
     }
@@ -287,6 +289,7 @@ impl WorkspaceSource {
 pub struct WorkspaceBuild<'reading> {
     source: WorkspaceSource,
     reading: &'reading WorkspaceReading,
+    profile: Option<BuildProfile>,
     members: BTreeSet<PackageName>,
 }
 
@@ -294,6 +297,7 @@ impl<'reading> WorkspaceBuild<'reading> {
     pub fn of(
         clone_directory: PathBuf,
         reading: &'reading WorkspaceReading,
+        profile: Option<BuildProfile>,
         changed: impl IntoIterator<Item = PackageName>,
     ) -> Option<Self> {
         let members: BTreeSet<PackageName> = changed.into_iter().collect();
@@ -304,6 +308,7 @@ impl<'reading> WorkspaceBuild<'reading> {
         Some(Self {
             source: WorkspaceSource::of(clone_directory, reading.revision.clone())?,
             reading,
+            profile,
             members,
         })
     }
@@ -327,13 +332,16 @@ impl<'reading> WorkspaceBuild<'reading> {
     }
 
     pub fn command_line(&self, build_cache: &Path) -> CommandLine {
-        let mut arguments = vec![
-            "build".to_owned(),
-            "--release".to_owned(),
+        let mut arguments = vec!["build".to_owned()];
+        match &self.profile {
+            None => arguments.push("--release".to_owned()),
+            Some(profile) => arguments.extend(naming_the_profile(profile)),
+        }
+        arguments.extend([
             "--locked".to_owned(),
             "--keep-going".to_owned(),
             "--message-format=json-render-diagnostics".to_owned(),
-        ];
+        ]);
         for member in &self.members {
             arguments.extend(["-p".to_owned(), member.to_string()]);
         }
@@ -347,12 +355,17 @@ impl Display for WorkspaceBuild<'_> {
         let members: Vec<String> = self.members.iter().map(PackageName::to_string).collect();
         write!(
             formatter,
-            "{} at {} in {}",
+            "{} at {} in the cargo workspace at {}",
             members.join(", "),
             self.source.revision(),
             self.source.clone_directory().display()
         )
     }
+}
+
+// ADR 0051
+fn naming_the_profile(profile: &BuildProfile) -> [String; 2] {
+    ["--profile".to_owned(), profile.to_string()]
 }
 
 fn cargo_environment(build_directory: Option<&Path>) -> Vec<(String, String)> {

@@ -9,7 +9,7 @@ use {
         },
         reporting::{Entry, EntryOutcome, RunReport},
     },
-    configuration::PackageName,
+    configuration::{BuildProfile, PackageName},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -22,23 +22,24 @@ pub fn workspace_builds<'readings, 'change>(
     changes: impl IntoIterator<Item = &'change Change>,
     readings: &'readings SourceReadings,
 ) -> Vec<WorkspaceBuild<'readings>> {
-    let mut changed: BTreeMap<PathBuf, BTreeSet<PackageName>> = BTreeMap::new();
+    let mut changed: BTreeMap<PathBuf, (Option<&BuildProfile>, BTreeSet<PackageName>)> =
+        BTreeMap::new();
     for change in changes {
         let ChangeSetResource::Member(member) = &change.resource else {
             continue;
         };
 
-        changed
+        let (_, members) = changed
             .entry(member.clone_directory())
-            .or_default()
-            .insert(member.crate_name().clone());
+            .or_insert_with(|| (member.workspace().profile(), BTreeSet::new()));
+        members.insert(member.crate_name().clone());
     }
 
     changed
         .into_iter()
-        .filter_map(|(clone_directory, members)| {
+        .filter_map(|(clone_directory, (profile, members))| {
             let reading = readings.resolved_workspace(&clone_directory).ok()?;
-            WorkspaceBuild::of(clone_directory, reading, members)
+            WorkspaceBuild::of(clone_directory, reading, profile.cloned(), members)
         })
         .collect()
 }

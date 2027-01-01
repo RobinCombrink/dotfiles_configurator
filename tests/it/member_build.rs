@@ -1,6 +1,6 @@
 use {
     crate::declarations::Reporting,
-    configuration::PackageName,
+    configuration::{BuildProfile, PackageName},
     dotfiles_configurator::{
         machine::{
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
@@ -104,6 +104,7 @@ struct Fixture {
     seeding: Seeding,
     scratch: TempDir,
     helper: TempDir,
+    profile: Option<BuildProfile>,
 }
 
 impl Fixture {
@@ -119,6 +120,7 @@ impl Fixture {
             seeding,
             scratch,
             helper,
+            profile: None,
         };
         fixture.write(".gitattributes", "* -text\n");
         fixture.write(
@@ -204,10 +206,23 @@ impl Fixture {
         from: &Path,
         reading: &WorkspaceReading,
     ) -> anyhow::Result<Placement<UnmovedPrograms>> {
+        let reporting = Reporting::opening(RunKind::Apply);
+        self.installed_reported_to(crate_name, from, reading, &reporting)
+            .await
+    }
+
+    async fn installed_reported_to(
+        &self,
+        crate_name: &str,
+        from: &Path,
+        reading: &WorkspaceReading,
+        reporting: &Reporting,
+    ) -> anyhow::Result<Placement<UnmovedPrograms>> {
         let crate_name = PackageName::try_from(crate_name).expect("a package name");
         let install = MemberInstall {
             source: WorkspaceSource::of(from.to_path_buf(), reading.revision.clone())
                 .expect("a clone directory with a name"),
+            profile: self.profile.clone(),
             directory: reading.members[&crate_name].directory.clone(),
             crate_name,
         };
@@ -215,7 +230,7 @@ impl Fixture {
             &install,
             &self.build_cache(),
             &self.bin("bin"),
-            Reporting::opening(RunKind::Apply).report(),
+            reporting.report(),
         )
         .await
     }
@@ -236,8 +251,13 @@ impl Fixture {
 
     async fn built(&self, reading: &WorkspaceReading) -> (WorkspaceBuilt, String) {
         let reporting = Reporting::opening(RunKind::Apply);
-        let build = WorkspaceBuild::of(self.clone(), reading, reading.members.keys().cloned())
-            .expect("members to build");
+        let build = WorkspaceBuild::of(
+            self.clone(),
+            reading,
+            self.profile.clone(),
+            reading.members.keys().cloned(),
+        )
+        .expect("members to build");
         let built = member_build::build(&build, &self.build_cache(), reporting.report()).await;
         let log = fs::read_to_string(reporting.report().log_path()).expect("the run's log");
         (built, log)
@@ -284,6 +304,85 @@ fn placed_in(bin: &Path) -> BTreeSet<String> {
                 .into_owned()
         })
         .collect()
+}
+
+const SAYING_ITS_PROFILE: &str = r#"
+fn main() {
+    println!("{}", if cfg!(debug_assertions) { "cloud" } else { "release" });
+}
+"#;
+
+fn defining_the_cloud_profile(seeding: Seeding, built_with: &str) -> Fixture {
+    let fixture = Fixture {
+        profile: Some(BuildProfile::from(built_with)),
+        ..Fixture::seeded(seeding)
+    };
+    fixture.write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n\n\
+         [profile.cloud]\ninherits = \"release\"\ndebug-assertions = true\n",
+    );
+    fixture.write("crates/reporter/src/main.rs", SAYING_ITS_PROFILE);
+    fixture
+}
+
+#[test]
+fn a_named_profile_is_built_with_and_the_install_reuses_what_the_build_made() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_named_profile_is_built_with_and_the_install_reuses_what_the_build_made",
+        async || {
+            let fixture = defining_the_cloud_profile(seeding, "cloud");
+            let reading = fixture.publish();
+
+            let (built, _) = fixture.built(&reading).await;
+            place_all(&built, &fixture.bin("placed"));
+            let reporting = Reporting::opening(RunKind::Apply);
+            fixture
+                .installed_reported_to("reporter", &fixture.clone(), &reading, &reporting)
+                .await
+                .expect("the reporter installed");
+
+            let log = fs::read_to_string(reporting.report().log_path()).expect("the run's log");
+            assert_eq!(
+                (
+                    members_of(&built),
+                    what_the_reporter_says(&fixture.bin("placed")),
+                    what_the_reporter_says(&fixture.bin("bin")),
+                    log.contains("Finished `cloud` profile"),
+                    log.contains("Compiling"),
+                ),
+                (
+                    named(&["fickle", "reporter", "steady"]),
+                    "cloud".to_owned(),
+                    "cloud".to_owned(),
+                    true,
+                    false,
+                ),
+                "{log}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_profile_the_workspace_does_not_define_is_the_builds_failure_in_cargos_words() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_profile_the_workspace_does_not_define_is_the_builds_failure_in_cargos_words",
+        async || {
+            let fixture = defining_the_cloud_profile(seeding, "nonesuch");
+
+            let (built, _) = fixture.built(&fixture.publish()).await;
+
+            let refusal = format!("{:#}", built.unfinished.expect("a build cargo refused"));
+            assert_eq!(built.members, []);
+            assert!(
+                refusal.contains("profile `nonesuch` is not defined"),
+                "{refusal}"
+            );
+        },
+    );
 }
 
 fn what_the_reporter_says(bin: &Path) -> String {

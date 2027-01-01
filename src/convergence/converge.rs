@@ -464,6 +464,7 @@ async fn converge_workspace_member(
     machine
         .install_workspace_member(&MemberInstall {
             source,
+            profile: member.workspace().profile().cloned(),
             crate_name: crate_name.clone(),
             directory: directory.clone(),
         })

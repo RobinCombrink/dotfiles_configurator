@@ -52,6 +52,7 @@ fn members_built(
     let build = WorkspaceBuild::of(
         PathBuf::from("C:/clones/tools"),
         workspace,
+        None,
         changed
             .iter()
             .map(|name| PackageName::try_from(*name).expect("a package name")),

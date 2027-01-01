@@ -90,6 +90,7 @@ fn workspace_source() -> WorkspaceSource {
 fn installing_the_member(crate_name: &str) -> MemberInstall {
     MemberInstall {
         source: workspace_source(),
+        profile: None,
         crate_name: PackageName::try_from(crate_name).expect("a package name"),
         directory: PathBuf::from("tools/a-directory-of-another-name"),
     }
@@ -287,6 +288,7 @@ fn a_workspace_build_names_each_changed_member_and_keeps_going_past_one_that_fai
     let build = WorkspaceBuild::of(
         clone_directory(),
         &reading,
+        None,
         changed(&["stop-gate", "live-set"]),
     )
     .expect("two members to build");
@@ -308,11 +310,50 @@ fn a_workspace_build_names_each_changed_member_and_keeps_going_past_one_that_fai
 }
 
 #[test]
+fn a_named_profile_is_on_both_commands_and_an_absent_one_builds_as_release() {
+    let reading = workspace_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c", &["stop-gate"]);
+    let on_both_commands = |profile: Option<BuildProfile>| {
+        let build = WorkspaceBuild::of(
+            clone_directory(),
+            &reading,
+            profile.clone(),
+            changed(&["stop-gate"]),
+        )
+        .expect("a member to build");
+        let install = MemberInstall {
+            profile,
+            ..installing_the_member("stop-gate")
+        };
+        [
+            build.command_line(&build_cache()),
+            install.command_line(&build_cache()),
+        ]
+        .map(|command_line| {
+            let arguments = command_line.arguments;
+            let named = arguments
+                .iter()
+                .position(|argument| argument == "--profile")
+                .map(|position| arguments[position + 1].clone());
+            (named, arguments.contains(&"--release".to_owned()))
+        })
+    };
+
+    assert_eq!(
+        on_both_commands(Some(BuildProfile::from("cloud"))),
+        [
+            (Some("cloud".to_owned()), false),
+            (Some("cloud".to_owned()), false)
+        ]
+    );
+    assert_eq!(on_both_commands(None), [(None, true), (None, false)]);
+}
+
+#[test]
 fn a_workspace_with_no_member_to_change_has_nothing_to_build() {
     let reading = workspace_at("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c", &["stop-gate"]);
 
     assert_eq!(
-        WorkspaceBuild::of(clone_directory(), &reading, changed(&[])),
+        WorkspaceBuild::of(clone_directory(), &reading, None, changed(&[])),
         None
     );
 }
