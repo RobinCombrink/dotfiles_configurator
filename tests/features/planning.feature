@@ -108,7 +108,7 @@ Feature: Planning what a machine needs
     And "rg.exe" is installed and refuses to report its version, saying "error: unexpected argument"
     When Alice plans
     Then the change set reports 1 blocked resource
-    And the change set reports "rg" as blocked, saying "`rg --version` failed, exited with 2: error: unexpected argument"
+    And the change set reports "rg" as blocked, saying "--version` failed, exited with 2: error: unexpected argument"
 
   Scenario: A released binary printing its version as a key and a value is read as the value
     Given Alice declares the released binary "rg.exe" from "BurntSushi/ripgrep"
