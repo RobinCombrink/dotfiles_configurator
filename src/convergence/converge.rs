@@ -457,9 +457,11 @@ async fn converge_workspace_member(
             reading.revision
         );
     };
-    let Some(source) = WorkspaceSource::of(clone_directory.clone(), reading.revision.clone())
-    else {
-        bail!("{} has no name to build under", clone_directory.display());
+    let Some(source) = WorkspaceSource::of(clone_directory, reading.revision.clone()) else {
+        bail!(
+            "{} has no name to build under",
+            workspace.named_with_its_directory()
+        );
     };
 
     machine

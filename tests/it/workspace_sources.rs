@@ -16,7 +16,10 @@ use {
     },
     dotfiles_configurator::{
         configuration_source::{AbsoluteDirectory, load_desired_state},
-        convergence::Withdrawal,
+        convergence::{
+            Withdrawal,
+            apply::{Failure, FailureReason},
+        },
         desired_state::{
             ChangeSetResource, ConflictingClaims, DesiredState, ResolvedConfiguration,
             ResolvedWorkspace, ResourceClaim, SourceLocation, SourceTree,
@@ -457,6 +460,37 @@ async fn a_workspace_that_cannot_be_read_is_refused_naming_its_directory_once() 
             "{refusal}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_built_member_that_cannot_be_placed_fails_naming_its_workspace() {
+    let machine = machine_holding(
+        &dotfiles_repository_path(),
+        workspace_at(LAST_KNOWN, &[("stop-gate", "never installed")]),
+    );
+    machine.make_placing_members_fail();
+
+    let outcome = enacted(
+        &resolved(vec![(from_the_checkout(), of_the_source())]),
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
+
+    let [
+        Failure {
+            reason: FailureReason::Error(error),
+            ..
+        },
+    ] = outcome.work.failed.as_slice()
+    else {
+        panic!("{outcome:?}");
+    };
+    let workspace = format!(
+        "the cargo workspace at {}",
+        dotfiles_repository_path().display()
+    );
+    assert!(error.to_string().contains(&workspace), "{error:#}");
 }
 
 async fn refusal_of(declared: Vec<(SourceLocation, CargoWorkspace)>) -> ConflictingClaims {

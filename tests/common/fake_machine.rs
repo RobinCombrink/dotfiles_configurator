@@ -131,6 +131,7 @@ struct MachineState {
     cargo_commands: Vec<CargoCommand>,
     workspaces_unreadable: bool,
     workspace_builds_fail: bool,
+    placing_members_fails: bool,
     members_failing_to_build: BTreeSet<PackageName>,
     registry_crates: BTreeMap<PackageName, CrateVersion>,
     crates_in_folders: BTreeMap<PathBuf, PackageName>,
@@ -571,6 +572,10 @@ impl FakeMachine {
 
     pub fn make_workspace_builds_fail(&self) {
         self.state.borrow_mut().workspace_builds_fail = true;
+    }
+
+    pub fn make_placing_members_fail(&self) {
+        self.state.borrow_mut().placing_members_fails = true;
     }
 
     pub fn make_member_fail_to_build(&self, name: &str) {
@@ -1723,6 +1728,7 @@ impl FakeMachine {
             cargo_commands,
             workspaces_unreadable,
             workspace_builds_fail,
+            placing_members_fails,
             members_failing_to_build,
             registry_crates,
             crates_in_folders,
@@ -1783,7 +1789,7 @@ impl FakeMachine {
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
              {cargo_workspaces_once_deepened:?}|{hosts_of_members:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
-             {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
+             {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{placing_members_fails:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|{crates_in_folders:?}|{folder_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
              {clones:?}|{deepenings:?}|{shallow_clones:?}|{checkouts:?}|\
@@ -3134,6 +3140,9 @@ impl WriteMachine for FakeMachine {
 
     fn place_built_member(&self, built: &BuiltMember) -> Result<Placement<UnmovedPrograms>> {
         self.worked(format!("place {}", built.crate_name));
+        if self.state.borrow().placing_members_fails {
+            bail!("the binaries directory refuses every write");
+        }
         Ok(self.placing_member(built))
     }
 

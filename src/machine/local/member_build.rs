@@ -47,13 +47,28 @@ pub async fn install(
     cargo_binaries_directory: &Path,
     report: &RunReport,
 ) -> Result<Placement<UnmovedPrograms>> {
+    install_from_the_worktree(install, build_cache, cargo_binaries_directory, report)
+        .await
+        .with_context(|| {
+            format!(
+                "{} could not be installed from {}",
+                install.crate_name, install.source
+            )
+        })
+}
+
+async fn install_from_the_worktree(
+    install: &MemberInstall,
+    build_cache: &Path,
+    cargo_binaries_directory: &Path,
+    report: &RunReport,
+) -> Result<Placement<UnmovedPrograms>> {
     let source = &install.source;
     let worktree = check_out(source, build_cache, report).with_context(|| {
         format!(
-            "{} could not be put at {}, which {} is installed from",
+            "{} could not be put at {}",
             source.directory(build_cache).display(),
-            source.revision(),
-            install.crate_name
+            source.revision()
         )
     })?;
     let staging = install.staging_directory(build_cache);

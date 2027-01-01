@@ -285,6 +285,16 @@ impl WorkspaceSource {
     }
 }
 
+impl Display for WorkspaceSource {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "the cargo workspace at {}",
+            self.clone_directory.display()
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkspaceBuild<'reading> {
     source: WorkspaceSource,
@@ -355,10 +365,10 @@ impl Display for WorkspaceBuild<'_> {
         let members: Vec<String> = self.members.iter().map(PackageName::to_string).collect();
         write!(
             formatter,
-            "{} at {} in the cargo workspace at {}",
+            "{} at {} in {}",
             members.join(", "),
             self.source.revision(),
-            self.source.clone_directory().display()
+            self.source
         )
     }
 }

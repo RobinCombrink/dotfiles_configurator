@@ -13,7 +13,7 @@ use {
             withdrawal::{Withdrawal, Withdrawn, withdraw},
         },
         currency::{self, SelfReplacement},
-        desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace},
+        desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace, SourceTree},
         ending::Convergence,
         handover::Handover,
         machine::{
@@ -584,7 +584,10 @@ impl Pass {
 enum Prepared {
     Nothing,
     Fetched(Fetched),
-    Built(BuiltMember),
+    Built {
+        built: BuiltMember,
+        workspace: SourceTree,
+    },
 }
 
 #[derive(Debug)]
@@ -605,7 +608,10 @@ impl<'change> Work<'change> {
         };
         match built.remove(&(member.clone_directory(), member.crate_name().clone())) {
             Some(built) => Work {
-                prepared: Prepared::Built(built),
+                prepared: Prepared::Built {
+                    built,
+                    workspace: member.workspace().source().clone(),
+                },
                 ..self
             },
             None => self,
@@ -626,7 +632,9 @@ impl<'change> Work<'change> {
         let attempted = match prepared {
             Prepared::Nothing => converge_one(change, readings, machine, report).await,
             Prepared::Fetched(fetched) => install_fetched(change, fetched, machine, report).await,
-            Prepared::Built(built) => place_built(change, &built, machine, report).await,
+            Prepared::Built { built, workspace } => {
+                place_built(change, &built, &workspace, machine, report).await
+            }
         };
 
         Settled {
@@ -987,7 +995,7 @@ async fn install_lane<'change>(
     let (installers, winget): (Vec<Work>, Vec<Work>) =
         work.into_iter().partition(|item| match item.prepared {
             Prepared::Fetched(_) => true,
-            Prepared::Nothing | Prepared::Built(_) => false,
+            Prepared::Nothing | Prepared::Built { .. } => false,
         });
 
     if !winget.is_empty() {
@@ -1079,13 +1087,22 @@ async fn install_fetched(
 async fn place_built(
     change: &Change,
     built: &BuiltMember,
+    workspace: &SourceTree,
     machine: &impl WriteMachine,
     report: &RunReport,
 ) -> Reached {
     let entry = entry_of(change);
     let outcome = report
         .converging(&entry, async {
-            machine.place_built_member(built).map(Placement::widened)
+            machine
+                .place_built_member(built)
+                .map(Placement::widened)
+                .with_context(|| {
+                    format!(
+                        "{}, built from {workspace}, could not be placed",
+                        built.crate_name
+                    )
+                })
         })
         .await;
 

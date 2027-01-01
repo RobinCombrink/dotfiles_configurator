@@ -648,7 +648,42 @@ fn a_member_whose_worktree_cannot_be_put_at_its_revision_fails_naming_it_and_pla
                 format!("{refusal:#}").contains(held_by_no_clone),
                 "{refusal:#}"
             );
+            assert_names_the_member_and_its_workspace(&refusal, "steady", &fixture.clone());
             assert!(!fixture.bin("bin").exists());
+        },
+    );
+}
+
+#[track_caller]
+fn assert_names_the_member_and_its_workspace(
+    refusal: &anyhow::Error,
+    crate_name: &str,
+    workspace: &Path,
+) {
+    let said = refusal.to_string();
+    let workspace = format!("the cargo workspace at {}", workspace.display());
+    assert!(
+        said.contains(crate_name) && said.contains(&workspace),
+        "{refusal:#}"
+    );
+}
+
+#[test]
+fn a_member_cargo_cannot_install_fails_naming_it_and_its_workspace() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_member_cargo_cannot_install_fails_naming_it_and_its_workspace",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            fixture.write("crates/fickle/src/main.rs", BROKEN);
+            let published = fixture.publish();
+
+            let refusal = fixture
+                .installed("fickle", &fixture.clone(), &published)
+                .await
+                .expect_err("a member that does not compile");
+
+            assert_names_the_member_and_its_workspace(&refusal, "fickle", &fixture.clone());
         },
     );
 }
