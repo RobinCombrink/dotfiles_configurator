@@ -7,6 +7,24 @@ A journal of what was measured. The summary is kept current; an entry below it i
 | Build every test from nothing, Windows | 66 s | 325 s and 426 s | not measured |
 | Rebuild every test after an edit to `src/lib.rs`, Windows | 8 s | 14 s | not measured |
 | Read the workspace at older commits, in a plan, Windows | 0.7 to 1.6 s | 2 to 94 s | not measured |
+| Fetch a workspace clone's tracked branch, Windows | 0.7 to 3.2 s | not fetched | not measured |
+
+## 2027-01-01: fetching a workspace clone
+
+Machine: Dell Pro Max 16 Plus, Core Ultra 7 265HX, Windows 11.
+Command: a throwaway program, a release build, calling `machine::local::git`'s `clone` and `fetch`
+one after another on throwaway clones over HTTPS. RobinCombrink/dotfiles_configurator is public and
+was read anonymously, its `main` at `8e7d048`, 948 commits long a few commits before.
+RobinCombrink/dotfiles is private and was read with a token, its `main` at `8c10528c7`, 9848 commits
+long and 36 MiB packed; its times include asking gh for the token. A clone behind held the history up
+to a commit that far back and nothing newer. Several clones fetched at once were not timed.
+
+| Work | dotfiles_configurator | dotfiles |
+| --- | --- | --- |
+| Fetch, nothing new | 1.07, 0.94, 0.95, 0.71, 0.95 s | 1.71 s |
+| Fetch, about 50 commits behind | 1.52, 1.66, 1.56 s | 2.12, 2.28 s |
+| Fetch, about 500 commits behind | 2.20, 1.82, 1.97 s | 3.19, 2.58 s |
+| Clone, whole history | 2.23, 1.93, 1.90 s | 7.15 s |
 
 ## 2026-12-31: reading the workspace at older commits
 

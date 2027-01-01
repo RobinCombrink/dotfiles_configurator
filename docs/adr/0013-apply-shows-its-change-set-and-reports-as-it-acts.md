@@ -73,6 +73,11 @@ against a single crate measured at 6m23s.
   leaving rather than a declared resource, so removing one is housekeeping: it runs before the
   change set is produced, which also keeps a notice about an image the same run is about to delete
   out of the preview.
+- **The fetch of the workspace clones is not confirmed.** It moves remote-tracking refs and no
+  declared resource, and it runs before the change set is produced, since a member's currency is
+  judged against the fetched tip
+  ([ADR 0056](0056-clones-fetches-and-deepens-run-in-process-through-gix.md)). A run declined after
+  it says that the clones were fetched.
 - **Obtaining a newer build is its own question.** A configuration above this build's generation
   cannot be read, so the change set that would carry the update cannot exist until the update has
   happened. The operator is asked before the running program is replaced rather than told
