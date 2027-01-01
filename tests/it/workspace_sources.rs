@@ -48,7 +48,7 @@ fn machine_holding(directory: &Path, reading: WorkspaceReading) -> FakeMachine {
     machine
 }
 
-fn of_the_source() -> CargoWorkspace {
+pub fn of_the_source() -> CargoWorkspace {
     CargoWorkspace {
         repository: WorkspaceRepository::ConfigurationSource,
         profile: None,
@@ -70,7 +70,7 @@ fn from_the_checkout() -> SourceLocation {
     SourceLocation::Checkout(absolute(&dotfiles_repository_path()))
 }
 
-fn resolved(declared: Vec<(SourceLocation, CargoWorkspace)>) -> DesiredState {
+pub fn resolved(declared: Vec<(SourceLocation, CargoWorkspace)>) -> DesiredState {
     let configurations = declared
         .into_iter()
         .enumerate()
@@ -185,6 +185,41 @@ async fn a_checkout_is_judged_at_the_upstream_commit_it_already_holds() {
         ["package cargo reach"],
         "{outcome:?}"
     );
+}
+
+#[tokio::test]
+async fn a_declared_profile_reaches_the_build_and_the_install_of_its_workspace() {
+    let machine = machine_holding(
+        &dotfiles_repository_path(),
+        workspace_at(LAST_KNOWN, &[("stop-gate", "never installed")]),
+    );
+    machine.make_workspace_builds_fail();
+
+    enacted(
+        &resolved(vec![(
+            from_the_checkout(),
+            built_with("cloud", of_the_source()),
+        )]),
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
+
+    let commands = [
+        machine.workspace_build_arguments(),
+        machine.member_install_arguments(),
+    ]
+    .concat();
+    let profiles: Vec<Option<&str>> = commands
+        .iter()
+        .map(|arguments| {
+            arguments
+                .windows(2)
+                .find(|pair| pair[0] == "--profile")
+                .map(|pair| pair[1].as_str())
+        })
+        .collect();
+    assert_eq!(profiles, [Some("cloud"); 2], "{commands:?}");
 }
 
 #[tokio::test]

@@ -127,6 +127,7 @@ struct MachineState {
     cargo_installs: usize,
     displacing_installs: usize,
     member_install_arguments: Vec<Vec<String>>,
+    workspace_build_arguments: Vec<Vec<String>>,
     cargo_commands: Vec<CargoCommand>,
     workspaces_unreadable: bool,
     workspace_builds_fail: bool,
@@ -530,6 +531,10 @@ impl FakeMachine {
 
     pub fn member_install_arguments(&self) -> Vec<Vec<String>> {
         self.state.borrow().member_install_arguments.clone()
+    }
+
+    pub fn workspace_build_arguments(&self) -> Vec<Vec<String>> {
+        self.state.borrow().workspace_build_arguments.clone()
     }
 
     pub fn displacing_installs(&self) -> usize {
@@ -1714,6 +1719,7 @@ impl FakeMachine {
             cargo_installs,
             displacing_installs,
             member_install_arguments: _,
+            workspace_build_arguments: _,
             cargo_commands,
             workspaces_unreadable,
             workspace_builds_fail,
@@ -3099,6 +3105,10 @@ impl WriteMachine for FakeMachine {
 
     async fn build_workspace_members(&self, build: &WorkspaceBuild<'_>) -> WorkspaceBuilt {
         self.working("cargo build".to_owned(), || {
+            self.state
+                .borrow_mut()
+                .workspace_build_arguments
+                .push(build.command_line(&self.build_cache_directory()).arguments);
             self.state
                 .borrow_mut()
                 .cargo_commands
