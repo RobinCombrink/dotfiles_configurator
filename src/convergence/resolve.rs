@@ -37,7 +37,8 @@ pub fn resolve(
             ),
             Ok(None) => uncloned.push(workspace.clone()),
             Err(impediment) => bail!(
-                "{workspace} could not be read, so which crates it holds is unknown: {impediment}"
+                "{} could not be read, so which crates it holds is unknown: {impediment}",
+                workspace.source().named_with_its_directory()
             ),
         }
     }

@@ -423,6 +423,42 @@ async fn a_changed_profile_leaves_current_members_alone() {
     }
 }
 
+#[tokio::test]
+async fn a_workspace_that_cannot_be_read_is_refused_naming_its_directory_once() {
+    let machine = machine_holding(&dotfiles_repository_path(), workspace_at(LAST_KNOWN, &[]));
+    machine.make_workspaces_unreadable();
+    let directory = dotfiles_repository_path().display().to_string();
+
+    for (location, named) in [
+        (
+            from_the_checkout(),
+            format!("the cargo workspace at {directory}"),
+        ),
+        (
+            from_the_repository(),
+            format!("the cargo workspace in Alice/dotfiles at {directory}"),
+        ),
+    ] {
+        let refusal = plan(
+            &resolved(vec![(location, of_the_source())]),
+            &machine,
+            Reporting::opening(RunKind::Plan).report(),
+        )
+        .await
+        .expect_err("a workspace that cannot be read")
+        .to_string();
+
+        assert_eq!(
+            (
+                refusal.starts_with(&named),
+                refusal.matches(&directory).count()
+            ),
+            (true, 1),
+            "{refusal}"
+        );
+    }
+}
+
 async fn refusal_of(declared: Vec<(SourceLocation, CargoWorkspace)>) -> ConflictingClaims {
     let machine = machine_holding(
         &dotfiles_repository_path(),

@@ -6,7 +6,7 @@ use {
     machine_manifest_document::{Host, MemberHosts},
     std::{
         collections::{BTreeMap, BTreeSet},
-        path::{Path, PathBuf},
+        path::PathBuf,
         sync::Arc,
     },
 };
@@ -56,13 +56,13 @@ impl TrackedWorkspace {
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum WorkspaceReadFailure {
-    #[error("the clone at {clone} could not be read: {error}")]
+    #[error("{}", unread(.error))]
     CloneUnreadable {
         clone: PathBuf,
         #[source]
         error: Unreadable,
     },
-    #[error("{}", untracked(.clone, .why))]
+    #[error("{}", untracked(.why))]
     Untracked { clone: PathBuf, why: Why },
     #[error("{}", not_read(.commit, .presence))]
     NotACommitHere { commit: Commit, presence: Presence },
@@ -86,27 +86,30 @@ fn not_read(commit: &Commit, presence: &Presence) -> String {
     }
 }
 
-fn untracked(clone: &Path, why: &Why) -> String {
-    let clone = clone.display();
+fn unread(error: &Unreadable) -> String {
+    match error {
+        Unreadable::Repository { fault, .. } => {
+            format!("its repository could not be read: {fault}")
+        }
+        within => within.to_string(),
+    }
+}
+
+fn untracked(why: &Why) -> String {
     match why {
         Why::NotABranch {
             head: OffBranch::Detached(commit),
-        } => format!("the clone at {clone} has no branch checked out: its HEAD is at {commit}"),
+        } => format!("it has no branch checked out: its HEAD is at {commit}"),
         Why::NotABranch {
             head: OffBranch::OtherRef(reference),
-        } => format!("the clone at {clone} has no branch checked out: its HEAD is on {reference}"),
-        Why::NoUpstream { branch } => {
-            format!("the branch {branch} of the clone at {clone} tracks no remote branch")
+        } => format!("it has no branch checked out: its HEAD is on {reference}"),
+        Why::NoUpstream { branch } => format!("its branch {branch} tracks no remote branch"),
+        Why::Unborn { branch } => format!("its branch {branch} has no commit yet"),
+        Why::UpstreamAbsent { upstream } => {
+            format!("it holds no {upstream}, which its checked-out branch tracks")
         }
-        Why::Unborn { branch } => {
-            format!("the branch {branch} of the clone at {clone} has no commit yet")
-        }
-        Why::UpstreamAbsent { upstream } => format!(
-            "the clone at {clone} holds no {upstream}, which the branch checked out there tracks"
-        ),
         Why::UpstreamNotACommit { upstream, kind } => format!(
-            "the branch checked out in the clone at {clone} tracks {upstream}, which names a \
-             {kind} rather than a commit"
+            "its checked-out branch tracks {upstream}, which names a {kind} rather than a commit"
         ),
     }
 }

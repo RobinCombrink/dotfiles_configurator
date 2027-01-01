@@ -11,7 +11,7 @@ use {
         reporting::RunKind,
     },
     git_names::Commit,
-    git_reading::{Presence, Unreadable, Why},
+    git_reading::{OffBranch, Presence, Unreadable, Why},
     git_seeding::{a_repository, git, head_of},
     seeding::Seeding,
     std::{
@@ -886,13 +886,16 @@ fn a_clone_checked_out_at_a_commit_rather_than_a_branch_is_refused_naming_the_cl
 
     let failure = read(repository.path()).unwrap_err();
 
-    assert_eq!(
-        failure.to_string(),
-        format!(
-            "the clone at {} has no branch checked out: its HEAD is at {head}",
-            repository.path().display()
-        )
-    );
+    let WorkspaceReadFailure::Untracked {
+        clone,
+        why: Why::NotABranch {
+            head: OffBranch::Detached(at),
+        },
+    } = failure
+    else {
+        panic!("{failure:?}");
+    };
+    assert_eq!((clone.as_path(), at), (repository.path(), head));
 }
 
 #[test]
@@ -943,16 +946,21 @@ fn a_clone_whose_git_directory_is_damaged_never_answers_from_the_repository_encl
     let damaged = enclosing.path().join("clones").join("damaged");
     fs::create_dir_all(damaged.join(".git")).unwrap();
 
-    let refusals = [
-        read(&damaged).unwrap_err().to_string(),
-        read_at(&damaged, &held).unwrap_err().to_string(),
+    for refusal in [
+        read(&damaged).unwrap_err(),
+        read_at(&damaged, &held).unwrap_err(),
+    ] {
+        let WorkspaceReadFailure::CloneUnreadable { clone, .. } = refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!(clone, damaged);
+    }
+    for refusal in [
         workspace::resolve_commit(&damaged, &held)
             .unwrap_err()
             .to_string(),
         clone::is_shallow(&damaged).unwrap_err().to_string(),
-    ];
-
-    for refusal in refusals {
+    ] {
         assert!(
             refusal.contains(&damaged.display().to_string()),
             "{refusal}"

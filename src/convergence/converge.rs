@@ -446,7 +446,8 @@ async fn converge_workspace_member(
             bail!("{workspace} has not been cloned, so there is no revision to install from")
         }
         Err(impediment) => bail!(
-            "{workspace} could not be read, so there is no revision to install from: {impediment}"
+            "{} could not be read, so there is no revision to install from: {impediment}",
+            workspace.named_with_its_directory()
         ),
     };
     let crate_name = member.crate_name();

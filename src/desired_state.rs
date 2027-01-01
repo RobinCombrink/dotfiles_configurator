@@ -56,6 +56,16 @@ impl SourceTree {
         }
     }
 
+    pub fn named_with_its_directory(&self) -> String {
+        match self {
+            SourceTree::Clone {
+                repository,
+                directory,
+            } => format!("{} at {}", workspace_in(repository), directory.display()),
+            checkout @ SourceTree::Checkout(_) => checkout.to_string(),
+        }
+    }
+
     fn as_a_workspace(&self) -> String {
         match self {
             SourceTree::Clone { repository, .. } => workspace_in(repository),
