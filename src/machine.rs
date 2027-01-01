@@ -35,6 +35,7 @@ use {
 pub mod build_cache;
 pub mod build_reading;
 pub mod claude_mcp;
+pub mod clone_fetching;
 pub mod clone_reading;
 mod command_line;
 pub mod crate_index_reading;
@@ -516,6 +517,15 @@ pub trait WriteMachine: ReadMachine {
         clone_directory: &Path,
         answer: &estates::ReadAnswer,
     ) -> impl std::future::Future<Output = Result<()>>;
+
+    // ADR 0056
+    fn fetch_tracked_branch(
+        &self,
+        clone_directory: &Path,
+        repository: &GitHubRepository,
+        answer: &estates::ReadAnswer,
+        deadline: clock::Deadline,
+    ) -> impl std::future::Future<Output = Option<clone_fetching::FetchOutcome>>;
 
     fn download_installer(
         &self,

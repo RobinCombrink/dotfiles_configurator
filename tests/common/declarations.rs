@@ -21,11 +21,11 @@ use {
         convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
-        machine::local::git::GitConfiguration,
+        machine::local::git::{Credential, GitConfiguration},
         prerequisite::{SignInCheck, SigningIn},
         reporting::{RunKind, RunReport, Screen},
     },
-    estates::Estates,
+    estates::{Estates, ReadAnswer},
     std::{
         collections::BTreeMap,
         hash::{DefaultHasher, Hash, Hasher},
@@ -188,6 +188,13 @@ pub fn manifest_for(machine: MachineClass) -> MachineManifest {
 pub fn rendered(manifest: MachineManifest) -> RenderedManifest {
     RenderedManifest::try_from(manifest)
         .expect("a manifest naming a directory spelled in UTF-8 renders")
+}
+
+pub fn no_credential() -> Credential {
+    Credential::of(&ReadAnswer::Anonymous, |_| {
+        panic!("no token is read for an anonymous answer")
+    })
+    .expect("nothing to read")
 }
 
 pub fn no_git_configuration() -> GitConfiguration {

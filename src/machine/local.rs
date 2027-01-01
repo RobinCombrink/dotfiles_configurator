@@ -12,6 +12,7 @@ use {
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             claude_mcp::{self, Removal},
+            clone_fetching::{FetchFailureCause, FetchOutcome},
             clone_reading::CloneReadFailure,
             crate_index_reading::{self, CrateIndexReadFailure},
             dart_reading::{DartMirrors, DartReadFailure, DartReading},
@@ -27,24 +28,27 @@ use {
             workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
         },
         prerequisite::gh_within,
-        reporting::{Advancing, RunReport, entry_of_this_task},
+        reporting::{ObjectsReceived, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
     cargo_workspace::Fingerprint,
     child_answer::search_path::{executable_extensions, find_program},
+    clock::Deadline,
     configuration::{
-        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CloneDepth, CrateVersion,
-        DartPackage, GitHubRepository, Installer, Migration, PackageName, PresenceCheck,
-        ReleasedBinary, RepositoryClone, ShellCommand, VariableName, VariableValue,
+        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
+        GitHubRepository, Installer, Migration, PackageName, PresenceCheck, ReleasedBinary,
+        RepositoryClone, ShellCommand, VariableName, VariableValue,
     },
     estates::ReadAnswer,
     futures::StreamExt,
+    git::{
+        Allowance, CloneHistory, Credential, DeclaredClone, GitConfiguration, NewClone,
+        TrackedBranch, UnreadToken,
+    },
     git_names::Commit,
     git_reading::{Presence, Unreadable},
-    git2::{Cred, FetchOptions, RemoteCallbacks},
     platform::Platform,
     reqwest::{Client, header},
-    secrecy::ExposeSecret,
     std::{
         collections::{BTreeMap, BTreeSet},
         convert::Infallible,
@@ -197,76 +201,38 @@ impl<'report> LocalMachine<'report> {
         })
     }
 
-    fn git_credential(&self, answer: &ReadAnswer) -> Result<Option<GitCredential>> {
-        let reached = match answer {
-            ReadAnswer::As(reached) => reached,
-            ReadAnswer::Anonymous => return Ok(None),
-        };
-        let token = self.gh.token(reached)?;
-        Ok(Some(GitCredential {
-            account: reached.account().clone(),
-            token,
-        }))
+    fn git_credential(
+        &self,
+        answer: &ReadAnswer,
+    ) -> impl FnOnce() -> Result<Credential, UnreadToken> + Send + 'static {
+        let gh = gh_within(&self.home_directory);
+        let answer = answer.clone();
+        move || Credential::of(&answer, |reached| gh_at(&gh).token(reached))
     }
-}
 
-struct GitCredential {
-    account: estates::Account,
-    token: estates::Token<estates::Read>,
-}
-
-fn fetch_options<'run>(
-    credential: Option<&'run GitCredential>,
-    progress: &'run Advancing,
-    depth: FetchDepth,
-) -> FetchOptions<'run> {
-    let mut callbacks = RemoteCallbacks::new();
-    if let Some(GitCredential { account, token }) = credential {
-        callbacks.credentials(move |_url, _username_from_url, _allowed| {
-            Cred::userpass_plaintext(account.as_declared(), token.secret().expose_secret())
-        });
-    }
-    callbacks.transfer_progress(move |transfer| {
-        progress.set_length(transfer.total_objects() as u64);
-        progress.set_position(transfer.received_objects() as u64);
-        true
-    });
-
-    let mut fetch_options = FetchOptions::new();
-    fetch_options.remote_callbacks(callbacks);
-    fetch_options.depth(depth.as_git_depth());
-    fetch_options
-}
-
-#[derive(Debug, Clone, Copy)]
-enum FetchDepth {
-    WholeHistory,
-    Commits(CloneDepth),
-    DeepenedToWholeHistory,
-}
-
-impl FetchDepth {
-    const GIT_WHOLE_HISTORY: i32 = 0;
-    const GIT_UNSHALLOW: i32 = i32::MAX;
-
-    fn as_git_depth(self) -> i32 {
-        match self {
-            FetchDepth::WholeHistory => Self::GIT_WHOLE_HISTORY,
-            FetchDepth::Commits(depth) => {
-                i32::try_from(depth.commits().get()).unwrap_or(Self::GIT_UNSHALLOW)
-            }
-            FetchDepth::DeepenedToWholeHistory => Self::GIT_UNSHALLOW,
+    fn git_credential_before(
+        &self,
+        deadline: Deadline,
+        answer: &ReadAnswer,
+    ) -> impl FnOnce() -> Result<Credential, FetchFailureCause> + Send + 'static {
+        let gh = gh_within(&self.home_directory);
+        let answer = answer.clone();
+        move || {
+            Credential::handed_over_in_time(&answer, |reached| {
+                gh_at(&gh).token_before(reached, deadline)
+            })
         }
     }
 }
 
-impl From<&RepositoryClone> for FetchDepth {
-    fn from(clone: &RepositoryClone) -> Self {
-        match clone.depth {
-            None => FetchDepth::WholeHistory,
-            Some(depth) => FetchDepth::Commits(depth),
-        }
-    }
+async fn off_the_runtime<Output: Send + 'static>(
+    work: impl FnOnce() -> Output + Send + 'static,
+) -> Output {
+    finished(tokio::task::spawn_blocking(work).await)
+}
+
+fn finished<Output>(joined: Result<Output, tokio::task::JoinError>) -> Output {
+    joined.unwrap_or_else(|unfinished| std::panic::resume_unwind(unfinished.into_panic()))
 }
 
 fn builds_reaped(
@@ -1236,24 +1202,33 @@ impl WriteMachine for LocalMachine<'_> {
         answer: &ReadAnswer,
     ) -> Result<()> {
         let repository = &clone.repository;
-        let credential = self.git_credential(answer)?;
-
-        if let Some(parent_directory) = clone_directory.parent() {
-            fs::create_dir_all(parent_directory)
-                .with_context(|| format!("Could not create {}", parent_directory.display()))?;
-        }
         let url = repository.url();
+        let history = CloneHistory::from(clone);
+        let directory = clone_directory.to_path_buf();
+        let credential = off_the_runtime(self.git_credential(answer)).await?;
 
-        let progress = self.report.advancing("cloning", repository, None);
-        let cloned = clone::make(
-            &url,
-            clone_directory,
-            fetch_options(credential.as_ref(), &progress, FetchDepth::from(clone)),
-        )
-        .with_context(|| format!("Could not clone {url} into {}", clone_directory.display()));
+        let progress = Arc::new(self.report.receiving_objects("cloning", repository));
+        let received = ObjectsReceived::shown_by(Arc::clone(&progress));
+        let (asked, home) = (url.clone(), self.home_directory.clone());
+        let cloned = off_the_runtime(move || {
+            git::clone(
+                NewClone {
+                    url: &asked,
+                    directory: &directory,
+                    history,
+                },
+                &GitConfiguration::of_this_machine(&home),
+                &credential,
+                received,
+            )
+        })
+        .await;
 
-        progress.finish(format!("cloned {repository}"));
-        cloned
+        progress.finish(match &cloned {
+            Ok(()) => format!("cloned {repository}"),
+            Err(_) => format!("did not clone {repository}"),
+        });
+        cloned.with_context(|| format!("Could not clone {url} into {}", clone_directory.display()))
     }
 
     async fn deepen_clone(
@@ -1262,34 +1237,72 @@ impl WriteMachine for LocalMachine<'_> {
         clone_directory: &Path,
         answer: &ReadAnswer,
     ) -> Result<()> {
-        let credential = self.git_credential(answer)?;
-        let clone = git2::Repository::open(clone_directory).with_context(|| {
-            format!("Could not open the clone at {}", clone_directory.display())
-        })?;
-        let mut origin = clone
-            .find_remote("origin")
-            .with_context(|| format!("The clone at {} has no origin", clone_directory.display()))?;
-
-        let progress = self.report.advancing("deepening", repository, None);
-        let deepened = origin
-            .fetch(
-                &[] as &[&str],
-                Some(&mut fetch_options(
-                    credential.as_ref(),
-                    &progress,
-                    FetchDepth::DeepenedToWholeHistory,
-                )),
-                None,
+        let credential = self.git_credential(answer);
+        let progress = Arc::new(self.report.receiving_objects("deepening", repository));
+        let received = ObjectsReceived::shown_by(Arc::clone(&progress));
+        let (directory, declared) = (clone_directory.to_path_buf(), repository.clone());
+        let deepened = off_the_runtime(move || {
+            git::deepen(
+                DeclaredClone {
+                    directory: &directory,
+                    repository: &declared,
+                },
+                credential,
+                received,
             )
-            .with_context(|| {
-                format!(
-                    "Could not fetch the whole history of {repository} into {}",
-                    clone_directory.display()
-                )
-            });
+        })
+        .await;
 
-        progress.finish(format!("deepened {repository}"));
-        deepened
+        progress.finish(match &deepened {
+            Ok(()) => format!("deepened {repository}"),
+            Err(_) => format!("did not deepen {repository}"),
+        });
+        deepened.with_context(|| {
+            format!(
+                "Could not fetch the whole history of {repository} into {}",
+                clone_directory.display()
+            )
+        })
+    }
+
+    async fn fetch_tracked_branch(
+        &self,
+        clone_directory: &Path,
+        repository: &GitHubRepository,
+        answer: &ReadAnswer,
+        deadline: Deadline,
+    ) -> Option<FetchOutcome> {
+        let Ok(Some(tracked)) = TrackedBranch::of(clone_directory) else {
+            return None;
+        };
+        let credential = self.git_credential_before(deadline, answer);
+        let allowance = Allowance::until(deadline);
+        let progress = Arc::new(self.report.receiving_objects("fetching", repository));
+
+        let fetching = tokio::task::spawn_blocking({
+            let received = ObjectsReceived::shown_by(Arc::clone(&progress));
+            let (directory, declared) = (clone_directory.to_path_buf(), repository.clone());
+            let allowance = allowance.clone();
+            move || {
+                git::fetch(
+                    DeclaredClone {
+                        directory: &directory,
+                        repository: &declared,
+                    },
+                    &tracked,
+                    &allowance,
+                    credential,
+                    received,
+                )
+            }
+        });
+        let fetched = allowance.held_to(fetching).await;
+
+        progress.finish(match &fetched {
+            FetchOutcome::Fetched => format!("fetched {repository}"),
+            FetchOutcome::Unfetched(_) => format!("did not fetch {repository}"),
+        });
+        Some(fetched)
     }
 
     async fn download_installer(

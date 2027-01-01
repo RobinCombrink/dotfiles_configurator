@@ -1,5 +1,5 @@
 use {
-    crate::declarations::{assert_says_each_cause_once, no_git_configuration},
+    crate::declarations::{assert_says_each_cause_once, no_credential, no_git_configuration},
     configuration::CloneDepth,
     dotfiles_configurator::machine::{
         gix_failure::GixFailure,
@@ -29,6 +29,7 @@ fn a_clone_of(origin: &TempDir, directory: &Path, history: CloneHistory) {
             history,
         },
         &no_git_configuration(),
+        &no_credential(),
         Discard,
     )
     .expect("the origin can be cloned");
@@ -191,6 +192,7 @@ fn cloned_under(origin: &TempDir, configuration: &str) -> TempDir {
             history: CloneHistory::Whole,
         },
         &GitConfiguration::kept_in(home.path(), file),
+        &no_credential(),
         Discard,
     )
     .expect("the origin can be cloned");
@@ -276,6 +278,7 @@ fn fails_to_clone(url: &str, directory: &Path) -> CloneFailure {
             history: CloneHistory::Whole,
         },
         &no_git_configuration(),
+        &no_credential(),
         Discard,
     )
     .expect_err("the clone fails")

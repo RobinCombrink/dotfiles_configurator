@@ -26,6 +26,7 @@ use {
             VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
+            clone_fetching::{FetchFailure, FetchFailureCause, FetchOutcome},
             clone_reading::CloneReadFailure,
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartDrift, DartMirrors, DartReadFailure, DartReading},
@@ -165,6 +166,28 @@ struct MachineState {
     elevation_declined: bool,
     elevated_batch_unrunnable: bool,
     elevation_prompts: usize,
+    remote_tips: BTreeMap<PathBuf, WorkspaceReading>,
+    failing_fetches: BTreeMap<PathBuf, FetchFailureCause>,
+    fetches: Vec<(PathBuf, ReadAnswer)>,
+    fetches_running: usize,
+    most_fetches_running: usize,
+}
+
+impl MachineState {
+    fn move_tip_of(&mut self, clone_directory: &Path, fetched: WorkspaceReading) {
+        let held = self
+            .cargo_workspaces
+            .insert(clone_directory.to_path_buf(), fetched);
+        if let Some(held) = held {
+            let members = held
+                .members
+                .into_iter()
+                .map(|(crate_name, member)| (crate_name, member.desired))
+                .collect();
+            self.earlier_cargo_workspaces
+                .insert((clone_directory.to_path_buf(), held.revision), members);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,6 +354,28 @@ impl FakeMachine {
             .borrow_mut()
             .cargo_workspaces
             .insert(repository_path, reading);
+    }
+
+    pub fn hold_remote_tip(&self, repository_path: PathBuf, reading: WorkspaceReading) {
+        self.state
+            .borrow_mut()
+            .remote_tips
+            .insert(repository_path, reading);
+    }
+
+    pub fn fail_the_fetch_of(&self, repository_path: PathBuf, cause: FetchFailureCause) {
+        self.state
+            .borrow_mut()
+            .failing_fetches
+            .insert(repository_path, cause);
+    }
+
+    pub fn fetches(&self) -> Vec<(PathBuf, ReadAnswer)> {
+        self.state.borrow().fetches.clone()
+    }
+
+    pub fn most_fetches_running(&self) -> usize {
+        self.state.borrow().most_fetches_running
     }
 
     pub fn hold_cargo_workspace_once_deepened(
@@ -1685,6 +1730,11 @@ impl FakeMachine {
             elevation_declined,
             elevated_batch_unrunnable,
             elevation_prompts: _,
+            remote_tips,
+            failing_fetches,
+            fetches: _,
+            fetches_running: _,
+            most_fetches_running: _,
             sign_ins,
             gh_installs: _,
             scripted_sign_ins: _,
@@ -1720,7 +1770,7 @@ impl FakeMachine {
              {mcp_servers_claude_refuses_to_add:?}|{mcp_servers_claude_fails_to_remove:?}|{failing_downloads:?}|\
              {winget_sources_fail_to_update:?}|{links_refused_for_want_of_a_privilege:?}|\
              {installers_demanding_elevation:?}|{elevated:?}|{elevation_declined:?}|\
-             {elevated_batch_unrunnable:?}|{sign_ins:?}"
+             {elevated_batch_unrunnable:?}|{remote_tips:?}|{failing_fetches:?}|{sign_ins:?}"
         )
     }
 }
@@ -2652,23 +2702,50 @@ impl WriteMachine for FakeMachine {
         let mut state = self.state.borrow_mut();
         state.deepenings.push((repository.clone(), answer.clone()));
         state.shallow_clones.remove(clone_directory);
-        let Some(fetched) = state.cargo_workspaces_once_deepened.remove(clone_directory) else {
-            return Ok(());
-        };
-        let held = state
-            .cargo_workspaces
-            .insert(clone_directory.to_path_buf(), fetched);
-        if let Some(held) = held {
-            let members = held
-                .members
-                .into_iter()
-                .map(|(crate_name, member)| (crate_name, member.desired))
-                .collect();
-            state
-                .earlier_cargo_workspaces
-                .insert((clone_directory.to_path_buf(), held.revision), members);
+        if let Some(fetched) = state.cargo_workspaces_once_deepened.remove(clone_directory) {
+            state.move_tip_of(clone_directory, fetched);
         }
         Ok(())
+    }
+
+    async fn fetch_tracked_branch(
+        &self,
+        clone_directory: &Path,
+        repository: &GitHubRepository,
+        answer: &ReadAnswer,
+        _deadline: clock::Deadline,
+    ) -> Option<FetchOutcome> {
+        let tracks_a_branch = {
+            let state = self.state.borrow();
+            !state.workspaces_unreadable && state.cargo_workspaces.contains_key(clone_directory)
+        };
+        if !tracks_a_branch || !self.path_exists(&clone_directory.join(".git")) {
+            return None;
+        }
+
+        {
+            let mut state = self.state.borrow_mut();
+            state
+                .fetches
+                .push((clone_directory.to_path_buf(), answer.clone()));
+            state.fetches_running += 1;
+            state.most_fetches_running = state.most_fetches_running.max(state.fetches_running);
+        }
+        tokio::task::yield_now().await;
+
+        let mut state = self.state.borrow_mut();
+        state.fetches_running -= 1;
+        if let Some(cause) = state.failing_fetches.get(clone_directory) {
+            return Some(FetchOutcome::Unfetched(FetchFailure {
+                clone: clone_directory.to_path_buf(),
+                url: repository.url(),
+                cause: cause.clone(),
+            }));
+        }
+        if let Some(fetched) = state.remote_tips.remove(clone_directory) {
+            state.move_tip_of(clone_directory, fetched);
+        }
+        Some(FetchOutcome::Fetched)
     }
 
     async fn download_installer(

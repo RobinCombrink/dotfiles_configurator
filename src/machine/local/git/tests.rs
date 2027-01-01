@@ -46,6 +46,22 @@ fn asked(transport: &mut http::Transport<http::reqwest::Remote>) -> gix::Error {
 }
 
 #[test]
+fn a_fetch_sent_elsewhere_once_it_showed_its_sign_in_is_known_to_have_been_redirected() {
+    let allowance = Allowance::until(Deadline::after(
+        SystemClock.instant(),
+        Duration::from_secs(60),
+    ));
+    let address = a_server_answering(&[REFUSED, MOVED]);
+    let mut transport = transport_to(&address, &allowance.of_each_request());
+
+    let refused = asked(&mut transport);
+    let moved = asked(&mut transport);
+
+    assert!(!refused_to_follow_a_redirect(&refused), "{refused:#}");
+    assert!(refused_to_follow_a_redirect(&moved), "{moved:#}");
+}
+
+#[test]
 fn a_clone_sent_elsewhere_once_it_showed_its_sign_in_follows() {
     let address = a_server_answering(&[REFUSED, MOVED, UNAVAILABLE]);
 

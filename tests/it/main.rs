@@ -10,6 +10,7 @@ mod build_stage;
 #[cfg(target_family = "windows")]
 mod cargo_binaries_first;
 mod change_set;
+mod clone_fetching;
 mod closing_notices;
 mod dangling_links;
 mod dart_installation;

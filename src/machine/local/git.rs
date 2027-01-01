@@ -1,27 +1,52 @@
 use {
-    crate::machine::gix_failure::GixFailure,
-    configuration::{CloneDepth, RepositoryClone},
+    crate::machine::{
+        clone_fetching::{FetchFailure, FetchFailureCause, FetchOutcome},
+        gix_failure::GixFailure,
+        local::{clone::opened_if_cloned, finished},
+    },
+    address::{names, without_credentials},
+    clock::{Clock, Deadline, SystemClock},
+    configuration::{CloneDepth, GitHubRepository, RepositoryClone},
+    git_names::{BranchName, RefName},
+    git_reading::{Tracking, Unreadable},
     gix::{
         NestedProgress,
+        bstr::{BStr, BString, ByteSlice},
         clone::PrepareFetch,
         config::{File, Source},
         create, open,
         protocol::transport::client::blocking_io::http::{self, options::FollowRedirects},
-        remote::fetch::{Shallow, Tags},
+        refs::{Category, FullNameRef},
+        remote::{
+            Direction,
+            fetch::{Shallow, Status, Tags},
+            ref_map,
+        },
     },
     std::{
         fs,
         io::{self, ErrorKind},
         path::{Path, PathBuf},
-        sync::{Arc, Mutex, atomic::AtomicBool},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
         time::Duration,
     },
+    tokio::task::JoinHandle,
 };
 
+mod address;
 mod configured;
+mod credential;
 
-pub use configured::GitConfiguration;
+pub use {
+    configured::GitConfiguration,
+    credential::{Credential, UnreadToken},
+};
 
+const ORIGIN: &str = "origin";
+const THIS_REPOSITORY: &str = ".";
 const ORIGIN_URL: &str = "remote.origin.url";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +111,7 @@ pub struct NewClone<'run> {
 pub fn clone<P>(
     new: NewClone<'_>,
     configuration: &GitConfiguration,
+    credential: &Credential,
     progress: P,
 ) -> Result<(), CloneFailure>
 where
@@ -93,7 +119,8 @@ where
     P::SubProgress: 'static,
 {
     let before = Before::of(new.directory);
-    cloned_into(new, configuration, progress).inspect_err(|_| before.restored(new.directory))
+    cloned_into(new, configuration, credential, progress)
+        .inspect_err(|_| before.restored(new.directory))
 }
 
 fn waiting_however_long_it_takes() -> http::Options {
@@ -111,6 +138,7 @@ fn waiting_however_long_it_takes() -> http::Options {
 fn cloned_into<P>(
     new: NewClone<'_>,
     configuration: &GitConfiguration,
+    credential: &Credential,
     mut progress: P,
 ) -> Result<(), CloneFailure>
 where
@@ -144,11 +172,14 @@ where
             return Err(CloneFailure::LineEndingsUnread(GixFailure::from(error)));
         }
     };
+    let credential = credential.clone();
     let preparing = preparing
         .with_in_memory_config_overrides(line_endings)
         .with_shallow(Shallow::from(history))
-        .configure_connection(|connection| {
-            connection.set_transport_options(Box::new(waiting_however_long_it_takes()));
+        .configure_connection(move |connection| {
+            connection
+                .set_credentials(credential.answering())
+                .set_transport_options(Box::new(waiting_however_long_it_takes()));
             Ok(())
         });
     let mut preparing = match history {
@@ -253,6 +284,335 @@ fn emptied(directory: &Path) {
             true => fs::remove_dir_all(path),
             false => fs::remove_file(path),
         };
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Allowance {
+    deadline: Deadline,
+    interrupted: Arc<AtomicBool>,
+}
+
+impl Allowance {
+    pub fn until(deadline: Deadline) -> Self {
+        Self {
+            deadline,
+            interrupted: Arc::default(),
+        }
+    }
+
+    pub async fn held_to<Output>(&self, mut work: JoinHandle<Output>) -> Output {
+        if let Some(left) = self.left() {
+            tokio::select! {
+                joined = &mut work => return finished(joined),
+                () = tokio::time::sleep(left) => {}
+            }
+        }
+        self.interrupted.store(true, Ordering::Relaxed);
+        finished(work.await)
+    }
+
+    fn left(&self) -> Option<Duration> {
+        self.deadline.remaining(SystemClock.instant())
+    }
+
+    fn of_each_request(&self) -> http::Options {
+        let allowance = self.clone();
+        let backend = http::reqwest::Options {
+            configure_client: None,
+            configure_request: Some(Box::new(move |request| {
+                *request.timeout_mut() = Some(allowance.left().unwrap_or(Duration::ZERO));
+                Ok(())
+            })),
+        };
+        http::Options {
+            follow_redirects: FollowRedirects::All,
+            backend: Some(Arc::new(Mutex::new(backend))),
+            ..http::Options::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DeclaredClone<'run> {
+    pub directory: &'run Path,
+    pub repository: &'run GitHubRepository,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedBranch {
+    branch: BranchName,
+    upstream: RefName,
+}
+
+impl TrackedBranch {
+    pub fn of(clone_directory: &Path) -> Result<Option<Self>, Unreadable> {
+        let Some(clone) = opened_if_cloned(clone_directory)? else {
+            return Ok(None);
+        };
+        Ok(match clone.tracked_commit()? {
+            Tracking::Tracked {
+                branch, upstream, ..
+            } => Some(Self { branch, upstream }),
+            Tracking::Untracked(_) => None,
+        })
+    }
+
+    fn forced_refspec(&self, clone: &gix::Repository) -> gix::Result<String> {
+        let local = self.branch.local_reference();
+        let local = <&FullNameRef>::try_from(local.as_str()).map_err(gix::Error::from_error)?;
+        let merged = clone
+            .branch_remote_ref_name(local, Direction::Fetch)
+            .ok_or_else(|| {
+                gix::Error::from_error(gix::error::validation(format!(
+                    "the branch {} names no branch of its remote to merge",
+                    self.branch
+                )))
+            })??;
+        Ok(format!("+{}:{}", merged.as_bstr(), self.upstream))
+    }
+}
+
+pub fn fetch<P>(
+    declared: DeclaredClone<'_>,
+    tracked: &TrackedBranch,
+    allowance: &Allowance,
+    credential: impl FnOnce() -> Result<Credential, FetchFailureCause>,
+    progress: P,
+) -> FetchOutcome
+where
+    P: NestedProgress,
+    P::SubProgress: 'static,
+{
+    let fetched = reopened(declared).and_then(|clone| {
+        let followed = remote_of(&clone, tracked.branch.as_str().into());
+        let reached = Reached::in_clone(&clone, followed.as_bstr(), declared)?;
+        if allowance.left().is_none() {
+            return Err(reached.failed(declared, FetchFailureCause::Deadline));
+        }
+        let credential = match credential() {
+            Ok(credential) => credential,
+            Err(cause) => return Err(reached.failed(declared, cause)),
+        };
+        if allowance.left().is_none() {
+            return Err(reached.failed(declared, FetchFailureCause::Deadline));
+        }
+        let asked = Asked {
+            shallow: Shallow::NoChange,
+            transport: allowance.of_each_request(),
+            interrupted: &allowance.interrupted,
+            credential: &credential,
+        };
+        let received = tracked
+            .forced_refspec(&clone)
+            .and_then(|refspec| reached.narrowed_to(&refspec))
+            .and_then(|remote| received(remote, asked, progress));
+        received.map_err(|error| {
+            let cause = match allowance.left() {
+                None => FetchFailureCause::Deadline,
+                Some(_) if refused_to_follow_a_redirect(&error) => FetchFailureCause::Moved,
+                Some(_) => cause_of(error, &credential),
+            };
+            reached.failed(declared, cause)
+        })
+    });
+    match fetched {
+        Ok(()) => FetchOutcome::Fetched,
+        Err(failure) => FetchOutcome::Unfetched(failure),
+    }
+}
+
+pub fn deepen<P>(
+    declared: DeclaredClone<'_>,
+    credential: impl FnOnce() -> Result<Credential, UnreadToken>,
+    progress: P,
+) -> Result<(), FetchFailure>
+where
+    P: NestedProgress,
+    P::SubProgress: 'static,
+{
+    if let Err(unreadable) = TrackedBranch::of(declared.directory) {
+        let error = gix::Error::from_error(TrackingUnread(unreadable));
+        return Err(unopened(declared, error));
+    }
+    let clone = reopened(declared)?;
+    let followed =
+        remote_of_the_branch_checked_out(&clone).map_err(|error| unopened(declared, error))?;
+    let reached = Reached::in_clone(&clone, followed.as_bstr(), declared)?;
+    let credential = match credential() {
+        Ok(credential) => credential,
+        Err(unread) => return Err(reached.failed(declared, unread.into())),
+    };
+    let asked = Asked {
+        shallow: Shallow::undo(),
+        transport: waiting_however_long_it_takes(),
+        interrupted: &AtomicBool::new(false),
+        credential: &credential,
+    };
+    received(reached.remote.clone(), asked, progress)
+        .map_err(|error| reached.failed(declared, cause_of(error, &credential)))
+}
+
+fn reopened(declared: DeclaredClone<'_>) -> Result<gix::Repository, FetchFailure> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "machine::local::git is the one place the configurator opens a clone to fetch into"
+    )]
+    gix::open_opts(declared.directory, open::Options::isolated())
+        .and_then(|mut clone| {
+            clone.committer_or_set_generic_fallback()?;
+            Ok(clone)
+        })
+        .map_err(|error| unopened(declared, error))
+}
+
+fn unopened(declared: DeclaredClone<'_>, error: gix::Error) -> FetchFailure {
+    FetchFailure {
+        clone: declared.directory.to_path_buf(),
+        url: declared.repository.url(),
+        cause: FetchFailureCause::Gix(GixFailure::from(error)),
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct TrackingUnread(Unreadable);
+
+fn remote_of(clone: &gix::Repository, branch: &BStr) -> BString {
+    clone
+        .branch_remote_name(branch, Direction::Fetch)
+        .map(|remote| remote.as_bstr().to_owned())
+        .filter(|remote| remote != THIS_REPOSITORY)
+        .unwrap_or_else(|| ORIGIN.into())
+}
+
+fn remote_of_the_branch_checked_out(clone: &gix::Repository) -> gix::Result<BString> {
+    let branch = clone
+        .head_name()?
+        .filter(|reference| reference.category() == Some(Category::LocalBranch));
+    Ok(match branch {
+        Some(branch) => remote_of(clone, branch.shorten()),
+        None => ORIGIN.into(),
+    })
+}
+
+struct Reached<'clone> {
+    remote: gix::Remote<'clone>,
+    url: String,
+}
+
+impl<'clone> Reached<'clone> {
+    fn in_clone(
+        clone: &'clone gix::Repository,
+        followed: &BStr,
+        declared: DeclaredClone<'_>,
+    ) -> Result<Self, FetchFailure> {
+        let failing = |url: String, cause| FetchFailure {
+            clone: declared.directory.to_path_buf(),
+            url,
+            cause,
+        };
+
+        let Some(written) = written_url_of(clone, followed) else {
+            let unread = format!("the remote {followed}, whose address cannot be read,");
+            return Err(failing(unread, FetchFailureCause::OtherAddress));
+        };
+        let url = without_credentials(&written).to_string();
+        if !names(&written, declared.repository) {
+            return Err(failing(url, FetchFailureCause::OtherAddress));
+        }
+        match remote_without_credentials(clone, followed) {
+            Ok(remote) => Ok(Self { remote, url }),
+            Err(error) => Err(failing(url, FetchFailureCause::Gix(error.into()))),
+        }
+    }
+
+    fn narrowed_to(&self, refspec: &str) -> gix::Result<gix::Remote<'clone>> {
+        let mut remote = self.remote.clone().with_fetch_tags(Tags::None);
+        remote.replace_refspecs([BStr::new(refspec)], Direction::Fetch)?;
+        Ok(remote)
+    }
+
+    fn failed(&self, declared: DeclaredClone<'_>, cause: FetchFailureCause) -> FetchFailure {
+        FetchFailure {
+            clone: declared.directory.to_path_buf(),
+            url: self.url.clone(),
+            cause,
+        }
+    }
+}
+
+fn written_url_of(clone: &gix::Repository, remote: &BStr) -> Option<gix::Url> {
+    clone
+        .try_find_remote_without_url_rewrite(remote)?
+        .ok()?
+        .url(Direction::Fetch)
+        .cloned()
+}
+
+fn remote_without_credentials<'clone>(
+    clone: &'clone gix::Repository,
+    remote: &BStr,
+) -> gix::Result<gix::Remote<'clone>> {
+    let remote = clone.find_remote(remote)?;
+    let bare = remote.url(Direction::Fetch).map(without_credentials);
+    match bare {
+        Some(bare) => remote.with_url_without_url_rewrite(bare),
+        None => Ok(remote),
+    }
+}
+
+struct Asked<'run> {
+    shallow: Shallow,
+    transport: http::Options,
+    interrupted: &'run AtomicBool,
+    credential: &'run Credential,
+}
+
+fn received<P>(remote: gix::Remote<'_>, asked: Asked<'_>, mut progress: P) -> gix::Result<()>
+where
+    P: NestedProgress,
+    P::SubProgress: 'static,
+{
+    let received = remote
+        .connect(Direction::Fetch)?
+        .with_credentials(asked.credential.answering())
+        .with_transport_options(Box::new(asked.transport))
+        .prepare_fetch(&mut progress, ref_map::Options::default())?
+        .with_shallow(asked.shallow)
+        .receive(progress, asked.interrupted)?;
+    if let Status::Change {
+        write_pack_bundle, ..
+    } = received.status
+        && let Some(keeping) = write_pack_bundle.keep_path
+    {
+        let _ = fs::remove_file(keeping);
+    }
+    Ok(())
+}
+
+fn cause_of(error: gix::Error, credential: &Credential) -> FetchFailureCause {
+    match error.is_unauthenticated() {
+        true => FetchFailureCause::RefusedCredential {
+            account: credential.account().cloned(),
+        },
+        false => FetchFailureCause::Gix(error.into()),
+    }
+}
+
+fn refused_to_follow_a_redirect(error: &gix::Error) -> bool {
+    error
+        .iter_errors()
+        .filter_map(|cause| cause.downcast_ref::<gix_reqwest::Error>())
+        .any(gix_reqwest::Error::is_redirect)
+}
+
+impl From<UnreadToken> for FetchFailureCause {
+    fn from(UnreadToken { account, refused }: UnreadToken) -> Self {
+        FetchFailureCause::UnreadToken {
+            account,
+            refused: Arc::new(refused),
+        }
     }
 }
 
