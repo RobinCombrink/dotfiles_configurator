@@ -5,6 +5,7 @@ mod generation;
 mod host;
 mod label_spelling;
 mod machine_class;
+mod member_hosts;
 mod repositories_root;
 mod slots_per_bank;
 pub mod v1;
@@ -17,6 +18,7 @@ pub use estate_name::{EstateName, NotAnEstateName};
 pub use generation::{EitherGeneration, GenerationRefused};
 pub use host::Host;
 pub use machine_class::MachineClass;
+pub use member_hosts::{ConfiguratorTable, ListedHosts, MemberHosts, MemberMetadata, NoHostListed};
 pub use repositories_root::{NotRooted, RepositoriesRoot};
 pub use slots_per_bank::{SlotsPerBank, UnsupportedSlotsPerBank};
 

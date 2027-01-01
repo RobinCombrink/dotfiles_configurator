@@ -11,7 +11,9 @@ use crate::label_spelling::spelled_as_serialized;
 /// assert_eq!(Host::from_str("cloud"), Ok(Host::Cloud));
 /// assert_eq!(Host::Workstation.to_string(), "workstation");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, VariantArray)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, VariantArray,
+)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schema",
