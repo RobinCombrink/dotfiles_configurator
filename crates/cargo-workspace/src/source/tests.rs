@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use git_reading::{Repository, TreeId};
+use seeding::Seeding;
 
 use crate::seeders::{Fixture, named, package, root_cargo_locates_from};
 use crate::{
@@ -295,6 +296,89 @@ fn a_workspace_at_a_commit_is_read_from_its_tree_not_the_working_tree() {
             .collect::<Vec<_>>(),
         ["gate"]
     );
+}
+
+#[track_caller]
+fn stage_undecodable(top: &Path, path: &[u8], held_at: &str) {
+    let blob = git_seeding::git(top, &["rev-parse", &format!(":{held_at}")]);
+    let mut listing = format!("100644 {blob}\t").into_bytes();
+    listing.extend_from_slice(path);
+    listing.push(0);
+    child_answer::ask_feeding(
+        child_answer::git_environment::git_command()
+            .arg("-C")
+            .arg(top)
+            .args(["update-index", "-z", "--index-info"]),
+        &listing,
+    )
+    .expect("git is on PATH")
+    .required()
+    .expect("git stages the path");
+}
+
+fn loaded_holding_undecodable(
+    seeding: &mut Seeding,
+    path: &[u8],
+    held_at: &str,
+) -> Result<Vec<String>, LoadRefusal> {
+    let repository = git_seeding::a_committed_repository(seeding);
+    let top = repository.path();
+    written(top, "Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n");
+    written(top, "tools/gate/Cargo.toml", &package(seeding, "gate"));
+    written(top, "tools/gate/src/bin/sweep.rs", "fn main() {}\n");
+    git_seeding::git(top, &["add", "--all"]);
+    stage_undecodable(top, path, held_at);
+    git_seeding::git(top, &["commit", "--quiet", "--message", "a workspace"]);
+    let opened = Repository::open(top).expect("a repository");
+    let tree = opened
+        .tree(&git_seeding::head_of(top))
+        .expect("it reads")
+        .expect("a tree");
+
+    Workspace::load(&tree).map(|workspace| {
+        workspace
+            .members()
+            .flat_map(|member| member.binaries())
+            .map(|binary| binary.to_string())
+            .collect()
+    })
+}
+
+#[test]
+fn a_commit_holding_a_name_that_does_not_decode_loads_where_no_crate_needs_it() {
+    let mut seeding = seeding::seeding!();
+    let unneeded: [&[u8]; 4] = [
+        b"docs/caf\xe9.txt",
+        b"caf\xe9/Cargo.toml",
+        b"tools/caf\xe9/notes.txt",
+        b"tools/gate/src/bin/caf\xe9.rs",
+    ];
+
+    let binaries = unneeded.map(|path| {
+        loaded_holding_undecodable(&mut seeding, path, "tools/gate/src/bin/sweep.rs")
+            .unwrap_or_else(|refusal| panic!("{}: {refusal}", path.escape_ascii()))
+    });
+
+    assert_eq!(binaries, [(); 4].map(|()| vec!["sweep".to_owned()]));
+}
+
+#[test]
+fn a_crate_directory_under_a_member_glob_at_a_commit_whose_name_does_not_decode_is_unreadable() {
+    let refusal = loaded_holding_undecodable(
+        &mut seeding::seeding!(),
+        b"tools/caf\xe9/Cargo.toml",
+        "tools/gate/Cargo.toml",
+    )
+    .expect_err("the crate has no name to list");
+
+    let LoadRefusal::ManifestUnreadable {
+        manifest,
+        fault: Fault::NotUtf8,
+    } = &refusal
+    else {
+        panic!("expected the crate directory to be refused, got {refusal:?}");
+    };
+    assert_eq!(manifest, "tools/caf\u{fffd}/Cargo.toml");
 }
 
 #[test]

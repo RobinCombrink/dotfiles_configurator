@@ -88,7 +88,7 @@ impl Files for Disk {
 #[cfg(feature = "at-commit")]
 pub struct Listed<'tree, 'repository> {
     tree: &'tree git_reading::Tree<'repository>,
-    directories: BTreeMap<String, BTreeMap<String, Kind>>,
+    directories: BTreeMap<String, Listing>,
     subtrees: BTreeMap<MemberDirectory, git_reading::TreeId>,
 }
 
@@ -97,17 +97,37 @@ impl<'tree, 'repository> Listed<'tree, 'repository> {
     pub fn of(tree: &'tree git_reading::Tree<'repository>) -> Result<Self, Fault> {
         use git_reading::Entry;
 
-        let mut directories: BTreeMap<String, BTreeMap<String, Kind>> =
-            BTreeMap::from([(String::new(), BTreeMap::new())]);
+        let entries = tree.raw_entries().map_err(Fault::Git)?;
+        let holds_a_file = |path: &[u8]| {
+            entries.get(path).is_some_and(|entry| match entry {
+                Entry::Blob(_) | Entry::ExecutableBlob(_) | Entry::Symlink(_) => true,
+                Entry::Tree(_) | Entry::Commit(_) => false,
+            })
+        };
+        let mut directories = BTreeMap::from([(String::new(), Listing::default())]);
         let mut subtrees = BTreeMap::from([(MemberDirectory::root(), tree.id())]);
-        for (path, entry) in tree.entries().map_err(Fault::Git)? {
-            let (parent, name) = path.rsplit_once('/').unwrap_or(("", &path));
-            let kind = match &entry {
+        for (raw, entry) in &entries {
+            let Ok(path) = std::str::from_utf8(raw) else {
+                if let Some((parent, name)) = undecodable_in_its_directory(raw) {
+                    let manifest = [raw.as_slice(), b"/", MANIFEST.as_bytes()].concat();
+                    directories
+                        .entry(parent.to_owned())
+                        .or_default()
+                        .undecodable
+                        .push(Undecodable {
+                            lossy: String::from_utf8_lossy(name).into_owned(),
+                            crate_directory: holds_a_file(&manifest),
+                        });
+                }
+                continue;
+            };
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            let kind = match entry {
                 Entry::Tree(id) => {
-                    if let Some(directory) = MemberDirectory::root().joined(&path) {
+                    if let Some(directory) = MemberDirectory::root().joined(path) {
                         subtrees.insert(directory, *id);
                     }
-                    directories.entry(path.clone()).or_default();
+                    directories.entry(path.to_owned()).or_default();
                     Kind::Directory
                 }
                 Entry::Commit(_) => Kind::Directory,
@@ -116,6 +136,7 @@ impl<'tree, 'repository> Listed<'tree, 'repository> {
             directories
                 .entry(parent.to_owned())
                 .or_default()
+                .named
                 .insert(name.to_owned(), kind);
         }
         Ok(Self {
@@ -137,12 +158,15 @@ impl Files for Listed<'_, '_> {
     }
 
     fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault> {
-        Ok(self
-            .directories
-            .get(directory.as_str())
-            .map(|named| Listing {
-                named: named.clone(),
-                undecodable: Vec::new(),
-            }))
+        Ok(self.directories.get(directory.as_str()).cloned())
     }
+}
+
+#[cfg(feature = "at-commit")]
+fn undecodable_in_its_directory(path: &[u8]) -> Option<(&str, &[u8])> {
+    let (parent, name) = match path.iter().rposition(|byte| *byte == b'/') {
+        Some(separator) => (&path[..separator], &path[separator + 1..]),
+        None => (&path[..0], path),
+    };
+    Some((std::str::from_utf8(parent).ok()?, name))
 }
