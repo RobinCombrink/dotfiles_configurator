@@ -1,18 +1,23 @@
 use {
-    crate::declarations::Reporting,
+    crate::{
+        declarations::Reporting,
+        workspace_sources::{of_the_source, resolved},
+    },
     configuration::{BuildProfile, Host, PackageName},
     dotfiles_configurator::{
+        configuration_source::AbsoluteDirectory,
         machine::{
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
             build_reading::WorkspaceBuilt,
             local::{member_build, workspace},
             workspace_reading::WorkspaceReading,
         },
+        pinned_source::PinnedSource,
         reporting::RunKind,
     },
     git_names::Commit,
     git_seeding::{
-        a_bare_origin_and_its_clone, a_clone_of, a_commit, a_repository, file_url_of, git,
+        a_bare_origin_and_its_clone, a_clone_of, a_commit, a_repository, file_url_of, git, head_of,
     },
     seeding::Seeding,
     std::{
@@ -251,9 +256,17 @@ impl Fixture {
     }
 
     async fn built(&self, reading: &WorkspaceReading) -> (WorkspaceBuilt, String) {
+        self.built_from(&self.clone(), reading).await
+    }
+
+    async fn built_from(
+        &self,
+        from: &Path,
+        reading: &WorkspaceReading,
+    ) -> (WorkspaceBuilt, String) {
         let reporting = Reporting::opening(RunKind::Apply);
         let build = WorkspaceBuild::of(
-            self.clone(),
+            from.to_path_buf(),
             reading,
             self.profile.clone(),
             reading.members.keys().cloned(),
@@ -382,6 +395,125 @@ fn a_profile_the_workspace_does_not_define_is_the_builds_failure_in_cargos_words
                 refusal.contains("profile `nonesuch` is not defined"),
                 "{refusal}"
             );
+        },
+    );
+}
+
+fn saying(word: &str) -> String {
+    format!("fn main() {{ println!(\"{word}\"); }}\n")
+}
+
+fn checkout_declared_from(directory: &Path) -> PathBuf {
+    let source = PinnedSource::in_a_checkout(
+        &AbsoluteDirectory::of(directory.to_path_buf()).expect("an absolute directory"),
+    )
+    .expect("a source inside a checkout");
+    resolved(vec![(source.location(), of_the_source())]).workspaces[0].clone_directory()
+}
+
+async fn assert_only_the_upstream_is_built(
+    fixture: &mut Fixture,
+    checkout: &Path,
+    upstream: &Commit,
+) {
+    let reporter = checkout.join("crates/reporter/src/main.rs");
+    let unpushed = a_commit(&mut fixture.seeding)
+        .holding("crates/reporter/src/main.rs", &saying("unpushed"))
+        .made_in(checkout);
+    fs::write(&reporter, saying("uncommitted")).expect("an edit");
+    let branch = branch_of(checkout);
+
+    let declared = checkout_declared_from(&checkout.join("crates"));
+    let reading = workspace_read_from(&declared);
+    let (built, log) = fixture.built_from(&declared, &reading).await;
+    place_all(&built, &fixture.bin("placed"));
+    fixture
+        .installed("reporter", &declared, &reading)
+        .await
+        .expect("the reporter installed");
+
+    let source = WorkspaceSource::of(declared, reading.revision.clone())
+        .expect("a checkout directory with a name");
+    assert_eq!(
+        (
+            &reading.revision,
+            head_of(&source.directory(&fixture.build_cache())),
+            what_the_reporter_says(&fixture.bin("placed")),
+            what_the_reporter_says(&fixture.bin("bin")),
+        ),
+        (
+            upstream,
+            upstream.clone(),
+            "pushed".to_owned(),
+            "pushed".to_owned()
+        ),
+        "{log}"
+    );
+    assert_eq!(
+        (
+            head_of(checkout),
+            branch_of(checkout),
+            fs::read_to_string(&reporter).expect("the edit"),
+        ),
+        (unpushed, branch, saying("uncommitted"))
+    );
+}
+
+fn branch_of(checkout: &Path) -> String {
+    git(checkout, &["symbolic-ref", "HEAD"])
+}
+
+#[test]
+fn only_what_a_checkouts_upstream_holds_is_built_and_the_checkout_stays_as_it_was() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "only_what_a_checkouts_upstream_holds_is_built_and_the_checkout_stays_as_it_was",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            fixture.write("crates/reporter/src/main.rs", &saying("pushed"));
+            let upstream = fixture.publish().revision;
+            let checkout = fixture.clone();
+
+            assert_only_the_upstream_is_built(&mut fixture, &checkout, &upstream).await;
+        },
+    );
+}
+
+#[test]
+fn a_linked_worktree_is_built_at_the_upstream_of_the_branch_it_has_checked_out() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_linked_worktree_is_built_at_the_upstream_of_the_branch_it_has_checked_out",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            fixture.write("crates/reporter/src/main.rs", &saying("pushed"));
+            let upstream = fixture.publish().revision;
+            let linked = fixture.scratch.path().join("linked");
+            git(
+                &fixture.clone(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    "--track",
+                    "-b",
+                    "lane",
+                    &linked.display().to_string(),
+                    "origin/main",
+                ],
+            );
+            fixture.write("crates/reporter/src/main.rs", &saying("main moved on"));
+            fixture.publish();
+            git(
+                &fixture.clone(),
+                &["update-ref", "refs/remotes/origin/lane", upstream.as_str()],
+            );
+            git(
+                &linked,
+                &["branch", "--quiet", "--set-upstream-to", "origin/lane"],
+            );
+
+            assert_only_the_upstream_is_built(&mut fixture, &linked, &upstream).await;
         },
     );
 }
