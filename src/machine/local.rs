@@ -25,7 +25,7 @@ use {
             placing::{RunningImages, failure_after},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_names,
-            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{TrackedWorkspace, WorkspaceReadFailure},
         },
         prerequisite::gh_within,
         reporting::{ObjectsReceived, RunReport, entry_of_this_task},
@@ -966,7 +966,7 @@ impl ReadMachine for LocalMachine<'_> {
     fn read_cargo_workspace(
         &self,
         repository_path: &Path,
-    ) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
+    ) -> Result<Option<TrackedWorkspace>, WorkspaceReadFailure> {
         workspace::read(repository_path, &self.cargo_home, self.report)
     }
 

@@ -1,8 +1,9 @@
 use {
-    cargo_workspace::{Fingerprint, LoadRefusal, LockRefusal},
+    cargo_workspace::{Fingerprint, LoadRefusal, LockRefusal, MetadataUnreadable},
     configuration::{BinaryName, PackageName},
     git_names::Commit,
     git_reading::{OffBranch, Presence, Unreadable, Why},
+    machine_manifest_document::{Host, MemberHosts},
     std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
@@ -26,6 +27,33 @@ pub struct WorkspaceReading {
     pub members: BTreeMap<PackageName, MemberReading>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackedMember {
+    pub hosts: MemberHosts,
+    pub reading: MemberReading,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackedWorkspace {
+    pub revision: Commit,
+    pub members: BTreeMap<PackageName, TrackedMember>,
+}
+
+impl TrackedWorkspace {
+    // ADR 0051
+    pub fn on(self, host: Host) -> WorkspaceReading {
+        WorkspaceReading {
+            revision: self.revision,
+            members: self
+                .members
+                .into_iter()
+                .filter(|(_, member)| member.hosts.includes(host))
+                .map(|(crate_name, member)| (crate_name, member.reading))
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum WorkspaceReadFailure {
     #[error("the clone at {clone} could not be read: {error}")]
@@ -40,6 +68,8 @@ pub enum WorkspaceReadFailure {
     NotACommitHere { commit: Commit, presence: Presence },
     #[error("{0}")]
     LoadRefused(#[source] Arc<LoadRefusal>),
+    #[error("{0}")]
+    MetadataRefused(#[source] Arc<MetadataUnreadable>),
     #[error("{0}")]
     LockRefused(#[source] Arc<LockRefusal>),
     #[error("it holds no Cargo.lock at {commit}")]

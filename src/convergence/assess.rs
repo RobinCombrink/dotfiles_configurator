@@ -161,7 +161,9 @@ impl SourceReadings {
         for workspace in &desired_state.workspaces {
             let repository_path = workspace.clone_directory();
             let reading = match machine.read_cargo_workspace(&repository_path) {
-                Ok(reading) => SourceReading::Read(reading),
+                Ok(tracked) => {
+                    SourceReading::Read(tracked.map(|tracked| tracked.on(desired_state.host)))
+                }
                 Err(failure) => SourceReading::Unreadable(UnreadableReason::read_failed(failure)),
             };
             if let SourceReading::Read(Some(reading)) = &reading {

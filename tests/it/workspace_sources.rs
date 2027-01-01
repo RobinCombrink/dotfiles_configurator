@@ -6,7 +6,8 @@ use {
             workspace_at,
         },
         fake_machine::{
-            FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
+            CargoCommand, FakeMachine, dotfiles_repository_path, home_directory_path,
+            repositories_root,
         },
     },
     configuration::{
@@ -24,7 +25,9 @@ use {
         pinned_source::PinnedSource,
         reporting::RunKind,
     },
+    machine_manifest_document::{ListedHosts, MemberHosts},
     std::{
+        collections::BTreeSet,
         fs,
         path::{Path, PathBuf},
     },
@@ -182,6 +185,73 @@ async fn a_checkout_is_judged_at_the_upstream_commit_it_already_holds() {
         ["package cargo reach"],
         "{outcome:?}"
     );
+}
+
+#[tokio::test]
+async fn a_member_of_the_other_host_is_left_out_and_its_binary_is_withdrawn() {
+    let machine = machine_holding(
+        &dotfiles_repository_path(),
+        workspace_at(
+            LAST_KNOWN,
+            &[("stop-gate", "now"), ("local-services", "now")],
+        ),
+    );
+    machine.hold_hosts_of_member(
+        dotfiles_repository_path(),
+        package("local-services"),
+        MemberHosts::from(
+            ListedHosts::try_from(BTreeSet::from([Host::Workstation])).expect("a host listed"),
+        ),
+    );
+    machine.hold_cargo_binary("local-services", format!("local-services {LAST_KNOWN}\n"));
+    let on_a_cloud_host = DesiredState {
+        host: Host::Cloud,
+        ..resolved(vec![(
+            from_the_repository(),
+            CargoWorkspace::from(dotfiles_repository()),
+        )])
+    };
+
+    let change_set = planned(&on_a_cloud_host, &machine).await;
+    let outcome = enacted(
+        &on_a_cloud_host,
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
+
+    assert_eq!(
+        members_among(change_set.changes.iter().map(|change| &change.resource)),
+        ["package cargo stop-gate"],
+        "{change_set}"
+    );
+    assert_eq!(
+        members_among(&change_set.converged),
+        Vec::<String>::new(),
+        "{change_set}"
+    );
+    assert_eq!(
+        members_among(&outcome.work.converged),
+        ["package cargo stop-gate"],
+        "{outcome:?}"
+    );
+    let built_or_installed: Vec<CargoCommand> = machine
+        .cargo_commands()
+        .into_iter()
+        .filter(|command| !matches!(command, CargoCommand::ReapedBuildsExcept(_)))
+        .collect();
+    assert_eq!(
+        built_or_installed,
+        [
+            CargoCommand::Built {
+                clone_directory: dotfiles_repository_path(),
+                revision: commit(LAST_KNOWN),
+                members: BTreeSet::from([package("stop-gate")]),
+            },
+            CargoCommand::Placed(package("stop-gate")),
+        ]
+    );
+    assert!(!machine.holds_cargo_binary("local-services"));
 }
 
 fn a_checkout_of_mallorys_repository() -> TempDir {

@@ -1,6 +1,6 @@
 use {
     crate::declarations::Reporting,
-    configuration::{BuildProfile, PackageName},
+    configuration::{BuildProfile, Host, PackageName},
     dotfiles_configurator::{
         machine::{
             MemberInstall, Placement, UnmovedPrograms, WorkspaceBuild, WorkspaceSource,
@@ -73,6 +73,7 @@ fn workspace_read_from(clone: &Path) -> WorkspaceReading {
     )
     .expect("a workspace that reads")
     .expect("a clone")
+    .on(Host::Workstation)
 }
 
 const STAMPING: &str = r#"

@@ -9,7 +9,7 @@ use {
             MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
         },
         release_reading::{ReleaseReadFailure, ReleaseReading},
-        workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
+        workspace_reading::{TrackedWorkspace, WorkspaceReadFailure},
     },
     anyhow::Result,
     cargo_workspace::Fingerprint,
@@ -367,7 +367,7 @@ pub trait ReadMachine {
     fn read_cargo_workspace(
         &self,
         repository_path: &Path,
-    ) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure>;
+    ) -> Result<Option<TrackedWorkspace>, WorkspaceReadFailure>;
 
     // ADR 0040
     fn read_cargo_workspace_at(

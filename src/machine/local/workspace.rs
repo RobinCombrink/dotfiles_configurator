@@ -2,14 +2,17 @@ use {
     crate::{
         machine::{
             local::clone::{opened, opened_if_cloned},
-            workspace_reading::{MemberReading, WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{
+                MemberReading, TrackedMember, TrackedWorkspace, WorkspaceReadFailure,
+            },
         },
         reporting::RunReport,
     },
     cargo_workspace::{AtCommit, Fingerprint, Member, PinnedRepositories, Workspace},
-    configuration::{BinaryName, PackageName},
+    configuration::PackageName,
     git_names::Commit,
     git_reading::{Presence, Repository, Tracking, Unreadable},
+    machine_manifest_document::{MemberHosts, MemberMetadata},
     std::{
         collections::{BTreeMap, BTreeSet},
         fs, io,
@@ -22,17 +25,36 @@ pub fn read(
     clone: &Path,
     cargo_home: &Path,
     report: &RunReport,
-) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
+) -> Result<Option<TrackedWorkspace>, WorkspaceReadFailure> {
     let Some(repository) = readable(clone, opened_if_cloned(clone))? else {
         return Ok(None);
     };
     let revision = tracked_commit_of(clone, &repository)?;
-    let members = members_at(clone, &repository, &revision, cargo_home, report)?
-        .into_iter()
-        .map(|installed| (installed.name, installed.reading))
-        .collect();
+    let workspace = workspace_at(clone, &repository, &revision)?;
+    let members_and_their_hosts = workspace
+        .members()
+        .map(|member| Ok((member, hosts_of(member)?)))
+        .collect::<Result<Vec<_>, WorkspaceReadFailure>>()?;
+    let members = installed_members_among(
+        members_and_their_hosts,
+        &workspace,
+        &revision,
+        cargo_home,
+        report,
+    )?
+    .into_iter()
+    .map(|(name, hosts, reading)| (name, TrackedMember { hosts, reading }))
+    .collect();
 
-    Ok(Some(WorkspaceReading { revision, members }))
+    Ok(Some(TrackedWorkspace { revision, members }))
+}
+
+fn hosts_of(member: &Member) -> Result<MemberHosts, WorkspaceReadFailure> {
+    let metadata: MemberMetadata = member
+        .metadata()
+        .map_err(|refusal| WorkspaceReadFailure::MetadataRefused(Arc::new(refusal)))?
+        .unwrap_or_default();
+    Ok(metadata.dotfiles_configurator.hosts)
 }
 
 pub fn read_at(
@@ -42,11 +64,15 @@ pub fn read_at(
     report: &RunReport,
 ) -> Result<BTreeMap<PackageName, Fingerprint>, WorkspaceReadFailure> {
     let repository = readable(clone, opened(clone))?;
+    let workspace = workspace_at(clone, &repository, commit)?;
 
-    Ok(members_at(clone, &repository, commit, cargo_home, report)?
-        .into_iter()
-        .map(|installed| (installed.name, installed.reading.desired))
-        .collect())
+    let members = workspace.members().map(|member| (member, ()));
+    Ok(
+        installed_members_among(members, &workspace, commit, cargo_home, report)?
+            .into_iter()
+            .map(|(name, (), reading)| (name, reading.desired))
+            .collect(),
+    )
 }
 
 pub fn resolve_commit(clone: &Path, commit: &Commit) -> Result<Presence, Unreadable> {
@@ -76,19 +102,13 @@ fn tracked_commit_of(
     }
 }
 
-struct InstalledMember {
-    name: PackageName,
-    reading: MemberReading,
-}
-
-fn members_at(
-    clone: &Path,
-    repository: &Repository,
+fn installed_members_among<'workspace, Carried>(
+    members: impl IntoIterator<Item = (&'workspace Member, Carried)>,
+    workspace: &Workspace<AtCommit>,
     commit: &Commit,
     cargo_home: &Path,
     report: &RunReport,
-) -> Result<Vec<InstalledMember>, WorkspaceReadFailure> {
-    let workspace = workspace_at(clone, repository, commit)?;
+) -> Result<Vec<(PackageName, Carried, MemberReading)>, WorkspaceReadFailure> {
     let locked = workspace
         .locked()
         .map_err(|refusal| WorkspaceReadFailure::LockRefused(Arc::new(refusal)))?
@@ -97,14 +117,17 @@ fn members_at(
         })?;
     let pinned = PinnedRepositories::read_by(|commit| fetched_by_cargo(cargo_home, commit));
 
-    let installed = installed_members_of(&workspace)
-        .map(|(member, binaries)| InstalledMember {
-            name: member.name().clone(),
-            reading: MemberReading {
+    let installed = members
+        .into_iter()
+        .map(|(member, carried)| (member, carried, member.binaries()))
+        .filter(|(_, _, binaries)| !binaries.is_empty())
+        .map(|(member, carried, binaries)| {
+            let reading = MemberReading {
                 directory: PathBuf::from(member.directory().as_str()),
                 desired: locked.fingerprint_of(member, &pinned),
                 binaries,
-            },
+            };
+            (member.name().clone(), carried, reading)
         })
         .collect();
     for (pin, fault) in pinned.into_faults() {
@@ -114,15 +137,6 @@ fn members_at(
         ));
     }
     Ok(installed)
-}
-
-fn installed_members_of(
-    workspace: &Workspace<AtCommit>,
-) -> impl Iterator<Item = (&Member, BTreeSet<BinaryName>)> {
-    workspace
-        .members()
-        .map(|member| (member, member.binaries()))
-        .filter(|(_, binaries)| !binaries.is_empty())
 }
 
 fn workspace_at(

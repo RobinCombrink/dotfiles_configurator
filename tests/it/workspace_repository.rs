@@ -1,7 +1,7 @@
 use {
     crate::declarations::Reporting,
     cargo_workspace::Fingerprint,
-    configuration::{BinaryName, PackageName},
+    configuration::{BinaryName, Host, PackageName},
     dotfiles_configurator::{
         machine::{
             clone_reading::CloneReadFailure,
@@ -130,11 +130,16 @@ fn workspace_holding_a_binary_and_a_library() -> TemporaryRepository {
 }
 
 fn read(clone: &Path) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
-    workspace::read(
+    read_on(Host::Workstation, clone)
+}
+
+fn read_on(host: Host, clone: &Path) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
+    let tracked = workspace::read(
         clone,
         &clone.join("no-cargo-home"),
         Reporting::opening(RunKind::Plan).report(),
-    )
+    )?;
+    Ok(tracked.map(|tracked| tracked.on(host)))
 }
 
 fn read_at(
@@ -155,6 +160,76 @@ fn refused(repository: &TemporaryRepository, relative: &str, contents: &str) -> 
     repository.push();
 
     read(repository.path()).unwrap_err().to_string()
+}
+
+fn manifest_listing_hosts(crate_name: &str, hosts: &str) -> String {
+    format!(
+        "[package]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [package.metadata.dotfiles-configurator]\nhosts = {hosts}\n"
+    )
+}
+
+#[test]
+fn a_member_listing_an_unknown_host_refuses_the_workspace_naming_the_member() {
+    for member in ["alpha", "beta"] {
+        let said = refused(
+            &workspace_holding_a_binary_and_a_library(),
+            &format!("tools/{member}/Cargo.toml"),
+            &manifest_listing_hosts(member, "[\"workstation\", \"mainframe\"]"),
+        );
+
+        assert!(
+            said.contains(member) && said.contains("`mainframe`"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_member_is_read_on_the_hosts_it_lists_alone() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    repository.write(
+        "tools/alpha/Cargo.toml",
+        &manifest_listing_hosts("alpha", "[\"workstation\"]"),
+    );
+    repository.commit("alpha is a workstation's");
+    repository.push();
+
+    let members_on = |host| -> Vec<String> {
+        read_on(host, repository.path())
+            .unwrap()
+            .expect("a clone")
+            .members
+            .keys()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        (members_on(Host::Workstation), members_on(Host::Cloud)),
+        (vec!["alpha".to_owned()], Vec::new())
+    );
+}
+
+#[test]
+fn an_older_commit_yields_its_fingerprints_whatever_hosts_its_members_list() {
+    let repository = workspace_holding_a_binary_and_a_library();
+    let fingerprints_listing = |hosts| {
+        repository.write(
+            "tools/alpha/Cargo.toml",
+            &manifest_listing_hosts("alpha", hosts),
+        );
+        let older = repository.commit("alpha lists hosts");
+        read_at(repository.path(), &older)
+            .unwrap()
+            .into_keys()
+            .map(|crate_name| crate_name.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        ["[\"cloud\"]", "[\"mainframe\"]", "[]"].map(fingerprints_listing),
+        [["alpha"]; 3]
+    );
 }
 
 #[test]

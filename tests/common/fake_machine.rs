@@ -37,7 +37,9 @@ use {
             placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
             superseded_name,
-            workspace_reading::{WorkspaceReadFailure, WorkspaceReading},
+            workspace_reading::{
+                TrackedMember, TrackedWorkspace, WorkspaceReadFailure, WorkspaceReading,
+            },
         },
         prerequisite::{SignInStanding, gh_within},
         tool_directory_within,
@@ -45,6 +47,7 @@ use {
     estates::ReadAnswer,
     git_names::Commit,
     git_reading::{Presence, RepositoryFault, Unreadable},
+    machine_manifest_document::MemberHosts,
     reqwest::StatusCode,
     std::{
         cell::RefCell,
@@ -111,6 +114,7 @@ struct MachineState {
     unreadable_releases: BTreeSet<GitHubRepository>,
     cargo_workspaces: BTreeMap<PathBuf, WorkspaceReading>,
     cargo_workspaces_once_deepened: BTreeMap<PathBuf, WorkspaceReading>,
+    hosts_of_members: BTreeMap<(PathBuf, PackageName), MemberHosts>,
     earlier_cargo_workspaces: BTreeMap<(PathBuf, Commit), BTreeMap<PackageName, Fingerprint>>,
     install_records: Vec<InstallRecord>,
     uninstalls_refused: bool,
@@ -354,6 +358,18 @@ impl FakeMachine {
             .borrow_mut()
             .cargo_workspaces
             .insert(repository_path, reading);
+    }
+
+    pub fn hold_hosts_of_member(
+        &self,
+        repository_path: PathBuf,
+        crate_name: PackageName,
+        hosts: MemberHosts,
+    ) {
+        self.state
+            .borrow_mut()
+            .hosts_of_members
+            .insert((repository_path, crate_name), hosts);
     }
 
     pub fn hold_remote_tip(&self, repository_path: PathBuf, reading: WorkspaceReading) {
@@ -1685,6 +1701,7 @@ impl FakeMachine {
             unreadable_releases,
             cargo_workspaces,
             cargo_workspaces_once_deepened,
+            hosts_of_members,
             earlier_cargo_workspaces,
             install_records,
             uninstalls_refused,
@@ -1759,7 +1776,7 @@ impl FakeMachine {
              {silent_applications:?}|\
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
              {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
-             {cargo_workspaces_once_deepened:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
+             {cargo_workspaces_once_deepened:?}|{hosts_of_members:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
              {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|{crates_in_folders:?}|{folder_crates:?}|\
              {published_crates:?}|{crates_io_refusals:?}|{releases:?}|\
@@ -2258,7 +2275,7 @@ impl ReadMachine for FakeMachine {
     fn read_cargo_workspace(
         &self,
         repository_path: &Path,
-    ) -> Result<Option<WorkspaceReading>, WorkspaceReadFailure> {
+    ) -> Result<Option<TrackedWorkspace>, WorkspaceReadFailure> {
         let is_cloned = self.path_exists(&repository_path.join(".git"));
 
         let mut state = self.state.borrow_mut();
@@ -2275,7 +2292,27 @@ impl ReadMachine for FakeMachine {
             });
         }
 
-        Ok(state.cargo_workspaces.get(repository_path).cloned())
+        let Some(held) = state.cargo_workspaces.get(repository_path) else {
+            return Ok(None);
+        };
+        let members = held
+            .members
+            .iter()
+            .map(|(crate_name, reading)| {
+                let hosts = state
+                    .hosts_of_members
+                    .get(&(repository_path.to_path_buf(), crate_name.clone()));
+                let member = TrackedMember {
+                    hosts: hosts.cloned().unwrap_or_default(),
+                    reading: reading.clone(),
+                };
+                (crate_name.clone(), member)
+            })
+            .collect();
+        Ok(Some(TrackedWorkspace {
+            revision: held.revision.clone(),
+            members,
+        }))
     }
 
     fn read_cargo_workspace_at(
