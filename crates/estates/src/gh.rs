@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use clock::{Clock, SystemClock};
+use clock::{Clock, Deadline, SystemClock};
 use secrecy::SecretString;
 
 use crate::{Access, Account, Reach, Reached, Read};
@@ -139,6 +139,14 @@ pub enum TokenRefused {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum TokenUnanswered {
+    #[error(transparent)]
+    Refused(#[from] TokenRefused),
+    #[error("gh had not answered for {account} when its time ran out")]
+    OutOfTime { account: Account },
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum SignInRefused {
     #[error("gh could not be run to sign in: {cause}")]
     NotRun { cause: String },
@@ -175,6 +183,11 @@ pub(crate) enum Attended {
     OutOfTime,
 }
 
+pub(crate) enum Answering {
+    Said(Said),
+    OutOfTime,
+}
+
 pub(crate) struct Started {
     pub(crate) program: PathBuf,
     pub(crate) variables: Vec<(OsString, OsString)>,
@@ -188,6 +201,13 @@ pub(crate) trait Runs: Send + Sync {
         arguments: &[&str],
         token: Option<&SecretString>,
     ) -> Result<Said, String>;
+
+    fn gh_before(
+        &self,
+        started: &Started,
+        arguments: &[&str],
+        deadline: Deadline,
+    ) -> Result<Answering, String>;
 
     fn gh_attended(
         &self,
@@ -244,14 +264,28 @@ impl Gh {
 
     pub fn token<A: Access>(&self, reached: &Reached<A>) -> Result<Token<A>, TokenRefused> {
         let account = reached.account();
-        let said = self.token_said(account)?;
-        if !said.succeeded() {
-            return Err(TokenRefused::NoLogin {
+        token_handed(&self.token_said(account)?, account)
+    }
+
+    pub fn token_before<A: Access>(
+        &self,
+        reached: &Reached<A>,
+        deadline: Deadline,
+    ) -> Result<Token<A>, TokenUnanswered> {
+        let account = reached.account();
+        let answering = self
+            .runs
+            .gh_before(&self.started, &token_arguments(account), deadline)
+            .map_err(|cause| TokenRefused::NotRun {
                 account: account.clone(),
-                complaint: said.standard_error.trim().to_owned(),
-            });
+                cause,
+            })?;
+        match answering {
+            Answering::Said(said) => Ok(token_handed(&said, account)?),
+            Answering::OutOfTime => Err(TokenUnanswered::OutOfTime {
+                account: account.clone(),
+            }),
         }
-        token_in(&said.standard_output, account)
     }
 
     pub fn assess(&self, account: &Account) -> Result<Assessment, TokenRefused> {
@@ -347,18 +381,7 @@ impl Gh {
 
     fn token_said(&self, account: &Account) -> Result<Said, TokenRefused> {
         self.runs
-            .gh(
-                &self.started,
-                &[
-                    "auth",
-                    "token",
-                    "--hostname",
-                    GITHUB_HOST,
-                    "--user",
-                    account.as_declared(),
-                ],
-                None,
-            )
+            .gh(&self.started, &token_arguments(account), None)
             .map_err(|cause| TokenRefused::NotRun {
                 account: account.clone(),
                 cause,
@@ -426,6 +449,27 @@ impl Gh {
 
 fn helper_key(url: &str) -> String {
     format!("credential.{url}.helper")
+}
+
+fn token_arguments(account: &Account) -> [&str; 6] {
+    [
+        "auth",
+        "token",
+        "--hostname",
+        GITHUB_HOST,
+        "--user",
+        account.as_declared(),
+    ]
+}
+
+fn token_handed<A: Access>(said: &Said, account: &Account) -> Result<Token<A>, TokenRefused> {
+    if !said.succeeded() {
+        return Err(TokenRefused::NoLogin {
+            account: account.clone(),
+            complaint: said.standard_error.trim().to_owned(),
+        });
+    }
+    token_in(&said.standard_output, account)
 }
 
 fn login_arguments() -> [&'static str; 6] {

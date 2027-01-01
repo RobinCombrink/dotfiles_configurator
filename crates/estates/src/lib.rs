@@ -17,6 +17,6 @@ pub use estate_file::EstateFile;
 pub use estates::{
     Estates, EstatesRefused, Unloaded, estate_file_within, estates_directory_within,
 };
-pub use gh::{Assessment, Gh, HeldUnread, SignInRefused, Token, TokenRefused};
+pub use gh::{Assessment, Gh, HeldUnread, SignInRefused, Token, TokenRefused, TokenUnanswered};
 pub use persisted_file::{Misfit, Unread};
 pub use signing_in::{Answer, Sought, Unsigned, sign_in};

@@ -145,6 +145,18 @@ impl Runs for Keyring {
         }
     }
 
+    fn gh_before(
+        &self,
+        started: &Started,
+        arguments: &[&str],
+        deadline: Deadline,
+    ) -> Result<Answering, String> {
+        if deadline.passed(SystemClock.instant()) {
+            return Ok(Answering::OutOfTime);
+        }
+        Runs::gh(self, started, arguments, None).map(Answering::Said)
+    }
+
     fn gh_attended(
         &self,
         _started: &Started,
@@ -242,6 +254,59 @@ fn a_reached_accounts_token_is_the_one_gh_holds_for_that_account() {
             reaching.as_declared().to_owned(),
         ]]
     );
+}
+
+fn left(left: Duration) -> Deadline {
+    Deadline::after(SystemClock.instant(), left)
+}
+
+#[test]
+fn a_token_asked_for_before_a_deadline_is_the_one_gh_holds() {
+    let mut seeding = seeding::seeding!();
+    let reaching = account(&mut seeding);
+    let held = token(&mut seeding);
+    let keyring = Keyring::default().holding(&reaching, &held, true);
+
+    let token = keyring
+        .gh()
+        .token_before(&reached_for_a_write(&reaching), left(DEADLINE))
+        .expect("a held token");
+
+    assert_eq!(token.secret().expose_secret(), held);
+}
+
+#[test]
+fn a_token_gh_does_not_hold_before_a_deadline_is_refused_as_any_other() {
+    let mut seeding = seeding::seeding!();
+    let reaching = account(&mut seeding);
+
+    let refusal = Keyring::default()
+        .gh()
+        .token_before(&reached_for_a_write(&reaching), left(DEADLINE))
+        .expect_err("no token held");
+
+    let TokenUnanswered::Refused(TokenRefused::NoLogin { account, .. }) = refusal else {
+        panic!("a missing token was refused as {refusal}");
+    };
+    assert_eq!(account, reaching);
+}
+
+#[test]
+fn a_token_gh_has_not_handed_over_by_the_deadline_is_told_apart_from_a_refusal() {
+    let mut seeding = seeding::seeding!();
+    let reaching = account(&mut seeding);
+    let held = token(&mut seeding);
+    let keyring = Keyring::default().holding(&reaching, &held, true);
+
+    let late = keyring
+        .gh()
+        .token_before(&reached_for_a_write(&reaching), left(Duration::ZERO))
+        .expect_err("no time was left");
+
+    let TokenUnanswered::OutOfTime { account } = late else {
+        panic!("a late answer was refused as {late}");
+    };
+    assert_eq!(account, reaching);
 }
 
 #[test]

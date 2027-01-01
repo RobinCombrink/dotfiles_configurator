@@ -27,6 +27,7 @@ thiserror.workspace = true
 [dev-dependencies]
 chrono = { workspace = true, features = ["std"] }
 clock = { path = "../../shared/clock", features = ["fake"] }
+estates = { path = ".", features = ["fake"] }
 proptest.workspace = true
 seeding = { path = "../../shared/seeding" }
 tempfile.workspace = true

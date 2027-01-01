@@ -1,5 +1,7 @@
 use std::{
-    process::{Child, Command},
+    io::{self, Read},
+    process::{Child, Command, Stdio},
+    thread::{self, JoinHandle},
     time::Duration,
 };
 
@@ -11,7 +13,7 @@ use child_answer::{
 use clock::{Clock, Deadline};
 use secrecy::{ExposeSecret, SecretString};
 
-use super::{Attended, Runs, Said, Started};
+use super::{Answering, Attended, Runs, Said, Started};
 
 const TOKEN_VARIABLES: [&str; 4] = [
     "GH_TOKEN",
@@ -88,6 +90,49 @@ fn said_by(command: &mut Command) -> Result<Said, String> {
     })
 }
 
+fn read_aside(source: Option<impl Read + Send + 'static>) -> JoinHandle<io::Result<Vec<u8>>> {
+    thread::spawn(move || {
+        let mut read = Vec::new();
+        if let Some(mut source) = source {
+            source.read_to_end(&mut read)?;
+        }
+        Ok(read)
+    })
+}
+
+fn all_read(reading: JoinHandle<io::Result<Vec<u8>>>) -> Result<Vec<u8>, String> {
+    reading
+        .join()
+        .map_err(|_| "its answer could not be read".to_owned())?
+        .map_err(|cause| cause.to_string())
+}
+
+fn answering_before(
+    command: &mut Command,
+    clock: &impl Clock,
+    deadline: Deadline,
+) -> Result<Answering, String> {
+    let Some(within) = deadline.remaining(clock.instant()) else {
+        return Ok(Answering::OutOfTime);
+    };
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = spawn_attached(command).map_err(|could_not_ask| could_not_ask.to_string())?;
+    let output = read_aside(child.stdout.take());
+    let error = read_aside(child.stderr.take());
+    if let Attended::OutOfTime = attended_within(&mut child, clock, within)? {
+        return Ok(Answering::OutOfTime);
+    }
+    let status = child.wait().map_err(|cause| cause.to_string())?;
+    Ok(Answering::Said(Said {
+        code: status.code(),
+        standard_output: all_read(output)?,
+        standard_error: String::from_utf8_lossy(&all_read(error)?).trim().to_owned(),
+    }))
+}
+
 impl<C: Clock> Runs for Processes<C> {
     fn gh(
         &self,
@@ -101,6 +146,17 @@ impl<C: Clock> Runs for Processes<C> {
             command.env(HANDED_TOKEN, token.expose_secret());
         }
         said_by(&mut command)
+    }
+
+    fn gh_before(
+        &self,
+        started: &Started,
+        arguments: &[&str],
+        deadline: Deadline,
+    ) -> Result<Answering, String> {
+        let mut command = gh_command(started, arguments);
+        without_a_console_window(&mut command);
+        answering_before(&mut command, &self.clock, deadline)
     }
 
     fn gh_attended(
