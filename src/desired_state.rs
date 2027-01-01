@@ -241,7 +241,7 @@ impl<T> Resolved<T> {
 
 impl ResolvedWorkspace {
     pub fn resolves_alike(&self, other: &Self) -> bool {
-        self.value.resolves_alike(&other.value) && self.origin.files_root == other.origin.files_root
+        self.value.resolves_alike(&other.value)
     }
 
     pub fn source(&self) -> &SourceTree {

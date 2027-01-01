@@ -568,6 +568,60 @@ async fn a_dead_link_into_the_checkout_of_a_source_declaring_nothing_is_withdraw
 }
 
 #[tokio::test]
+async fn a_dead_link_into_the_checkout_of_a_source_declaring_a_workspace_another_declares_is_withdrawn()
+ {
+    let withdrawn = links_withdrawn_beside_a_declared_one(
+        vec![CargoWorkspace::from(dotfiles_repository())],
+        &elsewhere().join("gone"),
+    )
+    .await;
+
+    assert_eq!(withdrawn, [dead_link_into_the_checkout_elsewhere()]);
+}
+
+#[tokio::test]
+async fn one_workspace_declared_from_a_repository_and_from_a_checkout_is_one_workspace() {
+    let machine = machine_holding(
+        &dotfiles_repository_path(),
+        workspace_at(LAST_KNOWN, &[("stop-gate", "never installed")]),
+    );
+    let from_the_checkout_elsewhere = (
+        SourceLocation::Checkout(absolute(&elsewhere())),
+        CargoWorkspace::from(dotfiles_repository()),
+    );
+
+    for declared_in_the_repository in [CargoWorkspace::from(dotfiles_repository()), of_the_source()]
+    {
+        let of_the_repository = (from_the_repository(), declared_in_the_repository);
+        for declared in [
+            vec![
+                of_the_repository.clone(),
+                from_the_checkout_elsewhere.clone(),
+            ],
+            vec![
+                from_the_checkout_elsewhere.clone(),
+                of_the_repository.clone(),
+            ],
+        ] {
+            let desired_state = resolved(declared);
+            let sources: Vec<&SourceTree> = desired_state
+                .workspaces
+                .iter()
+                .map(ResolvedWorkspace::source)
+                .collect();
+            assert_eq!(sources, [&the_clone()]);
+
+            let change_set = planned(&desired_state, &machine).await;
+            assert_eq!(
+                members_among(change_set.changes.iter().map(|change| &change.resource)),
+                ["package cargo stop-gate"],
+                "{change_set}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_dead_link_outside_every_applied_configurations_repository_is_left_alone() {
     let withdrawn = links_withdrawn_beside_a_declared_one(
         Vec::new(),
