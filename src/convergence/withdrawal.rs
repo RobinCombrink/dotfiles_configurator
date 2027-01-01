@@ -38,11 +38,8 @@ impl InstallRecord {
         let Ok(url) = Url::parse(&self.source) else {
             return false;
         };
-        let path = url.path().trim_matches('/');
-        let path = path.strip_suffix(".git").unwrap_or(path);
 
-        url.host_str() == Some("github.com")
-            && path.eq_ignore_ascii_case(&format!("{}/{}", repository.owner, repository.repository))
+        url.host_str() == Some("github.com") && repository.is_at_url_path(url.path())
     }
 }
 

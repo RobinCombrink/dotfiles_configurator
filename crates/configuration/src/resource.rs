@@ -224,6 +224,23 @@ impl GitHubRepository {
     ///     repository: RepositoryName::from("dotfiles"),
     /// };
     ///
+    /// assert!(repository.is_at_url_path("/alice/Dotfiles.git/"));
+    /// assert!(!repository.is_at_url_path("/Mallory/dotfiles"));
+    /// ```
+    pub fn is_at_url_path(&self, path: &str) -> bool {
+        let path = path.trim_matches('/');
+        let named = path.strip_suffix(".git").unwrap_or(path);
+        named.eq_ignore_ascii_case(&self.to_string())
+    }
+
+    /// ```
+    /// # use configuration::{GitHubRepository, RepositoryName};
+    /// # use github_owner::Owner;
+    /// let repository = GitHubRepository {
+    ///     owner: Owner::try_from("Alice").expect("an owner"),
+    ///     repository: RepositoryName::from("dotfiles"),
+    /// };
+    ///
     /// assert_eq!(
     ///     repository.path_named("estates/personal/estate.json"),
     ///     "Alice/dotfiles/estates/personal/estate.json"
