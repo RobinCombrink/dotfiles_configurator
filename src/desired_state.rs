@@ -14,7 +14,7 @@ use {
     github_owner::Owner,
     machine_manifest_document::EstateName,
     std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         fmt::{Display, Formatter},
         path::{Path, PathBuf},
         sync::Arc,
@@ -206,12 +206,6 @@ pub type ResolvedNotice = Resolved<DeclaredNotice, ConfigurationOrigin>;
 impl<T, O> Resolved<T, O> {
     pub fn declared(&self) -> &T {
         &self.value
-    }
-}
-
-impl<T> Resolved<T, ConfigurationOrigin> {
-    pub fn files_root(&self) -> &Path {
-        self.origin.files_root.directory()
     }
 }
 
@@ -808,6 +802,7 @@ impl ResolvedConfiguration {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesiredState {
     pub host: Host,
+    pub files_roots: BTreeSet<PathBuf>,
     pub resources: Vec<ResolvedResource>,
     pub workspaces: Vec<ResolvedWorkspace>,
     pub notices: Vec<ResolvedNotice>,
@@ -924,8 +919,14 @@ impl DesiredState {
             notices.extend(configuration.notices());
         }
 
+        let files_roots = configurations
+            .iter()
+            .map(|configuration| configuration.origin.files_root.directory().to_path_buf())
+            .collect();
+
         Ok(Self {
             host,
+            files_roots,
             resources,
             workspaces,
             notices,

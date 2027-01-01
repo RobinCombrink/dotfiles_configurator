@@ -7,12 +7,13 @@ use {
         },
         fake_machine::{
             CargoCommand, FakeMachine, dotfiles_repository_path, home_directory_path,
-            repositories_root,
+            repositories_root, repositories_root_path,
         },
     },
     configuration::{
         BUILD_GENERATION, BinaryName, BuildProfile, CargoWorkspace, Configuration,
-        ConfigurationName, Host, Identity, Labels, MachineClass, Selector, WorkspaceRepository,
+        ConfigurationName, Host, Identity, Labels, LinkSource, MachineClass, Resource, Selector,
+        Symlink, WorkspaceRepository,
     },
     dotfiles_configurator::{
         configuration_source::{AbsoluteDirectory, load_desired_state},
@@ -74,10 +75,21 @@ fn from_the_checkout() -> SourceLocation {
 }
 
 pub fn resolved(declared: Vec<(SourceLocation, CargoWorkspace)>) -> DesiredState {
+    resolved_among(
+        declared
+            .into_iter()
+            .map(|(location, workspace)| (location, vec![workspace], Vec::new()))
+            .collect(),
+    )
+}
+
+fn resolved_among(
+    declared: Vec<(SourceLocation, Vec<CargoWorkspace>, Vec<Resource>)>,
+) -> DesiredState {
     let configurations = declared
         .into_iter()
         .enumerate()
-        .map(|(position, (location, workspace))| {
+        .map(|(position, (location, workspaces, resources))| {
             ResolvedConfiguration::read(
                 ConfigurationName::from(format!("{position}.dotconfig.json")),
                 Configuration {
@@ -85,8 +97,8 @@ pub fn resolved(declared: Vec<(SourceLocation, CargoWorkspace)>) -> DesiredState
                     applies_to: Selector::default(),
                     estate: None,
                     slots_per_bank: None,
-                    workspaces: vec![workspace],
-                    resources: Vec::new(),
+                    workspaces,
+                    resources,
                     notices: Vec::new(),
                 },
                 location,
@@ -491,6 +503,79 @@ async fn a_built_member_that_cannot_be_placed_fails_naming_its_workspace() {
         dotfiles_repository_path().display()
     );
     assert!(error.to_string().contains(&workspace), "{error:#}");
+}
+
+fn elsewhere() -> PathBuf {
+    repositories_root_path().join("elsewhere")
+}
+
+async fn links_withdrawn_beside_a_declared_one(
+    declared_elsewhere: Vec<CargoWorkspace>,
+    target: &Path,
+) -> Vec<Withdrawal> {
+    let machine = machine_holding(
+        &dotfiles_repository_path(),
+        workspace_at(LAST_KNOWN, &[("stop-gate", "now")]),
+    );
+    machine.add_link(link_directory().join("dead"), target.to_path_buf());
+    let declared_link = Resource::Symlink(Symlink {
+        source: LinkSource::DotfilesRepository(PathBuf::from("nvim")),
+        link_path: link_directory().join("nvim"),
+    });
+
+    let change_set = planned(
+        &resolved_among(vec![
+            (
+                from_the_repository(),
+                vec![CargoWorkspace::from(dotfiles_repository())],
+                vec![declared_link],
+            ),
+            (
+                SourceLocation::Checkout(absolute(&elsewhere())),
+                declared_elsewhere,
+                Vec::new(),
+            ),
+        ]),
+        &machine,
+    )
+    .await;
+
+    change_set
+        .withdrawals
+        .into_iter()
+        .filter(|withdrawal| matches!(withdrawal, Withdrawal::Unlink { .. }))
+        .collect()
+}
+
+fn link_directory() -> PathBuf {
+    home_directory_path().join(".config")
+}
+
+fn dead_link_into_the_checkout_elsewhere() -> Withdrawal {
+    Withdrawal::Unlink {
+        link_path: link_directory().join("dead"),
+        target: elsewhere().join("gone"),
+        repository: elsewhere(),
+    }
+}
+
+#[tokio::test]
+async fn a_dead_link_into_the_checkout_of_a_source_declaring_nothing_is_withdrawn() {
+    let withdrawn =
+        links_withdrawn_beside_a_declared_one(Vec::new(), &elsewhere().join("gone")).await;
+
+    assert_eq!(withdrawn, [dead_link_into_the_checkout_elsewhere()]);
+}
+
+#[tokio::test]
+async fn a_dead_link_outside_every_applied_configurations_repository_is_left_alone() {
+    let withdrawn = links_withdrawn_beside_a_declared_one(
+        Vec::new(),
+        &repositories_root_path().join("undeclared").join("gone"),
+    )
+    .await;
+
+    assert_eq!(withdrawn, []);
 }
 
 async fn refusal_of(declared: Vec<(SourceLocation, CargoWorkspace)>) -> ConflictingClaims {

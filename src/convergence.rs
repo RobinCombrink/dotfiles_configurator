@@ -584,33 +584,23 @@ fn planned_unlinks(
             _ => None,
         })
         .collect();
-    let repositories: BTreeSet<PathBuf> =
+    let linked_into =
         desired_state
             .resources
             .iter()
-            .filter_map(|resource| resource.files_root().map(std::path::Path::to_path_buf))
-            .chain(desired_state.resources.iter().filter_map(
-                |resource| match resource.declared() {
-                    Resource::Symlink(Symlink {
-                        source: LinkSource::DeclaredRepository(within),
-                        ..
-                    }) => resource.clone_directory(&within.repository),
-                    _ => None,
-                },
-            ))
-            .chain(
-                desired_state
-                    .workspaces
-                    .iter()
-                    .map(|workspace| workspace.files_root().to_path_buf()),
-            )
-            .chain(
-                desired_state
-                    .notices
-                    .iter()
-                    .map(|notice| notice.files_root().to_path_buf()),
-            )
-            .collect();
+            .filter_map(|resource| match resource.declared() {
+                Resource::Symlink(Symlink {
+                    source: LinkSource::DeclaredRepository(within),
+                    ..
+                }) => resource.clone_directory(&within.repository),
+                _ => None,
+            });
+    let repositories: BTreeSet<PathBuf> = desired_state
+        .files_roots
+        .iter()
+        .cloned()
+        .chain(linked_into)
+        .collect();
 
     dangling_links(
         declared_links.iter().map(PathBuf::as_path),
