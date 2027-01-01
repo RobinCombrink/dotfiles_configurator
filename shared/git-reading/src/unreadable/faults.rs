@@ -105,6 +105,7 @@ faults_of_reading_an_object!(
     MergeBaseFault,
     TreeFault,
     EntryFault,
+    RawEntriesFault,
 );
 
 macro_rules! faults_of_the_store_alone {

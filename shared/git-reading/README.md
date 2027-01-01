@@ -50,7 +50,8 @@ if let Some(head) = repository.resolve(&Revision::Head)?
   path it points at.
 - `Tree::entry` answers what one path holds, a directory included, with its object id.
 - `Tree::entries` lists every path beneath the tree, directories included, as
-  `git ls-tree -r -t` does.
+  `git ls-tree -r -t` does, and is unreadable where one of them is not UTF-8.
+- `Tree::raw_entries` lists the same paths as the bytes git stores, whatever their encoding.
 - `Tree::diff` names every path that changed between two trees, as `git diff-tree -r` does:
   directories are left out and a rename is one path removed and one added.
 

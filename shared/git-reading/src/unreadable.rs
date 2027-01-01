@@ -11,7 +11,7 @@ use crate::tree_id::TreeId;
 pub(crate) use faults::ObjectFault;
 pub use faults::{
     ComparisonError, DifferenceFault, EntriesFault, EntryFault, HeadFault, MergeBaseFault,
-    PresenceFault, ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault,
+    PresenceFault, RawEntriesFault, ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault,
     ShallownessFault, StoreError, TreeFault, UpstreamFault,
 };
 
@@ -91,6 +91,10 @@ pub enum Unreadable {
         of: TreeId,
         fault: EntriesFault,
     },
+    RawEntries {
+        of: TreeId,
+        fault: RawEntriesFault,
+    },
     Difference {
         from: TreeId,
         to: TreeId,
@@ -113,6 +117,7 @@ impl Unreadable {
             Unreadable::Tree { fault, .. } => fault,
             Unreadable::Entry { fault, .. } => fault,
             Unreadable::Entries { fault, .. } => fault,
+            Unreadable::RawEntries { fault, .. } => fault,
             Unreadable::Difference { fault, .. } => fault,
         }
     }
@@ -142,7 +147,9 @@ impl fmt::Display for Unreadable {
             Unreadable::Entry { at, beneath, .. } => {
                 write!(formatter, "the entry at {at} in the tree {beneath}")
             }
-            Unreadable::Entries { of, .. } => write!(formatter, "the entries of the tree {of}"),
+            Unreadable::Entries { of, .. } | Unreadable::RawEntries { of, .. } => {
+                write!(formatter, "the entries of the tree {of}")
+            }
             Unreadable::Difference { from, to, .. } => {
                 write!(formatter, "the difference from the tree {from} to {to}")
             }

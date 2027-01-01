@@ -9,7 +9,9 @@ use gix::traverse;
 use crate::Repository;
 use crate::entry::{Change, Entry, ObjectId};
 use crate::tree_id::TreeId;
-use crate::unreadable::{ComparisonError, DifferenceFault, EntriesFault, EntryFault, Unreadable};
+use crate::unreadable::{
+    ComparisonError, DifferenceFault, EntriesFault, EntryFault, RawEntriesFault, Unreadable,
+};
 
 /// A commit's tree, readable only while its repository is open.
 ///
@@ -65,6 +67,17 @@ impl Tree<'_> {
         })
     }
 
+    pub fn raw_entries(&self) -> Result<BTreeMap<Vec<u8>, Entry>, Unreadable> {
+        let recorded = self.recorded().map_err(|error| Unreadable::RawEntries {
+            of: self.id(),
+            fault: self.repository.met::<RawEntriesFault>(error),
+        })?;
+        Ok(recorded
+            .into_iter()
+            .map(|entry| (entry.filepath.into(), Entry::of(entry.mode, entry.oid)))
+            .collect())
+    }
+
     pub fn diff(&self, to: &Tree<'_>) -> Result<BTreeMap<String, Change>, Unreadable> {
         self.changes_to(to).map_err(|fault| Unreadable::Difference {
             from: self.id(),
@@ -110,17 +123,20 @@ impl Tree<'_> {
         Ok(Some(found))
     }
 
-    fn listed(&self) -> Result<BTreeMap<String, Entry>, EntriesFault> {
+    fn recorded(&self) -> gix::Result<Vec<traverse::tree::recorder::Entry>> {
         let mut recorder = traverse::tree::Recorder::default();
         traverse::tree::breadthfirst(
             TreeRefIter::from_bytes(&self.read.data, self.read.id.kind()),
             traverse::tree::breadthfirst::State::default(),
             &self.repository.opened,
             &mut recorder,
-        )
-        .map_err(|error| self.repository.met::<EntriesFault>(error))?;
-        recorder
-            .records
+        )?;
+        Ok(recorder.records)
+    }
+
+    fn listed(&self) -> Result<BTreeMap<String, Entry>, EntriesFault> {
+        self.recorded()
+            .map_err(|error| self.repository.met::<EntriesFault>(error))?
             .into_iter()
             .map(|entry| Ok((path_of(entry.filepath)?, Entry::of(entry.mode, entry.oid))))
             .collect::<Result<_, FromUtf8Error>>()

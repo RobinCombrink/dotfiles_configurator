@@ -431,18 +431,41 @@ fn a_directory_emptied_into_a_tree_never_stored_is_its_files_removed() {
     );
 }
 
+#[track_caller]
+fn a_tree_naming_one_path_in_no_utf_8(repository: &Path, blob: &ObjectId) -> String {
+    let mut tree = b"100644 \xff.txt\0".to_vec();
+    tree.extend_from_slice(blob.0.as_bytes());
+    stored(
+        repository,
+        &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
+        &tree,
+    )
+}
+
+#[test]
+fn a_path_that_is_not_utf_8_is_a_raw_entry_named_by_its_bytes() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let at = repository.path();
+    let blob = object(&blob_of(at, "one\n"));
+    let commit = commit_of_tree(at, &a_tree_naming_one_path_in_no_utf_8(at, &blob));
+
+    let opened = Repository::open(at).expect("gix opens the repository");
+    let listed = tree_of(&opened, &commit)
+        .raw_entries()
+        .expect("every path is listed");
+
+    assert_eq!(
+        listed,
+        BTreeMap::from([(b"\xff.txt".to_vec(), Entry::Blob(blob))])
+    );
+}
+
 #[test]
 fn a_path_that_is_not_utf_8_is_unreadable_naming_its_bytes() {
     let repository = a_repository(&mut seeding::seeding!());
     let at = repository.path();
     let blob = object(&blob_of(at, "one\n"));
-    let mut tree = b"100644 \xff.txt\0".to_vec();
-    tree.extend_from_slice(blob.0.as_bytes());
-    let stored = stored(
-        at,
-        &["hash-object", "-t", "tree", "-w", "--literally", "--stdin"],
-        &tree,
-    );
+    let stored = a_tree_naming_one_path_in_no_utf_8(at, &blob);
     let commit = commit_of_tree(at, &stored);
 
     let opened = Repository::open(at).expect("gix opens the repository");

@@ -21,6 +21,6 @@ pub use tree::Tree;
 pub use tree_id::{NotATreeId, TreeId};
 pub use unreadable::{
     ComparisonError, DifferenceFault, EntriesFault, EntryFault, HeadFault, MergeBaseFault,
-    PresenceFault, ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault,
+    PresenceFault, RawEntriesFault, ReferenceFault, RemoteUrlFault, RepositoryFault, RevisionFault,
     ShallownessFault, StoreError, TreeFault, Unreadable, UpstreamFault,
 };
