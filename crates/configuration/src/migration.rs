@@ -3,7 +3,7 @@ use {
         Configuration,
         estate::EstateDeclaration,
         generation::{BUILD_GENERATION, Generation},
-        resource::Resource,
+        resource::{GitHubRepository, Resource},
         selector::Selector,
         workspace::CargoWorkspace,
     },
@@ -29,34 +29,22 @@ pub struct OutgoingConfiguration {
     #[serde(default)]
     slots_per_bank: Option<SlotsPerBank>,
     #[serde(default)]
-    workspaces: Vec<CargoWorkspace>,
+    workspaces: Vec<OutgoingWorkspace>,
     #[serde(default)]
     resources: Vec<Resource>,
     #[serde(default)]
     notices: Vec<DeclaredNotice>,
 }
 
-fn without_retired_keys(mut document: Value) -> Value {
-    if let Some(configuration) = document.as_object_mut() {
-        configuration.remove("github_account");
-    }
-
-    let resources = document.get_mut("resources").and_then(Value::as_array_mut);
-    for resource in resources
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object_mut)
-    {
-        if resource.get("kind").and_then(Value::as_str) == Some("repository") {
-            resource.remove("branch");
-        }
-    }
-    document
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutgoingWorkspace {
+    repository: GitHubRepository,
 }
 
 impl OutgoingConfiguration {
     pub fn read(document: Value) -> Result<Self, serde_path_to_error::Error<serde_json::Error>> {
-        serde_path_to_error::deserialize(without_retired_keys(document))
+        serde_path_to_error::deserialize(document)
     }
 
     pub fn migrated(self) -> (Configuration, Generation) {
@@ -66,7 +54,11 @@ impl OutgoingConfiguration {
                 applies_to: self.applies_to,
                 estate: self.estate,
                 slots_per_bank: self.slots_per_bank,
-                workspaces: self.workspaces,
+                workspaces: self
+                    .workspaces
+                    .into_iter()
+                    .map(|workspace| CargoWorkspace::from(workspace.repository))
+                    .collect(),
                 resources: self.resources,
                 notices: self.notices,
             },

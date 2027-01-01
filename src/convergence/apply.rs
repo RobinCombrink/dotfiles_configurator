@@ -29,7 +29,7 @@ use {
     },
     anyhow::{Context, anyhow},
     clock::{Clock, Deadline, SystemClock},
-    configuration::{GitHubRepository, Identity, Migration, Notice, Resource, ResourceKind},
+    configuration::{Identity, Migration, Notice, Resource, ResourceKind, path_folding},
     estates::Account,
     futures::future,
     std::{
@@ -541,17 +541,12 @@ struct Settled<'change, Outcome = Attempted> {
 }
 
 impl<'change> Settled<'change, Reached> {
-    fn deepened(&self) -> Option<&'change GitHubRepository> {
-        let Reached::Attempted(Attempted::Converged) = &self.attempted else {
-            return None;
-        };
-        let (DriftReason::ShallowClone { .. }, ChangeSetResource::Declared(resource)) =
-            (&self.change.reason, &self.change.resource)
-        else {
-            return None;
-        };
-        match resource.declared() {
-            Resource::Repository(clone) => Some(&clone.repository),
+    fn deepened(&self) -> Option<&'change Path> {
+        match (&self.attempted, &self.change.reason) {
+            (
+                Reached::Attempted(Attempted::Converged),
+                DriftReason::ShallowClone { clone_directory },
+            ) => Some(clone_directory),
             _ => None,
         }
     }
@@ -690,12 +685,18 @@ async fn attempt(
             attempted: converge_one(change, readings, machine, report).await,
         });
     }
-    let deepened: Vec<&GitHubRepository> = settled.iter().filter_map(Settled::deepened).collect();
+    let deepened: BTreeSet<String> = settled
+        .iter()
+        .filter_map(Settled::deepened)
+        .map(path_folding::comparable)
+        .collect();
+    let was_deepened =
+        |directory: &Path| -> bool { deepened.contains(&path_folding::comparable(directory)) };
     let (awaiting_the_next_pass, pending): (Vec<_>, Vec<_>) =
         pending
             .into_iter()
             .partition(|(_, change)| match &change.resource {
-                ChangeSetResource::Member(member) => deepened.contains(&member.repository()),
+                ChangeSetResource::Member(member) => was_deepened(&member.clone_directory()),
                 _ => false,
             });
     for (_, change) in awaiting_the_next_pass {
@@ -738,7 +739,7 @@ async fn attempt(
             .filter(|withdrawal| withdrawal.lane() == lane)
             .filter(|withdrawal| !attempted_withdrawals.contains(withdrawal))
             .filter(|withdrawal| match withdrawal {
-                Withdrawal::Remove { workspace, .. } => !deepened.contains(&workspace),
+                Withdrawal::Remove { workspace, .. } => !was_deepened(workspace.directory()),
                 Withdrawal::Untrack { .. } | Withdrawal::Unlink { .. } => true,
             })
             .collect()

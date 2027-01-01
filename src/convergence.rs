@@ -539,9 +539,7 @@ fn planned_withdrawals(
     let mut clones = Vec::new();
     let mut declared = BTreeSet::new();
     for workspace in &desired_state.workspaces {
-        let repository = &workspace.declared().repository;
-        let clone_directory = workspace.clone_directory();
-        match readings.workspace(&clone_directory) {
+        match readings.workspace(&workspace.clone_directory()) {
             Ok(Some(reading)) => {
                 declared.extend(
                     reading
@@ -549,10 +547,7 @@ fn planned_withdrawals(
                         .values()
                         .flat_map(|member| member.binaries.iter().cloned()),
                 );
-                clones.push(DeclaredClone::Read {
-                    workspace: repository.clone(),
-                    clone_directory,
-                });
+                clones.push(DeclaredClone::Read(workspace.source().clone()));
             }
             Ok(None) => {}
             Err(_) => clones.push(DeclaredClone::Unread),
@@ -562,7 +557,7 @@ fn planned_withdrawals(
     let repositories: Vec<GitHubRepository> = desired_state
         .workspaces
         .iter()
-        .map(|workspace| workspace.declared().repository.clone())
+        .filter_map(|workspace| workspace.source().repository().cloned())
         .collect();
     let mut decided = decided(
         unclaimed_binaries(listing, &clones, &declared, machine),

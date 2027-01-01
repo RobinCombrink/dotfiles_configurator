@@ -1,13 +1,13 @@
 use {
     crate::{
         declarations::{
-            Reporting, content_named, declaring, dotfiles_repository, enacted, named_repository,
-            plan,
+            LAST_KNOWN, ON_THE_REMOTE, Reporting, commit, content_named, declaring,
+            dotfiles_repository, enacted, named_repository, package, plan, workspace_at,
         },
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
     clock::{Clock, Deadline, SystemClock},
-    configuration::{BinaryName, CargoWorkspace, PackageName},
+    configuration::CargoWorkspace,
     dotfiles_configurator::{
         confirmation::{Confirm, Confirmation},
         convergence::{
@@ -18,56 +18,16 @@ use {
         currency::SelfReplacement,
         desired_state::DesiredState,
         ending::Convergence,
-        machine::{
-            clone_fetching::{FETCHES_SHARE, FetchFailureCause, FetchLimit},
-            workspace_reading::{MemberReading, WorkspaceReading},
-        },
+        machine::clone_fetching::{FETCHES_SHARE, FetchFailureCause, FetchLimit},
         prerequisite::SigningIn,
         reporting::RunKind,
     },
     estates::{Account, TokenRefused},
-    git_names::Commit,
-    std::{
-        collections::BTreeSet,
-        num::NonZeroUsize,
-        path::{Path, PathBuf},
-        sync::Arc,
-    },
+    std::{num::NonZeroUsize, path::PathBuf, sync::Arc},
 };
 
 const NO_LOGIN: &str = "no oauth token found";
 const INSTALLED_FROM: &str = "1111111111111111111111111111111111111111";
-const LAST_KNOWN: &str = "2222222222222222222222222222222222222222";
-const ON_THE_REMOTE: &str = "3333333333333333333333333333333333333333";
-
-fn commit(named: &str) -> Commit {
-    Commit::try_from(named).expect("a full commit")
-}
-
-fn package(name: &str) -> PackageName {
-    PackageName::try_from(name).expect("a package name")
-}
-
-fn workspace_at(revision: &str, members: &[(&str, &str)]) -> WorkspaceReading {
-    WorkspaceReading {
-        revision: commit(revision),
-        members: members
-            .iter()
-            .map(|(name, content)| {
-                (
-                    package(name),
-                    MemberReading {
-                        directory: Path::new("tools").join(name),
-                        desired: content_named(content),
-                        binaries: BTreeSet::from([
-                            BinaryName::try_from(*name).expect("a binary name")
-                        ]),
-                    },
-                )
-            })
-            .collect(),
-    }
-}
 
 fn machine_with_both_tools_installed(last_known: &[(&str, &str)]) -> FakeMachine {
     let machine = FakeMachine::default();
@@ -91,9 +51,7 @@ fn machine_with_both_tools_installed(last_known: &[(&str, &str)]) -> FakeMachine
 fn of_the_dotfiles_workspace() -> DesiredState {
     declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: dotfiles_repository(),
-        }],
+        vec![CargoWorkspace::from(dotfiles_repository())],
     )
 }
 
@@ -120,9 +78,7 @@ async fn more_clones_than_the_limit_wait_their_turn() {
     let desired_state = declaring(
         Vec::new(),
         (0..7)
-            .map(|nth| CargoWorkspace {
-                repository: named_repository(&format!("Alice/tools-{nth}")),
-            })
+            .map(|nth| CargoWorkspace::from(named_repository(&format!("Alice/tools-{nth}"))))
             .collect(),
     );
     for workspace in &desired_state.workspaces {
@@ -204,12 +160,8 @@ async fn a_workspace_not_cloned_yet_is_named_uncloned_and_not_unfetched() {
     let desired_state = declaring(
         Vec::new(),
         vec![
-            CargoWorkspace {
-                repository: named_repository("Alice/uncloned"),
-            },
-            CargoWorkspace {
-                repository: dotfiles_repository(),
-            },
+            CargoWorkspace::from(named_repository("Alice/uncloned")),
+            CargoWorkspace::from(dotfiles_repository()),
         ],
     );
     let reporting = Reporting::opening(RunKind::Apply);

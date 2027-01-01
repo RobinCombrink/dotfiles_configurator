@@ -4,9 +4,10 @@ use {
             member_currency::{Stamp, stamp_at},
             withdrawal::{Withdrawal, claimed_binary_files},
         },
+        desired_state::SourceTree,
         machine::{INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION},
     },
-    configuration::{BinaryName, GitHubRepository, Notice},
+    configuration::{BinaryName, Notice},
     git_names::Commit,
     git_reading::{Presence, Unreadable},
     std::{
@@ -18,7 +19,7 @@ use {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attribution {
     Attributed {
-        workspace: GitHubRepository,
+        workspace: SourceTree,
         commit: Commit,
     },
     NotInAnyClone {
@@ -30,10 +31,7 @@ pub enum Attribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeclaredClone {
-    Read {
-        workspace: GitHubRepository,
-        clone_directory: PathBuf,
-    },
+    Read(SourceTree),
     Unread,
 }
 
@@ -51,14 +49,10 @@ pub(crate) fn attribution_of(
 
     let mut a_lookup_failed = false;
     for clone in clones {
-        let DeclaredClone::Read {
-            workspace,
-            clone_directory,
-        } = clone
-        else {
+        let DeclaredClone::Read(workspace) = clone else {
             continue;
         };
-        match resolve_commit(clone_directory, commit) {
+        match resolve_commit(workspace.directory(), commit) {
             Ok(Presence::Present) => {
                 return Attribution::Attributed {
                     workspace: workspace.clone(),

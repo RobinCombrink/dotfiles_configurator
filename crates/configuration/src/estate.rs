@@ -2,7 +2,7 @@ use {
     crate::{
         Configuration,
         names::ConfigurationName,
-        resource::{LinkSource, Symlink},
+        resource::{GitHubRepository, LinkSource, Symlink},
     },
     estates::{EstateFile, Estates, EstatesRefused, Misfit},
     github_owner::Owner,
@@ -249,28 +249,35 @@ impl ReadEstate {
     }
 }
 
-impl Configuration {
-    fn owners_its_estate_keys(&self) -> impl Iterator<Item = &Owner> {
-        self.workspaces
+#[derive(Debug, Clone, Copy)]
+pub struct ReadConfiguration<'read> {
+    pub name: &'read ConfigurationName,
+    pub configuration: &'read Configuration,
+    pub read_from: Option<&'read GitHubRepository>,
+    pub estate: Option<&'read ReadEstate>,
+}
+
+impl<'read> ReadConfiguration<'read> {
+    // ADR 0051
+    fn owners_its_estate_keys(&self) -> impl Iterator<Item = &'read Owner> {
+        let read_from = self.read_from;
+        self.configuration
+            .workspaces
             .iter()
-            .map(|workspace| &workspace.repository.owner)
+            .filter_map(move |workspace| workspace.repository.on_github(read_from))
+            .map(|repository| &repository.owner)
     }
 }
 
-pub fn resolve_estates<'configuration>(
+pub fn resolve_estates<'read>(
     repositories_root: &RepositoriesRoot,
-    configurations: impl IntoIterator<
-        Item = (
-            &'configuration ConfigurationName,
-            &'configuration Configuration,
-            Option<&'configuration ReadEstate>,
-        ),
-    >,
+    configurations: impl IntoIterator<Item = ReadConfiguration<'read>>,
 ) -> Result<Estates, EstateConflict> {
     let mut declared_by: BTreeMap<EstateName, &ConfigurationName> = BTreeMap::new();
     let mut estates = Estates::beneath(repositories_root.clone());
 
-    for (name, configuration, estate) in configurations {
+    for read in configurations {
+        let ReadConfiguration { name, estate, .. } = read;
         let Some(estate) = estate else {
             continue;
         };
@@ -282,7 +289,7 @@ pub fn resolve_estates<'configuration>(
             });
         }
 
-        if let Some(owner) = configuration
+        if let Some(owner) = read
             .owners_its_estate_keys()
             .find(|owner| !estate.declares.owners().contains(owner))
         {

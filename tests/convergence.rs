@@ -10,12 +10,12 @@ use {
         Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
         BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
         ConfigurationName, CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice,
-        DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName, Host, Installer,
-        Labels, LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Migration,
-        Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency, PackageName,
-        PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource, Registration,
-        RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry, Selector,
-        Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
+        DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName, GitHubRepository,
+        Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
+        McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
+        PackageName, PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource,
+        Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry,
+        Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
         VariableName, VariableValue, Version, WingetVersion, WithinTheRepository,
     },
     cucumber::{World, given, then, when},
@@ -1471,7 +1471,6 @@ fn outgoing_document(resources: &str) -> String {
         r#"{{
             "version": "{OLDEST_READABLE_GENERATION}",
             "applies_to": {{}},
-            "github_account": "Alice",
             "resources": {resources}
         }}"#
     )
@@ -2076,9 +2075,9 @@ fn cargo_now_holds_crate(world: &mut MachineWorld, crate_name: String, version: 
 
 #[given(expr = "Alice declares the cargo workspace in the dotfiles repository")]
 fn declare_cargo_workspace(world: &mut MachineWorld) {
-    world.workspaces.push(CargoWorkspace {
-        repository: dotfiles_repository(),
-    });
+    world
+        .workspaces
+        .push(CargoWorkspace::from(dotfiles_repository()));
 }
 
 #[given(expr = "the workspace holds the crate {string}")]
@@ -3075,19 +3074,14 @@ fn change_set_reports_blocked(world: &mut MachineWorld, expected: usize) {
 
 #[then(expr = "the change set names the cargo workspace in the dotfiles repository as uncloned")]
 fn change_set_names_the_workspace_as_uncloned(world: &mut MachineWorld) {
-    let uncloned: Vec<&CargoWorkspace> = world
+    let uncloned: Vec<Option<&GitHubRepository>> = world
         .change_set()
         .uncloned
         .iter()
-        .map(|workspace| workspace.declared())
+        .map(|workspace| workspace.source().repository())
         .collect();
 
-    assert_eq!(
-        uncloned,
-        [&CargoWorkspace {
-            repository: dotfiles_repository(),
-        }]
-    );
+    assert_eq!(uncloned, [Some(&dotfiles_repository())]);
 }
 
 #[then(expr = "the change set reports the clone of {string} as shallow")]
@@ -3544,20 +3538,15 @@ fn resources_blocked(world: &mut MachineWorld, expected: usize) {
 
 #[then(expr = "the outcome names the cargo workspace in the dotfiles repository as uncloned")]
 fn outcome_names_the_workspace_as_uncloned(world: &mut MachineWorld) {
-    let uncloned: Vec<&CargoWorkspace> = world
+    let uncloned: Vec<Option<&GitHubRepository>> = world
         .outcome()
         .left
         .uncloned
         .iter()
-        .map(|workspace| workspace.declared())
+        .map(|workspace| workspace.source().repository())
         .collect();
 
-    assert_eq!(
-        uncloned,
-        [&CargoWorkspace {
-            repository: dotfiles_repository(),
-        }]
-    );
+    assert_eq!(uncloned, [Some(&dotfiles_repository())]);
 }
 
 #[then(expr = "the outcome names no workspace as uncloned")]

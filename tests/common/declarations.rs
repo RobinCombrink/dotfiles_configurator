@@ -8,11 +8,12 @@ use {
     },
     cargo_workspace::Fingerprint,
     configuration::{
-        ArchiveEntry, AssetPattern, BUILD_GENERATION, CargoPackage, CargoSource, CargoWorkspace,
-        Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName,
-        GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package, PackageCurrency,
-        RecordedSource, ReleasedBinary, RenderedManifest, RepositoryName, Resource, Selector,
-        SlotsPerBank, VersionWord, WingetPackage, WithinTheRepository,
+        ArchiveEntry, AssetPattern, BUILD_GENERATION, BinaryName, CargoPackage, CargoSource,
+        CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration,
+        EstateName, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
+        PackageCurrency, PackageName, RecordedSource, ReleasedBinary, RenderedManifest,
+        RepositoryName, Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
+        WithinTheRepository,
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
@@ -21,13 +22,17 @@ use {
         convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
-        machine::local::git::{Credential, GitConfiguration},
+        machine::{
+            local::git::{Credential, GitConfiguration},
+            workspace_reading::{MemberReading, WorkspaceReading},
+        },
         prerequisite::{SignInCheck, SigningIn},
         reporting::{RunKind, RunReport, Screen},
     },
     estates::{Estates, ReadAnswer},
+    git_names::Commit,
     std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         hash::{DefaultHasher, Hash, Hasher},
         io::{self, Write},
         num::NonZeroUsize,
@@ -111,6 +116,17 @@ pub async fn plan(
 ) -> anyhow::Result<(ChangeSet, SourceReadings)> {
     let standings = SignInCheck::made_on(machine).standings();
     convergence::plan(desired_state, machine, report, &standings).await
+}
+
+pub async fn planned(desired_state: &DesiredState, machine: &FakeMachine) -> ChangeSet {
+    let (change_set, _) = plan(
+        desired_state,
+        machine,
+        Reporting::opening(RunKind::Plan).report(),
+    )
+    .await
+    .expect("a plan");
+    change_set
 }
 
 pub async fn enacted(
@@ -279,6 +295,38 @@ pub fn content_named(content: &str) -> Fingerprint {
         lock_closure: std::iter::empty().collect(),
         pinned_packages: Vec::new(),
         dependency_subtrees: BTreeMap::new(),
+    }
+}
+
+pub const LAST_KNOWN: &str = "2222222222222222222222222222222222222222";
+pub const ON_THE_REMOTE: &str = "3333333333333333333333333333333333333333";
+
+pub fn commit(named: &str) -> Commit {
+    Commit::try_from(named).expect("a full commit")
+}
+
+pub fn package(name: &str) -> PackageName {
+    PackageName::try_from(name).expect("a package name")
+}
+
+pub fn workspace_at(revision: &str, members: &[(&str, &str)]) -> WorkspaceReading {
+    WorkspaceReading {
+        revision: commit(revision),
+        members: members
+            .iter()
+            .map(|(name, content)| {
+                (
+                    package(name),
+                    MemberReading {
+                        directory: Path::new("tools").join(name),
+                        desired: content_named(content),
+                        binaries: BTreeSet::from([
+                            BinaryName::try_from(*name).expect("a binary name")
+                        ]),
+                    },
+                )
+            })
+            .collect(),
     }
 }
 

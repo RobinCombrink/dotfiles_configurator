@@ -4,6 +4,7 @@ use {
             Lane, UnreadableReason,
             cargo_listing::{InstalledFrom, installed_crates},
         },
+        desired_state::SourceTree,
         machine::{ReadMachine, RecordUntracking, WriteMachine},
         reporting::{Entry, EntryOutcome, RunReport},
     },
@@ -89,7 +90,7 @@ pub enum Withdrawal {
     // ADR 0046
     Remove {
         binary: BinaryName,
-        workspace: GitHubRepository,
+        workspace: SourceTree,
         commit: Commit,
     },
     // ADR 0046

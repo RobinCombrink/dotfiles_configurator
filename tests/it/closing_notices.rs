@@ -150,9 +150,7 @@ fn machine_holding(
 fn applying(machine: &FakeMachine) -> ApplyOutcome {
     let desired_state = declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: dotfiles_repository(),
-        }],
+        vec![CargoWorkspace::from(dotfiles_repository())],
     );
     tokio::runtime::Builder::new_current_thread()
         .build()

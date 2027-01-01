@@ -80,12 +80,7 @@ async fn applying_reported_to(
     machine: &FakeMachine,
     reporting: &Reporting,
 ) -> ApplyOutcome {
-    let desired_state = declaring(
-        resources,
-        vec![CargoWorkspace {
-            repository: dotfiles_repository(),
-        }],
-    );
+    let desired_state = declaring(resources, vec![CargoWorkspace::from(dotfiles_repository())]);
 
     enacted(&desired_state, machine, reporting).await
 }
@@ -180,17 +175,10 @@ async fn the_build_cache_is_reaped_once_before_the_stage_rather_than_per_install
 #[tokio::test]
 async fn reaping_keeps_every_declared_repository_whether_or_not_this_apply_builds_it() {
     let machine = machine_holding_the_workspace(&[("session-mining", never_installed())]);
-    let undrifted = CargoWorkspace {
-        repository: named_repository("Alice/tools"),
-    };
+    let undrifted = CargoWorkspace::from(named_repository("Alice/tools"));
     let desired_state = declaring(
         Vec::new(),
-        vec![
-            CargoWorkspace {
-                repository: dotfiles_repository(),
-            },
-            undrifted,
-        ],
+        vec![CargoWorkspace::from(dotfiles_repository()), undrifted],
     );
 
     enacted(

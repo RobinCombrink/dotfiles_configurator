@@ -118,6 +118,21 @@ name!(
 pub use cargo_names::{BinaryName, PackageName};
 
 name!(
+    #[schemars(
+        description = "The cargo profile a workspace's members are built with. The workspace's \
+                       own Cargo.toml defines every profile but cargo's own, and release is \
+                       built with where none is named."
+    )]
+    BuildProfile
+);
+
+impl Default for BuildProfile {
+    fn default() -> Self {
+        Self("release".to_owned())
+    }
+}
+
+name!(
     #[schemars(description = "The identifier winget knows a package by.")]
     WingetPackageId
 );

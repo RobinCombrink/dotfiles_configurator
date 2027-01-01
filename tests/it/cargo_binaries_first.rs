@@ -1,8 +1,8 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted, plan,
-            winget_package,
+            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted,
+            planned, winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root},
     },
@@ -15,7 +15,7 @@ use {
             ApplyOutcome, Assessment, ChangeSet, HeldReason, Impediment, SourceReadings,
             UnreadableReason, assess, source_reading::ReadFailure,
         },
-        desired_state::{ChangeSetResource, DesiredState},
+        desired_state::ChangeSetResource,
         machine::{
             ReadMachine,
             environment_reading::{RegistryKey, RegistryReadFailure},
@@ -46,17 +46,6 @@ fn a_machine_path_without_cargo_binaries_first(machine: &FakeMachine) {
     machine.hold_user_search_path_entry(machine.binaries_directory());
     machine.hold_user_search_path_entry(machine.cargo_binaries_directory());
     machine.hold_machine_search_path_entry(github_cli());
-}
-
-async fn planned(desired_state: &DesiredState, machine: &FakeMachine) -> ChangeSet {
-    plan(
-        desired_state,
-        machine,
-        Reporting::opening(RunKind::Plan).report(),
-    )
-    .await
-    .unwrap()
-    .0
 }
 
 fn holds_cargo_binaries_first(change_set: &ChangeSet) -> bool {
@@ -115,9 +104,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
     );
     let desired_state = declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: dotfiles_repository(),
-        }],
+        vec![CargoWorkspace::from(dotfiles_repository())],
     );
 
     let change_set = planned(&desired_state, &machine).await;

@@ -70,6 +70,13 @@ impl PinnedSource {
         }
     }
 
+    pub fn repository(&self) -> Option<&GitHubRepository> {
+        match &self.0 {
+            Pin::Checkout { .. } => None,
+            Pin::Commit { repository, .. } => Some(repository),
+        }
+    }
+
     pub(crate) fn pin(&self) -> &Pin {
         &self.0
     }

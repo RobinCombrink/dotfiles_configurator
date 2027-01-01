@@ -2,7 +2,7 @@ use {
     super::*,
     crate::{
         BUILD_GENERATION, CargoWorkspace, GitHubRepository, RepositoryClone, RepositoryName,
-        Resource, Selector,
+        Resource, Selector, WorkspaceRepository,
     },
     std::collections::BTreeSet,
 };
@@ -21,8 +21,17 @@ fn configuration() -> Configuration {
 
 fn building(workspace_owner: &str) -> Configuration {
     let mut configuration = configuration();
+    configuration
+        .workspaces
+        .push(CargoWorkspace::from(repository(workspace_owner, "tools")));
+    configuration
+}
+
+fn building_its_own_source() -> Configuration {
+    let mut configuration = configuration();
     configuration.workspaces.push(CargoWorkspace {
-        repository: repository(workspace_owner, "tools"),
+        repository: WorkspaceRepository::ConfigurationSource,
+        profile: None,
     });
     configuration
 }
@@ -64,13 +73,25 @@ fn configuration_name(position: usize) -> ConfigurationName {
 }
 
 fn resolved(declared: &[(Configuration, Option<ReadEstate>)]) -> Result<Estates, EstateConflict> {
+    resolved_read_from(None, declared)
+}
+
+fn resolved_read_from(
+    read_from: Option<&GitHubRepository>,
+    declared: &[(Configuration, Option<ReadEstate>)],
+) -> Result<Estates, EstateConflict> {
     let names: Vec<ConfigurationName> = (0..declared.len()).map(configuration_name).collect();
     resolve_estates(
         &RepositoriesRoot::try_from(PathBuf::from("/repositories")).expect("a rooted directory"),
         names
             .iter()
             .zip(declared)
-            .map(|(name, (configuration, estate))| (name, configuration, estate.as_ref())),
+            .map(|(name, (configuration, estate))| ReadConfiguration {
+                name,
+                configuration,
+                read_from,
+                estate: estate.as_ref(),
+            }),
     )
 }
 
@@ -134,6 +155,28 @@ fn a_workspace_owner_its_estate_file_does_not_key_is_refused_naming_both() {
             owner: owner("AliceTools"),
             file: estate_file("personal"),
         }
+    );
+}
+
+#[test]
+fn a_workspace_of_the_configuration_source_is_its_owners_and_a_checkouts_is_no_ones() {
+    let declared = [(building_its_own_source(), keying("personal", &["Alice"]))];
+
+    let of_another_owner =
+        resolved_read_from(Some(&repository("Mallory", "dotfiles")), &declared).unwrap_err();
+    let of_a_checkout = resolved_read_from(None, &declared).unwrap();
+
+    assert_eq!(
+        of_another_owner,
+        EstateConflict::OwnerNotKeyed {
+            configuration: configuration_name(0),
+            owner: owner("Mallory"),
+            file: estate_file("personal"),
+        }
+    );
+    assert_eq!(
+        of_a_checkout.owners_of(&estate("personal")),
+        Some(&owners(&["Alice"]))
     );
 }
 

@@ -178,6 +178,10 @@
         }
       ]
     },
+    "BuildProfile": {
+      "description": "The cargo profile a workspace's members are built with. The workspace's own Cargo.toml defines every profile but cargo's own, and release is built with where none is named.",
+      "type": "string"
+    },
     "Candidates": {
       "description": "The locations a path check accepts, at least one. The check is satisfied by any of them.",
       "type": "array",
@@ -234,8 +238,18 @@
     "CargoWorkspace": {
       "type": "object",
       "properties": {
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildProfile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "repository": {
-          "$ref": "#/$defs/GitHubRepository"
+          "$ref": "#/$defs/WorkspaceRepository"
         }
       },
       "additionalProperties": false,
@@ -1048,6 +1062,18 @@
     "WingetVersion": {
       "description": "A version written as winget reports it, such as 2025.1.2.11, and compared whole rather than read as a semantic version.",
       "type": "string"
+    },
+    "WorkspaceRepository": {
+      "description": "The repository the workspace is in: one on GitHub, or the one this configuration is itself read from.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GitHubRepository"
+        },
+        {
+          "type": "string",
+          "const": "configuration_source"
+        }
+      ]
     }
   }
 }

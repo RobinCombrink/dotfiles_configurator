@@ -13,7 +13,7 @@ use {
         version::Version,
     },
     github_owner::Owner,
-    machine_manifest_document::{MachineManifest, RepositoriesRoot},
+    machine_manifest_document::{Host, MachineManifest, RepositoriesRoot},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -1125,6 +1125,7 @@ pub struct ClaudeMcpServer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedManifest {
     document: String,
+    host: Host,
     repositories_root: RepositoriesRoot,
 }
 
@@ -1134,6 +1135,7 @@ impl TryFrom<MachineManifest> for RenderedManifest {
     fn try_from(manifest: MachineManifest) -> Result<Self, Self::Error> {
         Ok(Self {
             document: serde_json::to_string_pretty(&manifest)?,
+            host: manifest.labels.host,
             repositories_root: manifest.repositories_root,
         })
     }
@@ -1142,6 +1144,10 @@ impl TryFrom<MachineManifest> for RenderedManifest {
 impl RenderedManifest {
     pub fn document(&self) -> &str {
         &self.document
+    }
+
+    pub fn host(&self) -> Host {
+        self.host
     }
 }
 

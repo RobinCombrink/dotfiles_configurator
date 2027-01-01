@@ -1,7 +1,7 @@
 use {
     crate::{
         convergence::assess::SourceReadings,
-        desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace},
+        desired_state::{ChangeSetResource, ConflictingClaims, DesiredState, ResolvedWorkspace},
     },
     anyhow::{Result, bail},
     configuration::Identity,
@@ -37,8 +37,7 @@ pub fn resolve(
             ),
             Ok(None) => uncloned.push(workspace.clone()),
             Err(impediment) => bail!(
-                "{} could not be read, so which crates it holds is unknown: {impediment}",
-                workspace.declared()
+                "{workspace} could not be read, so which crates it holds is unknown: {impediment}"
             ),
         }
     }
@@ -61,7 +60,7 @@ pub fn resolve(
 pub(crate) fn reject_conflicting_claims(
     resources: &[ChangeSetResource],
     home_directory: &Path,
-) -> Result<()> {
+) -> Result<(), ConflictingClaims> {
     let mut claimed: BTreeMap<Identity, &ChangeSetResource> = BTreeMap::new();
 
     for resource in resources {
@@ -74,10 +73,13 @@ pub(crate) fn reject_conflicting_claims(
                 claimed.insert(identity, resource);
             }
             Some(existing) if existing.resolves_alike(resource, home_directory) => {}
-            Some(existing) => bail!(
-                "Resolving the declared workspaces made conflicting claims on {identity}. No \
-                 machine could satisfy both:\n  {existing}\n  {resource}"
-            ),
+            Some(existing) => {
+                return Err(ConflictingClaims {
+                    identity,
+                    first: Box::new(existing.claim()),
+                    second: Box::new(resource.claim()),
+                });
+            }
         }
     }
 

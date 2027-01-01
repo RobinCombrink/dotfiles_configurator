@@ -73,32 +73,70 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
     assert!(error.to_string().contains("declares no version"));
 }
 
-#[test]
-fn an_outgoing_configuration_holding_the_keys_its_generation_retired_reads_as_one_without_them() {
-    let read = |body: &str| {
-        parse_configuration(
-            &configuration_json(&OLDEST_READABLE_GENERATION.to_string(), body),
-            &ConfigurationName::from("personal.dotconfig.json"),
-        )
-        .expect("a configuration of the generation before this build's")
-        .configuration
-    };
+fn at_generation(stated: &str) -> Result<Reading, Unreadable> {
+    let mut document =
+        a_configuration_of_every_shape(Generation::try_from(stated).expect("a generation"));
+    document["workspaces"] =
+        serde_json::json!([{ "repository": { "owner": "Alice", "repository": "notes" } }]);
+    parse_configuration(
+        &document.to_string(),
+        &ConfigurationName::from("personal.dotconfig.json"),
+    )
+}
 
-    let holding_them = read(
-        r#""github_account": "Alice",
-           "resources": [
-               { "kind": "repository", "owner": "Alice", "repository": "notes", "branch": "main" }
-           ]"#,
-    );
+#[test]
+fn a_generation_16_document_still_reads_and_a_generation_15_one_does_not() {
+    let outgoing = at_generation("16").expect("a generation-16 document");
+    let refusal = at_generation("15").expect_err("a generation-15 document");
 
     assert_eq!(
-        holding_them,
-        read(
-            r#""resources": [
-                   { "kind": "repository", "owner": "Alice", "repository": "notes" }
-               ]"#
-        )
+        outgoing.configuration,
+        at_generation("17")
+            .expect("a generation-17 document")
+            .configuration
     );
+    assert_eq!(outgoing.configuration.version.to_string(), "17");
+    assert_eq!(
+        outgoing.configuration.workspaces,
+        vec![CargoWorkspace::from(alices_notes())]
+    );
+    let Unreadable::TooOld {
+        oldest_readable, ..
+    } = &refusal
+    else {
+        panic!("expected the refusal to call the document too old, got: {refusal}");
+    };
+    assert_eq!(oldest_readable.to_string(), "16");
+    assert!(refusal.to_string().contains("generation 16"), "{refusal}");
+}
+
+#[test]
+fn what_generation_17_added_to_a_workspace_is_refused_in_a_generation_16_document() {
+    for (workspace, added) in [
+        (
+            r#"{ "repository": "configuration_source" }"#,
+            "\"configuration_source\"",
+        ),
+        (
+            r#"{ "repository": { "owner": "Alice", "repository": "notes" }, "profile": "cloud" }"#,
+            "`profile`",
+        ),
+    ] {
+        let refusal = parse_configuration(
+            &configuration_json(
+                &OLDEST_READABLE_GENERATION.to_string(),
+                &format!(r#""workspaces": [{workspace}]"#),
+            ),
+            &ConfigurationName::from("personal.dotconfig.json"),
+        )
+        .expect_err("a document holding what its generation never had");
+
+        let told = format!("{refusal:#}");
+        assert!(
+            told.contains("workspaces[0]") && told.contains(added),
+            "{told}"
+        );
+    }
 }
 
 #[test]
@@ -113,12 +151,19 @@ fn a_configuration_of_this_generation_naming_an_account_is_refused_naming_the_ke
 
 fn a_configuration_of_every_shape(generation: Generation) -> serde_json::Value {
     let notes = serde_json::json!({ "owner": "Alice", "repository": "notes" });
+    let workspaces = match generation == BUILD_GENERATION {
+        true => serde_json::json!([
+            { "repository": notes },
+            { "repository": "configuration_source", "profile": "cloud" },
+        ]),
+        false => serde_json::json!([{ "repository": notes }]),
+    };
     let on_the_path = serde_json::json!({ "check": "command_on_path", "command": "wsl" });
     serde_json::json!({
         "version": generation.to_string(),
         "applies_to": { "class": "personal" },
         "estate": { "name": "personal", "folder": "estates/personal" },
-        "workspaces": [{ "repository": notes }],
+        "workspaces": workspaces,
         "resources": [
             { "kind": "repository", "owner": "Alice", "repository": "notes", "depth": 1 },
             { "kind": "application", "shape": "installer", "name": "Docker Desktop",

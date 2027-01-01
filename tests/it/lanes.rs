@@ -164,12 +164,7 @@ async fn applying_with(
     let reporting = Reporting::opening(RunKind::Apply);
     let mut declared = one_entry_of_every_kind();
     declared.extend(also_declared);
-    let desired_state = declaring(
-        declared,
-        vec![CargoWorkspace {
-            repository: dotfiles_repository(),
-        }],
-    );
+    let desired_state = declaring(declared, vec![CargoWorkspace::from(dotfiles_repository())]);
 
     enacted_signing_in(&desired_state, machine, &reporting, sign_ins).await
 }

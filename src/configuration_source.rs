@@ -10,9 +10,10 @@ use {
     anyhow::{Result, anyhow},
     configuration::{
         Configuration, ConfigurationName, EstateConflict, EstateDeclaration, EstateFileName,
-        GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadEstate, Reading,
-        RecordedSource, RenderedManifest, RepositoryName, SlotsPerBankUnsettled, Unreadable,
-        parse_configuration, resolve_estates, resolve_slots_per_bank,
+        GitHubRepository, Labels, MachineManifest, Migration, Notice, ReadConfiguration,
+        ReadEstate, Reading, RecordedSource, RenderedManifest, RepositoryName,
+        SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
+        resolve_slots_per_bank,
     },
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
@@ -37,7 +38,7 @@ pub enum ConfigurationSource {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct AbsoluteDirectory(PathBuf);
 
@@ -229,9 +230,12 @@ pub async fn load_desired_state(
 
     let estates = resolve_estates(
         repositories_root,
-        applicable
-            .iter()
-            .map(|(loaded, _)| (&loaded.name, &loaded.configuration, loaded.estate.as_ref())),
+        applicable.iter().map(|(loaded, source)| ReadConfiguration {
+            name: &loaded.name,
+            configuration: &loaded.configuration,
+            read_from: source.repository(),
+            estate: loaded.estate.as_ref(),
+        }),
     )
     .map_err(LoadFailure::Estates)?;
 

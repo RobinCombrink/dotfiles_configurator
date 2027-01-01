@@ -1,9 +1,8 @@
 {
-    "version": "15",
+    "version": "17",
     "applies_to": {
         "class": "personal"
     },
-    "github_account": "Alice",
     "estate": {
         "name": "personal",
         "folder": "estates/personal"
@@ -40,8 +39,7 @@
         {
             "kind": "repository",
             "owner": "Alice",
-            "repository": "notes",
-            "branch": "stable"
+            "repository": "notes"
         },
         {
             "kind": "repository",

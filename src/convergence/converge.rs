@@ -438,22 +438,21 @@ async fn converge_workspace_member(
     machine: &impl WriteMachine,
     readings: &SourceReadings,
 ) -> Result<Placement<UnmovedPrograms>> {
-    let repository = member.repository();
+    let workspace = member.workspace().source();
     let clone_directory = member.clone_directory();
     let reading = match readings.workspace(&clone_directory) {
         Ok(Some(reading)) => reading,
         Ok(None) => {
-            bail!("{repository} has not been cloned, so there is no revision to install from")
+            bail!("{workspace} has not been cloned, so there is no revision to install from")
         }
         Err(impediment) => bail!(
-            "{repository} could not be read, so there is no revision to install from: \
-             {impediment}"
+            "{workspace} could not be read, so there is no revision to install from: {impediment}"
         ),
     };
     let crate_name = member.crate_name();
     let Some(MemberReading { directory, .. }) = reading.members.get(crate_name) else {
         bail!(
-            "{repository} holds no member {crate_name} at {}",
+            "{workspace} holds no member {crate_name} at {}",
             reading.revision
         );
     };

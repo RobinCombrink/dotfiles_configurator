@@ -26,16 +26,17 @@ pub mod workspace;
 pub use {
     estate::{
         EstateConflict, EstateDeclaration, EstateFileName, EstateFileRefused, OutsideTheRepository,
-        ReadEstate, WithinTheRepository, resolve_estates,
+        ReadConfiguration, ReadEstate, WithinTheRepository, resolve_estates,
     },
     generation::{BUILD_GENERATION, Generation, OLDEST_READABLE_GENERATION},
     identity::{Identity, LinkPath},
     migration::Migration,
     names::{
-        ApplicationName, BinaryName, ConfigurationName, CrateVersion, DartPackageName,
-        DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
-        McpServerName, PackageName, PythonInterpreter, RepositoryName, RepositorySubdirectory,
-        UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
+        ApplicationName, BinaryName, BuildProfile, ConfigurationName, CrateVersion,
+        DartPackageName, DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit,
+        GitReferenceName, GitRemoteUrl, McpServerName, PackageName, PythonInterpreter,
+        RepositoryName, RepositorySubdirectory, UvToolName, UvToolVersion, VariableName,
+        VariableValue, WingetPackageId, WingetVersion,
     },
     package_currency::PackageCurrency,
     presence_check::{Answer, AnsweringCandidate, Candidates, PresenceCheck},
@@ -53,7 +54,7 @@ pub use {
     slots_per_bank::{SlotsPerBankUnsettled, resolve_slots_per_bank},
     unreadable::Unreadable,
     version::Version,
-    workspace::CargoWorkspace,
+    workspace::{CargoWorkspace, WorkspaceRepository},
 };
 
 pub use machine_manifest_document::{

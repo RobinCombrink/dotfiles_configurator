@@ -10,8 +10,8 @@ use {
     },
     configuration::{
         Application, BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, EstateName,
-        GitHubRepository, Package, PackageCurrency, PackageName, RepositoryClone, RepositoryName,
-        Resource, UvToolPackage, Version,
+        GitHubRepository, Package, PackageCurrency, PackageName, RepositoryClone, Resource,
+        UvToolPackage, Version,
     },
     dotfiles_configurator::{
         configuration_source::AbsoluteDirectory,
@@ -185,12 +185,7 @@ async fn every_crate_in_one_workspace_opens_its_repository_once() {
     );
     let desired_state = declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: GitHubRepository {
-                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
-                repository: RepositoryName::from("dotfiles"),
-            },
-        }],
+        vec![CargoWorkspace::from(named_repository("Alice/dotfiles"))],
     );
 
     let (change_set, _) = plan(
@@ -290,12 +285,7 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     }
     let desired_state = declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: GitHubRepository {
-                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
-                repository: RepositoryName::from("dotfiles"),
-            },
-        }],
+        vec![CargoWorkspace::from(named_repository("Alice/dotfiles"))],
     );
 
     let (change_set, _) = plan(
@@ -341,12 +331,7 @@ async fn a_member_is_judged_by_its_binaries_while_cargo_cannot_list_what_it_has_
     );
     let desired_state = declaring(
         Vec::new(),
-        vec![CargoWorkspace {
-            repository: GitHubRepository {
-                owner: github_owner::Owner::try_from("Alice").expect("an owner"),
-                repository: RepositoryName::from("dotfiles"),
-            },
-        }],
+        vec![CargoWorkspace::from(named_repository("Alice/dotfiles"))],
     );
 
     let (change_set, _) = plan(

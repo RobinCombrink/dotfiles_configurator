@@ -9,7 +9,8 @@ use {
         reporting::RunReport,
     },
     clock::Deadline,
-    configuration::CargoWorkspace,
+    configuration::GitHubRepository,
+    estates::ReadAnswer,
     futures::{StreamExt, stream},
     std::collections::BTreeSet,
 };
@@ -30,9 +31,10 @@ impl ClonesFetched {
         deadline: Deadline,
     ) -> Self {
         let mut claimed = BTreeSet::new();
-        let clones: Vec<&ResolvedWorkspace> = workspaces
+        let clones: Vec<(&ResolvedWorkspace, (&GitHubRepository, ReadAnswer))> = workspaces
             .iter()
-            .filter(|workspace| claimed.insert(workspace.clone_directory()))
+            .filter_map(|workspace| Some((workspace, workspace.fetched_from()?)))
+            .filter(|(workspace, _)| claimed.insert(workspace.clone_directory()))
             .collect();
         if clones.is_empty() {
             return Self::default();
@@ -41,13 +43,12 @@ impl ClonesFetched {
         let _doing = report.doing("fetching the workspace clones");
         let mut outcomes: Vec<(usize, &ResolvedWorkspace, Option<FetchOutcome>)> =
             stream::iter(clones.into_iter().enumerate())
-                .map(async |(position, workspace)| {
-                    let CargoWorkspace { repository, .. } = workspace.declared();
+                .map(async |(position, (workspace, (repository, answer)))| {
                     let outcome = machine
                         .fetch_tracked_branch(
                             &workspace.clone_directory(),
                             repository,
-                            &workspace.reads_github_as(),
+                            &answer,
                             deadline,
                         )
                         .await;

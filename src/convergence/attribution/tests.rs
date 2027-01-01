@@ -1,6 +1,6 @@
 use {
     super::*,
-    configuration::RepositoryName,
+    configuration::{GitHubRepository, RepositoryName},
     git_reading::{ObjectKind, RepositoryFault},
     github_owner::Owner,
     member_currency::UnreadableStamp,
@@ -8,18 +8,18 @@ use {
 
 const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
 
-fn repository(name: &str) -> GitHubRepository {
-    GitHubRepository {
-        owner: Owner::try_from("Alice").expect("an owner"),
-        repository: RepositoryName::from(name),
+fn cloned(name: &str) -> SourceTree {
+    SourceTree::Clone {
+        repository: GitHubRepository {
+            owner: Owner::try_from("Alice").expect("an owner"),
+            repository: RepositoryName::from(name),
+        },
+        directory: PathBuf::from("C:\\Repositories\\Alice").join(name),
     }
 }
 
 fn clone_of(name: &str) -> DeclaredClone {
-    DeclaredClone::Read {
-        workspace: repository(name),
-        clone_directory: PathBuf::from("C:\\Repositories\\Alice").join(name),
-    }
+    DeclaredClone::Read(cloned(name))
 }
 
 fn stamped() -> Stamp {
@@ -47,7 +47,7 @@ fn a_stamp_whose_commit_a_declared_clone_holds_is_attributed_to_that_workspace()
     assert_eq!(
         attribution,
         Attribution::Attributed {
-            workspace: repository("tools"),
+            workspace: cloned("tools"),
             commit: Commit::try_from(COMMIT).expect("a full commit"),
         }
     );
@@ -139,7 +139,7 @@ fn unclaimed(binary: &str, attribution: Attribution) -> UnclaimedBinary {
 
 fn attributed() -> Attribution {
     Attribution::Attributed {
-        workspace: repository("dotfiles"),
+        workspace: cloned("dotfiles"),
         commit: Commit::try_from(COMMIT).expect("a full commit"),
     }
 }
@@ -169,7 +169,7 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
         Decided {
             withdrawals: vec![Withdrawal::Remove {
                 binary: BinaryName::try_from("session-census").expect("a binary name"),
-                workspace: repository("dotfiles"),
+                workspace: cloned("dotfiles"),
                 commit: Commit::try_from(COMMIT).expect("a full commit"),
             }],
             notices: Vec::new(),

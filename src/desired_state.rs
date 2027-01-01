@@ -4,10 +4,11 @@ use {
         machine::workspace_reading::WorkspaceReading,
     },
     configuration::{
-        Application, ApplicationSource, CargoWorkspace, Configuration, ConfigurationName,
-        DeclaredNotice, EnvironmentVariable, GitHubRepository, Identity, LinkSource, Migration,
-        Notice, PackageName, Registration, RenderedManifest, Requirement, Resource, ResourceKind,
-        SearchPathDirectory, SearchPathEntry, Selector, Tool,
+        Application, ApplicationSource, BuildProfile, CargoWorkspace, Configuration,
+        ConfigurationName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Host, Identity,
+        LinkSource, Migration, Notice, PackageName, Registration, RenderedManifest, Requirement,
+        Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
+        WorkspaceRepository,
     },
     estates::{Directory, DirectoryRefused, Estates, Read, ReadAnswer, Subject},
     github_owner::Owner,
@@ -30,8 +31,9 @@ pub enum SourceLocation {
     Checkout(AbsoluteDirectory),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum FilesRoot {
+// ADR 0051
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SourceTree {
     Clone {
         repository: GitHubRepository,
         directory: PathBuf,
@@ -39,31 +41,46 @@ enum FilesRoot {
     Checkout(AbsoluteDirectory),
 }
 
-impl FilesRoot {
-    fn path(&self) -> &Path {
+impl SourceTree {
+    pub fn directory(&self) -> &Path {
         match self {
-            FilesRoot::Clone { directory, .. } => directory,
-            FilesRoot::Checkout(directory) => directory.as_ref(),
+            SourceTree::Clone { directory, .. } => directory,
+            SourceTree::Checkout(directory) => directory.as_ref(),
+        }
+    }
+
+    pub fn repository(&self) -> Option<&GitHubRepository> {
+        match self {
+            SourceTree::Clone { repository, .. } => Some(repository),
+            SourceTree::Checkout(_) => None,
+        }
+    }
+
+    fn as_a_workspace(&self) -> String {
+        match self {
+            SourceTree::Clone { repository, .. } => workspace_in(repository),
+            checkout @ SourceTree::Checkout(_) => checkout.to_string(),
         }
     }
 
     fn requirement(&self) -> Option<Requirement> {
-        match self {
-            FilesRoot::Clone {
-                repository,
-                directory,
-            } => Some(Requirement::ClonedRepository {
+        self.repository()
+            .map(|repository| Requirement::ClonedRepository {
                 repository: repository.clone(),
-                clone_directory: directory.clone(),
-            }),
-            FilesRoot::Checkout(_) => None,
-        }
+                clone_directory: self.directory().to_path_buf(),
+            })
     }
+}
 
-    fn repository(&self) -> Option<GitHubRepository> {
+impl Display for SourceTree {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            FilesRoot::Clone { repository, .. } => Some(repository.clone()),
-            FilesRoot::Checkout(_) => None,
+            SourceTree::Clone { repository, .. } => Display::fmt(repository, formatter),
+            SourceTree::Checkout(directory) => write!(
+                formatter,
+                "the cargo workspace at {}",
+                directory.as_ref().display()
+            ),
         }
     }
 }
@@ -99,7 +116,7 @@ impl EstateRoots {
 // ADR 0027
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigurationOrigin {
-    files_root: FilesRoot,
+    files_root: SourceTree,
     roots: Arc<EstateRoots>,
     declared_estate: Option<EstateName>,
 }
@@ -133,17 +150,31 @@ impl ConfigurationOrigin {
     }
 }
 
+// ADR 0051
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceOrigin {
-    configuration: ConfigurationOrigin,
-    clone_directory: PathBuf,
+pub struct SourcedWorkspace {
+    pub source: SourceTree,
+    pub profile: Option<BuildProfile>,
 }
 
-impl WorkspaceOrigin {
-    fn resolves_alike(&self, other: &Self) -> bool {
-        self.configuration.files_root == other.configuration.files_root
-            && self.clone_directory == other.clone_directory
+impl SourcedWorkspace {
+    fn built_with(&self) -> BuildProfile {
+        self.profile.clone().unwrap_or_default()
     }
+
+    fn resolves_alike(&self, other: &Self) -> bool {
+        self.source == other.source && self.built_with() == other.built_with()
+    }
+}
+
+impl Display for SourcedWorkspace {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.source.as_a_workspace())
+    }
+}
+
+fn workspace_in(repository: &GitHubRepository) -> String {
+    format!("the cargo workspace in {repository}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,7 +190,7 @@ pub struct Resolved<T, O = Origin> {
 }
 
 pub type ResolvedResource = Resolved<Resource>;
-pub type ResolvedWorkspace = Resolved<CargoWorkspace, WorkspaceOrigin>;
+pub type ResolvedWorkspace = Resolved<SourcedWorkspace, ConfigurationOrigin>;
 pub type ResolvedNotice = Resolved<DeclaredNotice, ConfigurationOrigin>;
 
 impl<T, O> Resolved<T, O> {
@@ -170,7 +201,7 @@ impl<T, O> Resolved<T, O> {
 
 impl<T> Resolved<T, ConfigurationOrigin> {
     pub fn files_root(&self) -> &Path {
-        self.origin.files_root.path()
+        self.origin.files_root.directory()
     }
 }
 
@@ -195,7 +226,7 @@ impl<T> Resolved<T> {
 
     pub fn files_root(&self) -> Option<&Path> {
         self.configuration_origin()
-            .map(|origin| origin.files_root.path())
+            .map(|origin| origin.files_root.directory())
     }
 
     pub fn clone_directory(&self, repository: &GitHubRepository) -> Option<PathBuf> {
@@ -206,21 +237,26 @@ impl<T> Resolved<T> {
 
 impl ResolvedWorkspace {
     pub fn resolves_alike(&self, other: &Self) -> bool {
-        self.value == other.value && self.origin.resolves_alike(&other.origin)
+        self.value.resolves_alike(&other.value) && self.origin.files_root == other.origin.files_root
     }
 
-    pub fn files_root(&self) -> &Path {
-        self.origin.configuration.files_root.path()
+    pub fn source(&self) -> &SourceTree {
+        &self.value.source
+    }
+
+    pub fn profile(&self) -> Option<&BuildProfile> {
+        self.value.profile.as_ref()
     }
 
     pub fn clone_directory(&self) -> PathBuf {
-        self.origin.clone_directory.clone()
+        self.source().directory().to_path_buf()
     }
 
-    pub fn reads_github_as(&self) -> ReadAnswer {
-        self.origin
-            .configuration
-            .reading_as(&self.value.repository.owner)
+    // ADR 0056
+    pub fn fetched_from(&self) -> Option<(&GitHubRepository, ReadAnswer)> {
+        self.source()
+            .repository()
+            .map(|repository| (repository, self.origin.reading_as(&repository.owner)))
     }
 
     pub fn members(&self, reading: &WorkspaceReading) -> Vec<WorkspaceMember> {
@@ -229,8 +265,7 @@ impl ResolvedWorkspace {
             .keys()
             .map(|crate_name| WorkspaceMember {
                 crate_name: crate_name.clone(),
-                repository: self.value.repository.clone(),
-                origin: self.origin.clone(),
+                workspace: self.clone(),
             })
             .collect()
     }
@@ -239,27 +274,24 @@ impl ResolvedWorkspace {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceMember {
     crate_name: PackageName,
-    repository: GitHubRepository,
-    origin: WorkspaceOrigin,
+    workspace: ResolvedWorkspace,
 }
 
 impl WorkspaceMember {
     fn resolves_alike(&self, other: &Self) -> bool {
-        self.crate_name == other.crate_name
-            && self.repository == other.repository
-            && self.origin.resolves_alike(&other.origin)
+        self.crate_name == other.crate_name && self.workspace.resolves_alike(&other.workspace)
     }
 
     pub fn crate_name(&self) -> &PackageName {
         &self.crate_name
     }
 
-    pub fn repository(&self) -> &GitHubRepository {
-        &self.repository
+    pub fn workspace(&self) -> &ResolvedWorkspace {
+        &self.workspace
     }
 
     pub fn clone_directory(&self) -> PathBuf {
-        self.origin.clone_directory.clone()
+        self.workspace.clone_directory()
     }
 
     pub fn identity(&self) -> Identity {
@@ -471,6 +503,20 @@ impl ChangeSetResource {
         }
     }
 
+    // ADR 0051
+    pub fn claim(&self) -> ResourceClaim {
+        match self {
+            ChangeSetResource::Member(member) => ResourceClaim::Member {
+                member: member.crate_name.clone(),
+                workspace: member.workspace.source().clone(),
+                profile: member.workspace.value.built_with(),
+            },
+            ChangeSetResource::Declared(resource) => ResourceClaim::Declared(resource.clone()),
+            #[cfg(target_family = "windows")]
+            ChangeSetResource::CargoBinariesFirst => ResourceClaim::CargoBinariesFirst,
+        }
+    }
+
     pub fn requirements(&self) -> Vec<Requirement> {
         match self {
             ChangeSetResource::Declared(resource) => resource.requirements(),
@@ -550,11 +596,54 @@ impl Display for ChangeSetResource {
     }
 }
 
+// ADR 0051
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResourceClaim {
+    Member {
+        member: PackageName,
+        workspace: SourceTree,
+        profile: BuildProfile,
+    },
+    Declared(ResolvedResource),
+    #[cfg(target_family = "windows")]
+    CargoBinariesFirst,
+}
+
+impl Display for ResourceClaim {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResourceClaim::Member {
+                member,
+                workspace,
+                profile,
+            } => write!(
+                formatter,
+                "package cargo {member} of {}, built with the profile {profile}",
+                workspace.as_a_workspace()
+            ),
+            ResourceClaim::Declared(resource) => Display::fmt(resource, formatter),
+            #[cfg(target_family = "windows")]
+            ResourceClaim::CargoBinariesFirst => formatter.write_str(CARGO_BINARIES_FIRST),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "Resolving the declared workspaces made conflicting claims on {identity}. No machine could \
+     satisfy both:\n  {first}\n  {second}"
+)]
+pub struct ConflictingClaims {
+    pub identity: Identity,
+    pub first: Box<ResourceClaim>,
+    pub second: Box<ResourceClaim>,
+}
+
 pub struct ResolvedConfiguration {
     name: ConfigurationName,
     origin: ConfigurationOrigin,
     selector: Selector,
-    workspaces: Vec<(CargoWorkspace, PathBuf)>,
+    workspaces: Vec<SourcedWorkspace>,
     resources: Vec<Resource>,
     notices: Vec<DeclaredNotice>,
 }
@@ -574,12 +663,12 @@ impl ResolvedConfiguration {
                         repository,
                     });
                 };
-                FilesRoot::Clone {
+                SourceTree::Clone {
                     directory: roots.clone_directory_in(estate, &repository),
                     repository,
                 }
             }
-            SourceLocation::Checkout(directory) => FilesRoot::Checkout(directory),
+            SourceLocation::Checkout(directory) => SourceTree::Checkout(directory),
         };
         let origin = ConfigurationOrigin {
             files_root,
@@ -614,15 +703,28 @@ impl ResolvedConfiguration {
         }
 
         let mut workspaces = Vec::new();
-        for workspace in configuration.workspaces {
-            let Some(clone_directory) = origin.clone_directory(&workspace.repository) else {
-                return Err(Unplaced::Declared {
-                    configuration: name,
-                    declared: workspace.to_string(),
-                    repository: workspace.repository,
-                });
+        for CargoWorkspace {
+            repository,
+            profile,
+        } in configuration.workspaces
+        {
+            let source = match repository {
+                WorkspaceRepository::ConfigurationSource => origin.files_root.clone(),
+                WorkspaceRepository::GitHub(repository) => {
+                    let Some(directory) = origin.clone_directory(&repository) else {
+                        return Err(Unplaced::Declared {
+                            configuration: name,
+                            declared: workspace_in(&repository),
+                            repository,
+                        });
+                    };
+                    SourceTree::Clone {
+                        repository,
+                        directory,
+                    }
+                }
             };
-            workspaces.push((workspace, clone_directory));
+            workspaces.push(SourcedWorkspace { source, profile });
         }
 
         Ok(Self {
@@ -662,6 +764,7 @@ impl ResolvedConfiguration {
             .origin
             .files_root
             .repository()
+            .cloned()
             .map(|repository| self.declaring(Resource::Repository(repository.into())));
 
         files_come_from
@@ -679,13 +782,7 @@ impl ResolvedConfiguration {
         self.workspaces
             .iter()
             .cloned()
-            .map(|(workspace, clone_directory)| Resolved {
-                value: workspace,
-                origin: WorkspaceOrigin {
-                    configuration: self.origin.clone(),
-                    clone_directory,
-                },
-            })
+            .map(|workspace| self.pair(workspace))
             .collect()
     }
 
@@ -700,6 +797,7 @@ impl ResolvedConfiguration {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesiredState {
+    pub host: Host,
     pub resources: Vec<ResolvedResource>,
     pub workspaces: Vec<ResolvedWorkspace>,
     pub notices: Vec<ResolvedNotice>,
@@ -745,6 +843,7 @@ impl DesiredState {
             }),
         ));
 
+        let host = machine_manifest.host();
         // ADR 0030
         let machine_manifest = Resolved::of_the_run(Resource::Registration(
             Registration::MachineManifest(machine_manifest),
@@ -816,6 +915,7 @@ impl DesiredState {
         }
 
         Ok(Self {
+            host,
             resources,
             workspaces,
             notices,

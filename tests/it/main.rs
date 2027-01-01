@@ -30,3 +30,4 @@ mod reading;
 mod real_cargo;
 mod schema;
 mod workspace_repository;
+mod workspace_sources;

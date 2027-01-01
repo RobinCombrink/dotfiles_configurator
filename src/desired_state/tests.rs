@@ -617,14 +617,46 @@ fn a_workspace_declared_with_and_without_an_estate_by_one_source_is_kept_once() 
     assert_eq!(desired_state.workspaces.len(), 1);
 }
 
+fn only(configuration: ResolvedConfiguration) -> ResolvedWorkspace {
+    let mut workspaces = merged(vec![configuration])
+        .unwrap_or_else(|refusal| panic!("{refusal}"))
+        .workspaces;
+    assert_eq!(workspaces.len(), 1, "{workspaces:?}");
+    workspaces.remove(0)
+}
+
+fn workspace_built_with(profile: &str) -> String {
+    format!(
+        r#""workspaces": [{{
+            "repository": {{ "owner": "Alice", "repository": "dotfiles" }},
+            "profile": "{profile}"
+        }}]"#
+    )
+}
+
+#[test]
+fn a_workspace_naming_the_release_profile_and_one_naming_none_are_one_workspace() {
+    let kept_beside_one_naming_none = |profile: &str| {
+        merged(vec![
+            read_from_the_dotfiles_repository("everywhere", WORKSPACE),
+            read_from_the_dotfiles_repository("personal", &workspace_built_with(profile)),
+        ])
+        .unwrap_or_else(|refusal| panic!("{refusal}"))
+        .workspaces
+        .len()
+    };
+
+    assert_eq!(
+        (
+            kept_beside_one_naming_none("release"),
+            kept_beside_one_naming_none("cloud")
+        ),
+        (1, 2)
+    );
+}
+
 #[test]
 fn members_of_a_workspace_declared_with_and_without_an_estate_claim_alike() {
-    let only = |configuration| {
-        merged(vec![configuration])
-            .unwrap_or_else(|refusal| panic!("{refusal}"))
-            .workspaces
-            .remove(0)
-    };
     let reading = crate::machine::workspace_reading::WorkspaceReading {
         revision: git_names::Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
             .expect("a full commit"),
