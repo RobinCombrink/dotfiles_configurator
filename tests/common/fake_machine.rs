@@ -50,7 +50,6 @@ use {
         collections::{BTreeMap, BTreeSet},
         convert::Infallible,
         path::{Path, PathBuf},
-        sync::Arc,
     },
     url::Url,
 };
@@ -1738,7 +1737,7 @@ fn program_running(check: &PresenceCheck) -> PathBuf {
 fn machine_environment_refused() -> RegistryReadFailure {
     RegistryReadFailure::KeyUnopened {
         key: RegistryKey::MachineEnvironment,
-        error: Arc::new(windows_result::Error::from_hresult(
+        error: std::sync::Arc::new(windows_result::Error::from_hresult(
             windows_result::HRESULT::from_win32(ACCESS_DENIED.0.cast_unsigned()),
         )),
     }
