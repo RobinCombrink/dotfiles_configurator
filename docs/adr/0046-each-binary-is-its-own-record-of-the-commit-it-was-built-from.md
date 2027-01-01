@@ -41,6 +41,9 @@ So the staging directory is cleared before each build.
 
 A binary cargo records is never run: it is cargo's, and a registry crate is never withdrawn.
 
+A binary attributed to a workspace of a checkout is named by the checkout's directory, since a
+checkout names no repository.
+
 **Withdrawal.** An apply removes an attributed binary that no current member of any declared
 workspace declares. It deletes the file, and moves aside one being executed, as ADR 0022 does.
 A binary in no clone is kept, and every plan and apply names it with its stamp and the command
@@ -53,7 +56,8 @@ per ADR 0005.
 records. Every cargo git record whose source is a declared workspace's repository, whichever
 account fetched it, is uninstalled, with the files it names kept in place, so the binaries pass
 from cargo's record to their own. That such records exist is read from the machine on each
-plan; nothing records that the switch happened.
+plan; nothing records that the switch happened. A workspace of a checkout has no part in this: it
+declares no repository, so none of cargo's records is uninstalled for it.
 
 This supersedes ADR 0041, whose removal of a binary no member declares it keeps while replacing
 its reading of cargo's install record to learn what a member installed, and continues ADR 0040,

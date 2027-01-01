@@ -46,6 +46,14 @@ Whether a binary a workspace member installed is the one its workspace's tracked
 judged from the commit the binary reports. Defined by `member-currency`'s `OwnCopy`.
 _Avoid_: freshness, up to date
 
+**Member hosts**:
+The **hosts** a workspace member is for, as its own Cargo.toml lists them. Defined by `MemberHosts`.
+_Avoid_: platforms, targets
+
+**Build profile**:
+The cargo profile a workspace's members are built with. Defined by `BuildProfile`.
+_Avoid_: mode, build configuration
+
 **Tracking**:
 Which remote commit the branch checked out in a clone follows, if any. Defined by `Tracking`.
 _Avoid_: upstream status
@@ -383,7 +391,8 @@ A named body of work: its owners and the **GitHub account** that reaches them, b
 in its `estate.json`, the same on every machine carrying it. A configuration declares at most one
 estate, the one it applies, by its name and the folder of the dotfiles repository holding that
 file, which is linked at `.dotconfig/estates/<name>`. The owners of a configuration's workspaces
-are among its estate's owners, or the configuration is refused. Each estate is declared by one
+are among its estate's owners, or the configuration is refused; a workspace of a checkout names no
+owner. Each estate is declared by one
 configuration, and each owner belongs to one estate. The owner of a repository a configuration only
 clones belongs to none unless the file keys it.
 _Avoid_: context, organisation, owner, tenant

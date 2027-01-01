@@ -39,6 +39,10 @@ the closing summary. A plan fetches nothing, since a fetch writes refs and a pla
 machine
 ([ADR 0006](0006-plan-cannot-change-the-machine.md)).
 
+A workspace of a checkout is not fetched, and is named neither fetched nor unfetched. It is judged at
+the upstream commit the checkout holds, as the configuration beside it is read from what the checkout
+holds.
+
 A clone whose tracked branch belongs to a remote that does not name the declared repository over
 HTTPS on github.com, such as a fork, another host or an SSH address, is neither fetched nor
 deepened. The refusal names the address and comes before any token is read, so no account's token is
@@ -67,4 +71,4 @@ repository, and clippy's `disallowed-methods` bans gix's opening everywhere else
 - **A later `git fetch` in a clone takes git's own route**, through git's credential helper, which
   asks the same estates.
 - **A member's currency follows the remote on every apply**, not only after a person fetches its
-  clone.
+  clone. A member of a checkout's workspace follows what was last fetched into the checkout.

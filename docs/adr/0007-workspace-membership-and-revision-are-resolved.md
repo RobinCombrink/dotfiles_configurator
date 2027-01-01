@@ -21,6 +21,13 @@ what its content should be, and installing whatever its default branch points at
 reproducible. That case has no instances, so under ADR 0001 it stays a command until it earns a
 kind, and the registry covers the ordinary way to install someone else's crate.
 
+A workspace may also be that of the checkout a configuration is read from
+([ADR 0051](0051-a-machine-applies-a-configuration-for-its-host.md)). It is read as a clone's is, at
+the commit its checked-out branch's upstream names in the checkout, so an unpushed commit and an
+uncommitted edit are never installed. It is known by the checkout's directory: the change set and every
+failure call it `the cargo workspace at <directory>`. It names no owner, so it is no part of the
+estate check and reaches GitHub for nothing.
+
 ## Considered options
 
 - **One resource for the whole workspace**, reinstalling every member whenever any of them
@@ -98,9 +105,9 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   than membership.
 - **A workspace that cannot be read refuses the whole run.** Cloned but with no tracked remote
   branch, an unparseable manifest, a member stating an edition `cargo-workspace` does not support, a
-  member inheriting what the manifest does not hold, no lockfile, or a lockfile naming a
-  dependency it holds no entry for or holding no entry for a member: each leaves which crates
-  exist, or what they are built from, unknown, and a source that decides which resources exist
+  member inheriting what the manifest does not hold, a member whose hosts do not read, no lockfile,
+  or a lockfile naming a dependency it holds no entry for or holding no entry for a member: each
+  leaves which crates exist, or what they are built from, unknown, and a source that decides which resources exist
   cannot fail softly the way a source that describes one resource can. The refusal is
   `cargo-workspace`'s own, in its own words. A directory a member glob lists that holds no
   `Cargo.toml` is one of them, as it is for cargo. Reporting drift instead
@@ -125,7 +132,7 @@ kind, and the registry covers the ordinary way to install someone else's crate.
   clone; a workspace still uncloned at apply's last pass is carried into its outcome. The cost is
   that planning alone, on a machine that has not cloned yet, names the workspace without counting
   the work its members will need.
-- **Membership is the members that build a binary**, the ones for which `Member::binaries()` answers
-  any: the binaries cargo would build, declared or inferred. A library-only member cannot be
+- **Membership is the members of the run's host that build a binary**, the ones for which
+  `Member::binaries()` answers any: the binaries cargo would build, declared or inferred. A library-only member cannot be
   installed at all, so admitting one would fail on every run forever rather than once; adding a
   shared library crate to a workspace is ordinary, and it costs nothing here.

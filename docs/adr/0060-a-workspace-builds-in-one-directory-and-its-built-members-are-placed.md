@@ -10,7 +10,14 @@ the next: `<repository>-source`, a worktree of its local clone moved to the revi
 changed members runs there, so cargo rebuilds what changed since the build before. A member that
 build produced is installed by placing its binaries from `<repository>/release` onto cargo's bin
 directory, as [ADR 0022](0022-a-binary-is-displaced-never-the-process-holding-it.md) places any
-binary, and no `cargo install` runs for it.
+binary, and no `cargo install` runs for it. A workspace naming a profile builds into the directory
+cargo gives that profile: one named after the profile for a custom one and for `release`, while cargo's
+other built-in profiles share `debug` and `release`. Its members are placed from the paths cargo reports,
+so nothing rests on that directory's name.
+
+A workspace of a checkout has the same pair, named by the checkout's directory: `<directory>-source`,
+a worktree of the checkout's repository, and `<directory>`. The checkout itself is never built in, and
+its branch and files are left as they were.
 
 A target directory per revision made every apply a from-scratch release build of each changed crate.
 Measured 2026-12-12 on one Windows 11 machine with other builds running, for one crate: 157.7 s cold,
@@ -31,7 +38,8 @@ has a `cargo install` of its own.
 
 **An install of its own builds from the same source into the same directory.** It runs
 `cargo install --locked --no-track --root <staging> --path <repository>-source/<member directory>`
-with `<repository>` as its target directory, and its binaries are placed from staging. The worktree is
+with `<repository>` as its target directory and the workspace's `--profile` where it names one, so it
+reuses what the build made, and its binaries are placed from staging. The worktree is
 first put at the member's revision of the member's own clone, by the same move the build makes, so an
 install after a build that never moved it, or after another clone of the same name took it, still
 builds the right commit. A worktree that cannot be put there fails that install, naming why. No
@@ -69,11 +77,11 @@ until a later build moves it, so it outlasts every install made from it.
 
 ## Consequences
 
-- **The build cache holds one worktree and one target directory per declared repository**, kept
+- **The build cache holds one worktree and one target directory per declared workspace**, kept
   whether or not the apply builds it, and reaped once no configuration declares it. The reap
   removes every other directory, one an earlier release named by a revision among them.
-- **Two declared repositories of one name share the pair**, their clones sitting in different estate
-  roots. A build or an install that finds the other clone's worktree there moves it where that clone
+- **Two declared workspaces whose directories share a name share the pair**: clones sitting in
+  different estate roots, or a clone and a checkout. A build or an install that finds the other clone's worktree there moves it where that clone
   holds the revision, and otherwise replaces it with its own and is cold.
 - **Members built together share one feature resolution.** Cargo unifies the features of the members
   it builds in one command, where an install resolves its member alone.

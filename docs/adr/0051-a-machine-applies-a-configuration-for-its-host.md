@@ -43,6 +43,26 @@ beside the Windows zip, and its self-update reads the format the asset's extensi
 the zip-only reader of
 [ADR 0016](0016-an-application-is-a-category-and-a-released-binary-is-one-shape.md).
 
+**A workspace member lists its hosts in its own Cargo.toml**, as `hosts` under
+`[package.metadata.dotfiles-configurator]`; a member listing none is for every host. A member whose
+hosts leave out the run's is no member there: it is neither built nor installed, and a binary
+attributed to it is withdrawn as one no member declares is. Hosts are read at the workspace's tracked
+commit alone. A read at the older commit a binary is stamped with yields fingerprints, whatever the
+hosts table there holds. An unknown host, an empty list or another key in the table refuses the
+workspace, naming the member.
+
+**A workspace's repository is a GitHub repository or `"configuration_source"`**, the repository the
+configuration itself is read from. Read from a `github:` source it is that repository, in every way
+the same as one named outright. Read from a `local:` source it is the checkout enclosing the source's
+directory, a linked worktree or not, as
+[ADR 0007](0007-workspace-membership-and-revision-are-resolved.md) reads a workspace of a checkout.
+
+**A workspace may name the cargo profile it is built with**, as `profile`, passed to `cargo build` and
+`cargo install` alike; one naming none builds as `release`. Cargo alone says whether the workspace
+defines the profile, and its refusal is the build's failure. A changed `profile` rebuilds nothing by
+itself: a member's currency is judged by its content, so each takes the new profile the next time it
+is rebuilt.
+
 ## Considered options
 
 - **A slot per axis: `everywhere`, exactly one class file and exactly one host file.** Rejected:
@@ -79,3 +99,9 @@ the zip-only reader of
   records no host and reads as a workstation's
   ([ADR 0058](0058-machine-json-holds-the-repositories-root-and-the-estates-the-machine-carries.md));
   the apply naming both records both, and every later run may name neither.
+- **A run naming the wrong host withdraws the other host's binaries**, and the next run naming the
+  right one rebuilds them.
+- **One workspace directory declared twice is refused unless both declarations agree**, where two
+  claims on one member conflict. Two profiles conflict, and so do a repository and a checkout; an
+  absent profile and `release` are the same. The refusal names the member, the workspace and the
+  profile of each side.
