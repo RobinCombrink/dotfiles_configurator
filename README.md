@@ -21,7 +21,7 @@ Alongside them, **notices** carry messages about things the tool cannot do. They
 - **Rust** — core language
 - **clap** — CLI argument parsing with subcommands
 - **octocrab** — GitHub API client for fetching configs and release assets
-- **git2** — repository cloning
+- **gix** — cloning, fetching and deepening repositories
 - **schemars** — JSON Schema generation from Rust types
 - **tokio** — async runtime
 - **cucumber** — the feature scenarios under `tests/features`

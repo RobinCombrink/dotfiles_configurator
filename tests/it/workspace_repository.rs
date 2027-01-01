@@ -12,7 +12,7 @@ use {
     },
     git_names::Commit,
     git_reading::{Presence, Unreadable, Why},
-    git2::{IndexAddOption, Repository, Signature},
+    git_seeding::{a_repository, git, head_of},
     seeding::Seeding,
     std::{
         collections::BTreeMap,
@@ -22,21 +22,22 @@ use {
 };
 
 struct TemporaryRepository {
-    repository: Repository,
     directory: tempfile::TempDir,
 }
 
 impl TemporaryRepository {
     fn create() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let repository = Repository::init(directory.path()).unwrap();
-        repository
-            .remote("origin", "https://example.invalid/dotfiles.git")
-            .unwrap();
-        Self {
-            repository,
-            directory,
-        }
+        let directory = a_repository(&mut seeding::seeding!());
+        git(
+            directory.path(),
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://example.invalid/dotfiles.git",
+            ],
+        );
+        Self { directory }
     }
 
     fn path(&self) -> &Path {
@@ -50,74 +51,27 @@ impl TemporaryRepository {
     }
 
     fn commit(&self, message: &str) -> Commit {
-        let mut index = self.repository.index().unwrap();
-        index.add_all(["*"], IndexAddOption::DEFAULT, None).unwrap();
-        index.write().unwrap();
-        let tree_id = index.write_tree().unwrap();
-        let tree = self.repository.find_tree(tree_id).unwrap();
-        let signature = Signature::now("Alice", "alice@example.invalid").unwrap();
-        let parents = match self
-            .repository
-            .head()
-            .ok()
-            .and_then(|head| head.peel_to_commit().ok())
-        {
-            Some(parent) => vec![parent],
-            None => Vec::new(),
-        };
-        let parents: Vec<&git2::Commit> = parents.iter().collect();
-
-        let id = self
-            .repository
-            .commit(
-                Some("HEAD"),
-                &signature,
-                &signature,
-                message,
-                &tree,
-                &parents,
-            )
-            .unwrap();
-        Commit::try_from(id.to_string()).expect("a full commit")
+        git(self.path(), &["add", "--all"]);
+        git(
+            self.path(),
+            &["commit", "--quiet", "--allow-empty", "--message", message],
+        );
+        self.head_revision()
     }
 
     fn push(&self) {
-        let head = self.repository.head().unwrap();
-        let branch = head.shorthand().unwrap().to_owned();
-        let commit = head.peel_to_commit().unwrap();
-
-        self.repository
-            .reference(
-                &format!("refs/remotes/origin/{branch}"),
-                commit.id(),
-                true,
-                "pushed",
-            )
-            .unwrap();
-
-        let mut configuration = self.repository.config().unwrap();
-        configuration
-            .set_str(&format!("branch.{branch}.remote"), "origin")
-            .unwrap();
-        configuration
-            .set_str(
-                &format!("branch.{branch}.merge"),
-                &format!("refs/heads/{branch}"),
-            )
-            .unwrap();
+        git(
+            self.path(),
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
+        git(
+            self.path(),
+            &["branch", "--quiet", "--set-upstream-to", "origin/main"],
+        );
     }
 
     fn head_revision(&self) -> Commit {
-        Commit::try_from(
-            self.repository
-                .head()
-                .unwrap()
-                .peel_to_commit()
-                .unwrap()
-                .id()
-                .to_string(),
-        )
-        .expect("a full commit")
+        head_of(self.path())
     }
 }
 
@@ -267,14 +221,6 @@ fn a_lock_holding_no_entry_for_a_member_refuses_the_workspace() {
 fn a_workspace_holding_no_lock_is_refused_naming_the_commit() {
     let repository = workspace_holding_a_binary_and_a_library();
     fs::remove_file(repository.path().join("Cargo.lock")).unwrap();
-    repository
-        .repository
-        .index()
-        .and_then(|mut index| {
-            index.remove_path(Path::new("Cargo.lock"))?;
-            index.write()
-        })
-        .unwrap();
     let commit = repository.commit("the lock goes");
     repository.push();
 
@@ -860,8 +806,8 @@ fn a_branch_that_tracks_no_remote_is_refused_rather_than_read_from_the_local_com
 #[test]
 fn a_clone_checked_out_at_a_commit_rather_than_a_branch_is_refused_naming_the_clone() {
     let repository = workspace_holding_a_binary_and_a_library();
-    let head = repository.repository.head().unwrap().target().unwrap();
-    repository.repository.set_head_detached(head).unwrap();
+    let head = repository.head_revision();
+    git(repository.path(), &["switch", "--quiet", "--detach"]);
 
     let failure = read(repository.path()).unwrap_err();
 
