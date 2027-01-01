@@ -409,7 +409,7 @@ async fn declining_after_alice_signs_in() -> (FakeMachine, Reporting, Enactment)
 async fn a_change_set_first_planned_after_a_sign_in_is_shown_and_asked_before_it_is_enacted() {
     let (machine, _reporting, enactment) = declining_after_alice_signs_in().await;
 
-    assert!(matches!(enactment, Enactment::Declined));
+    assert!(matches!(enactment, Enactment::Declined(_)));
     assert!(
         !machine
             .journal()
@@ -867,7 +867,7 @@ async fn an_apply_with_a_sign_in_it_could_not_assess_is_unconverged_naming_it() 
 async fn declining_after_a_sign_in_says_the_sign_in_stays() {
     let (_machine, reporting, enactment) = declining_after_alice_signs_in().await;
 
-    assert!(matches!(enactment, Enactment::Declined));
+    assert!(matches!(enactment, Enactment::Declined(_)));
     let shown = reporting.shown();
     assert!(shown.contains("sign-in of Alice stays"), "{shown}");
     assert!(

@@ -141,7 +141,7 @@ pub async fn enacted_signing_in(
 
     match enactment {
         Enactment::Enacted(outcome) => *outcome,
-        Enactment::Declined | Enactment::ReplacedItself { .. } => {
+        Enactment::Declined(_) | Enactment::ReplacedItself { .. } => {
             panic!("the apply did not enact its change set")
         }
     }

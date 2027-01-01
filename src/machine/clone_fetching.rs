@@ -7,6 +7,7 @@ use {
         num::NonZeroUsize,
         path::PathBuf,
         sync::Arc,
+        thread,
         time::Duration,
     },
 };
@@ -29,6 +30,10 @@ impl FetchLimit {
     pub fn for_processors(logical: NonZeroUsize) -> Self {
         let half = NonZeroUsize::new(logical.get() / 2).unwrap_or(Self::FEWEST);
         Self(half.max(Self::FEWEST))
+    }
+
+    pub fn of_this_machine() -> Self {
+        Self::for_processors(thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
     }
 
     pub fn at_once(self) -> usize {

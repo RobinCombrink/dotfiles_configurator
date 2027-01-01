@@ -4,6 +4,7 @@ fn nothing_left_standing() -> LeftStanding {
     LeftStanding {
         blocked: Vec::new(),
         uncloned: Vec::new(),
+        unfetched: Vec::new(),
         unverified: Vec::new(),
         unremoved: Vec::new(),
     }

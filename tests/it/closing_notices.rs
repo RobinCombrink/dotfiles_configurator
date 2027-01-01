@@ -42,7 +42,7 @@ async fn handed_over_by(machine: &FakeMachine, resources: Vec<Resource>) -> Work
 
     match enactment {
         Enactment::ReplacedItself { work, .. } => *work,
-        Enactment::Enacted(_) | Enactment::Declined => panic!("{enactment:?}"),
+        Enactment::Enacted(_) | Enactment::Declined(_) => panic!("{enactment:?}"),
     }
 }
 

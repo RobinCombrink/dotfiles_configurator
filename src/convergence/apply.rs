@@ -5,7 +5,9 @@ use {
         confirmation::{Confirm, EnactTheChangeSet, Question, Yes},
         convergence::{
             Blocked, Change, ChangeSet, DriftReason, HeldReason, Lane, Obstacle, SourceReadings,
+            Unfetched,
             build_stage::{self, BuiltMembers},
+            clones_fetched::ClonesFetched,
             converge::{Download, Fetched, converge},
             plan,
             withdrawal::{Withdrawal, Withdrawn, withdraw},
@@ -16,7 +18,9 @@ use {
         handover::Handover,
         machine::{
             Answered, Batched, ElevatedBatch, ElevatedOutcome, ElevatedWork, Elevation, Placement,
-            PrivilegeRefusal, ReadMachine, WriteMachine, build_reading::BuiltMember,
+            PrivilegeRefusal, ReadMachine, WriteMachine,
+            build_reading::BuiltMember,
+            clone_fetching::{FETCHES_SHARE, FetchLimit},
         },
         prerequisite::{
             EstateUnread, SignInCheck, SignInStandings, SigningIn, UnassessedSignIn, UnsignedIn,
@@ -24,11 +28,13 @@ use {
         reporting::{Closing, Entry, EntryOutcome, RunReport, StillStanding},
     },
     anyhow::{Context, anyhow},
+    clock::{Clock, Deadline, SystemClock},
     configuration::{GitHubRepository, Identity, Migration, Notice, Resource, ResourceKind},
     estates::Account,
     futures::future,
     std::{
         collections::{BTreeMap, BTreeSet},
+        fmt::{self, Display},
         path::Path,
     },
 };
@@ -69,6 +75,7 @@ pub struct WorkDone {
 pub struct LeftStanding {
     pub blocked: Vec<Blocked>,
     pub uncloned: Vec<ResolvedWorkspace>,
+    pub unfetched: Vec<Unfetched>,
     pub unverified: Vec<Change>,
     pub unremoved: Vec<Withdrawal>,
 }
@@ -135,6 +142,7 @@ impl LeftStanding {
                 .map(|blocked| (entry_for(&blocked.resource), blocked.impediment.to_string()))
                 .collect(),
             uncloned: self.uncloned.iter().map(ToString::to_string).collect(),
+            unfetched: self.unfetched.iter().map(ToString::to_string).collect(),
             did_not_take: self
                 .unverified
                 .iter()
@@ -170,11 +178,38 @@ impl ApplyOutcome {
 #[derive(Debug)]
 pub enum Enactment {
     Enacted(Box<ApplyOutcome>),
-    Declined,
+    Declined(StayedChanged),
     ReplacedItself {
         work: Box<WorkDone>,
         handover: Handover,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StayedChanged {
+    pub signed_in: Vec<Account>,
+    pub fetched_any_clone: bool,
+}
+
+impl Display for StayedChanged {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let fetched = self
+            .fetched_any_clone
+            .then(|| "The workspace clones were fetched".to_owned());
+        let kept = (!self.signed_in.is_empty()).then(|| {
+            let accounts: Vec<String> = self.signed_in.iter().map(ToString::to_string).collect();
+            format!("The sign-in of {} stays in gh", accounts.join(", "))
+        });
+        let changed: Vec<String> = fetched.into_iter().chain(kept).collect();
+        match changed.is_empty() {
+            true => write!(formatter, "Nothing on this machine was changed."),
+            false => write!(
+                formatter,
+                "{}; nothing else on this machine was changed.",
+                changed.join(". ")
+            ),
+        }
+    }
 }
 
 fn confirmed_by(
@@ -182,27 +217,35 @@ fn confirmed_by(
     change_set: &ChangeSet,
     report: &RunReport,
     signed_in: &[Account],
-) -> Option<Yes<EnactTheChangeSet>> {
+    clones: &ClonesFetched,
+) -> Result<Yes<EnactTheChangeSet>, StayedChanged> {
     report.announce(&change_set.to_string());
-    let answer = EnactTheChangeSet::put_to(operator);
-    if answer.is_none() {
-        report.announce(&declined_after(signed_in));
-    }
-    answer
+    EnactTheChangeSet::put_to(operator).ok_or_else(|| {
+        let stayed = StayedChanged {
+            signed_in: signed_in.to_vec(),
+            fetched_any_clone: clones.fetched_any(),
+        };
+        report.announce(&format!("Declined. {stayed}"));
+        stayed
+    })
 }
 
-fn declined_after(signed_in: &[Account]) -> String {
-    if signed_in.is_empty() {
-        return "Declined. Nothing on this machine was changed.".to_owned();
-    }
-    let accounts: Vec<String> = signed_in.iter().map(ToString::to_string).collect();
-    format!(
-        "Declined. The sign-in of {} stays in gh; nothing else on this machine was changed.",
-        accounts.join(", ")
-    )
+async fn planned(
+    desired_state: &DesiredState,
+    machine: &impl ReadMachine,
+    report: &RunReport,
+    standings: &SignInStandings,
+    clones: &ClonesFetched,
+) -> anyhow::Result<(ChangeSet, SourceReadings)> {
+    let (change_set, readings) = plan(desired_state, machine, report, standings).await?;
+    let change_set = ChangeSet {
+        unfetched: clones.unfetched().to_vec(),
+        ..change_set
+    };
+    Ok((change_set, readings))
 }
 
-// ADR 0004, ADR 0013
+// ADR 0004, ADR 0013, ADR 0056
 pub async fn apply(
     _alone: &ApplyLock,
     desired_state: &DesiredState,
@@ -217,18 +260,28 @@ pub async fn apply(
         machine.sweep_superseded_images();
     }
 
+    let clones = ClonesFetched::from_their_remotes(
+        &desired_state.workspaces,
+        machine,
+        report,
+        FetchLimit::of_this_machine(),
+        Deadline::after(SystemClock.instant(), FETCHES_SHARE),
+    )
+    .await;
+
     let first_check = SignInCheck::made_on(machine);
     let first_standings = first_check.standings();
-    let (first_change_set, first_readings) = plan(desired_state, machine, report, &first_standings)
-        .await
-        .context("Nothing was applied")?;
+    let (first_change_set, first_readings) =
+        planned(desired_state, machine, report, &first_standings, &clones)
+            .await
+            .context("Nothing was applied")?;
 
     let mut confirmed = None;
     if first_change_set.would_enact_something() {
-        let Some(yes) = confirmed_by(operator, &first_change_set, report, &[]) else {
-            return Ok(Enactment::Declined);
-        };
-        confirmed = Some(yes);
+        match confirmed_by(operator, &first_change_set, report, &[], &clones) {
+            Ok(yes) => confirmed = Some(yes),
+            Err(stayed) => return Ok(Enactment::Declined(stayed)),
+        }
     }
 
     let mut work = WorkDone {
@@ -263,7 +316,7 @@ pub async fn apply(
         work.checked(standings.clone());
         let (change_set, readings) = match (first_planned.take(), standings == first_standings) {
             (Some(already_planned), true) => already_planned,
-            _ => match plan(desired_state, machine, report, &standings).await {
+            _ => match planned(desired_state, machine, report, &standings, &clones).await {
                 Ok(planned) => planned,
                 Err(unplanned) => {
                     work.notices
@@ -277,9 +330,9 @@ pub async fn apply(
         let yes = match confirmed.take() {
             Some(yes) => yes,
             None if change_set.would_enact_something() => {
-                match confirmed_by(operator, &change_set, report, &signed_in) {
-                    Some(yes) => yes,
-                    None => return Ok(Enactment::Declined),
+                match confirmed_by(operator, &change_set, report, &signed_in, &clones) {
+                    Ok(yes) => yes,
+                    Err(stayed) => return Ok(Enactment::Declined(stayed)),
                 }
             }
             None => break change_set,
@@ -347,6 +400,7 @@ pub async fn apply(
         left: LeftStanding {
             blocked: change_set.blocked,
             uncloned: change_set.uncloned,
+            unfetched: change_set.unfetched,
             unverified,
             unremoved: change_set.withdrawals,
         },

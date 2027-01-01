@@ -3,7 +3,10 @@ use {
         desired_state::{
             ChangeSetResource, DesiredState, Precedence, ResolvedResource, ResolvedWorkspace,
         },
-        machine::{dart_reading::DartDrift, fvm_reading::FlutterDrift},
+        github::told_with_causes,
+        machine::{
+            clone_fetching::FetchFailure, dart_reading::DartDrift, fvm_reading::FlutterDrift,
+        },
         reporting::RunReport,
     },
     apply::Handled,
@@ -24,6 +27,7 @@ pub mod assess;
 pub mod attribution;
 mod build_stage;
 pub mod cargo_listing;
+pub mod clones_fetched;
 pub mod converge;
 pub mod lane;
 pub mod member_currency;
@@ -374,6 +378,23 @@ pub struct Blocked {
     pub impediment: Impediment,
 }
 
+#[derive(Debug, Clone)]
+pub struct Unfetched {
+    pub workspace: ResolvedWorkspace,
+    pub failure: FetchFailure,
+}
+
+impl Display for Unfetched {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} ({})",
+            self.workspace,
+            told_with_causes(&self.failure)
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub resource: ChangeSetResource,
@@ -386,6 +407,7 @@ pub struct ChangeSet {
     pub withdrawals: Vec<Withdrawal>,
     pub blocked: Vec<Blocked>,
     pub uncloned: Vec<ResolvedWorkspace>,
+    pub unfetched: Vec<Unfetched>,
     pub converged: Vec<ChangeSetResource>,
     pub found: Vec<Found>,
     pub notices: Vec<Notice>,
@@ -492,6 +514,7 @@ pub async fn plan(
             withdrawals: [withdrawals, planned_unlinks(desired_state, machine)].concat(),
             blocked,
             uncloned,
+            unfetched: Vec::new(),
             converged,
             found,
             notices,
@@ -626,6 +649,9 @@ impl Display for ChangeSet {
                 "  uncloned {workspace} (its members are unknown until it is cloned)"
             )?;
         }
+        for unfetched in &self.unfetched {
+            writeln!(formatter, "  unfetched {unfetched}")?;
+        }
         for found in &self.found {
             writeln!(
                 formatter,
@@ -641,12 +667,13 @@ impl Display for ChangeSet {
         }
         write!(
             formatter,
-            "\n{} to change, {} to remove, {} blocked, {} uncloned, {} already converged, {} to \
-             migrate",
+            "\n{} to change, {} to remove, {} blocked, {} uncloned, {} unfetched, {} already \
+             converged, {} to migrate",
             self.changes.len(),
             self.withdrawals.len(),
             self.blocked.len(),
             self.uncloned.len(),
+            self.unfetched.len(),
             self.converged.len(),
             self.migrations.len()
         )

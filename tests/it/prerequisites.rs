@@ -375,6 +375,7 @@ fn a_converged_change_set() -> ChangeSet {
         withdrawals: Vec::new(),
         blocked: Vec::new(),
         uncloned: Vec::new(),
+        unfetched: Vec::new(),
         converged: Vec::new(),
         found: Vec::new(),
         notices: Vec::new(),

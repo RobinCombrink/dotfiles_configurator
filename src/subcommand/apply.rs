@@ -109,7 +109,7 @@ impl Subcommand for Apply {
         .await?
         {
             Enactment::Enacted(outcome) => Ok(ApplyEnding::Reached(outcome.convergence())),
-            Enactment::Declined => Ok(ApplyEnding::DidNothing),
+            Enactment::Declined(_) => Ok(ApplyEnding::DidNothing),
             Enactment::ReplacedItself { handover, .. } => {
                 handed_over(alone, &machine, &arguments, &handover)
             }

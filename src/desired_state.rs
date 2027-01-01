@@ -217,6 +217,12 @@ impl ResolvedWorkspace {
         self.origin.clone_directory.clone()
     }
 
+    pub fn reads_github_as(&self) -> ReadAnswer {
+        self.origin
+            .configuration
+            .reading_as(&self.value.repository.owner)
+    }
+
     pub fn members(&self, reading: &WorkspaceReading) -> Vec<WorkspaceMember> {
         reading
             .members

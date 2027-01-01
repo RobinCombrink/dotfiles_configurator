@@ -54,7 +54,7 @@ fn head_unread_of(failure: &octocrab::Error) -> HeadUnread {
     }
 }
 
-fn told_with_causes(failure: &(dyn std::error::Error + 'static)) -> String {
+pub(crate) fn told_with_causes(failure: &(dyn std::error::Error + 'static)) -> String {
     anyhow::Chain::new(failure)
         .map(ToString::to_string)
         .collect::<Vec<_>>()

@@ -250,6 +250,7 @@ pub struct Closing {
 pub struct StillStanding {
     pub blocked: Vec<(Entry, String)>,
     pub uncloned: Vec<String>,
+    pub unfetched: Vec<String>,
     pub did_not_take: Vec<(Entry, String)>,
 }
 
@@ -470,9 +471,10 @@ impl Display for Tally<'_> {
         if let Some(standing) = &self.closing.left_standing {
             write!(
                 formatter,
-                "{} still blocked, {} still uncloned, {} did not take, ",
+                "{} still blocked, {} still uncloned, {} unfetched, {} did not take, ",
                 standing.blocked.len(),
                 standing.uncloned.len(),
+                standing.unfetched.len(),
                 standing.did_not_take.len(),
             )?;
         }
@@ -692,6 +694,12 @@ impl<C: Clock> Presentation<C> {
             .map(|workspace| {
                 format!("uncloned {workspace} (its members are unknown until it is cloned)")
             })
+            .chain(
+                standing
+                    .unfetched
+                    .iter()
+                    .map(|unfetched| format!("unfetched {unfetched}")),
+            )
             .chain(
                 closing
                     .migrated

@@ -290,7 +290,7 @@ impl MachineWorld {
     fn outcome(&self) -> &ApplyOutcome {
         match self.enactment() {
             Enactment::Enacted(outcome) => outcome,
-            Enactment::Declined => panic!("the scenario declined the change set"),
+            Enactment::Declined(_) => panic!("the scenario declined the change set"),
             Enactment::ReplacedItself { .. } => {
                 panic!("the run was handed to the newer configurator")
             }
@@ -300,14 +300,14 @@ impl MachineWorld {
     fn was_declined(&self) -> bool {
         match self.enactment() {
             Enactment::Enacted(_) | Enactment::ReplacedItself { .. } => false,
-            Enactment::Declined => true,
+            Enactment::Declined(_) => true,
         }
     }
 
     fn handed_over(&self) -> bool {
         match self.enactment() {
             Enactment::ReplacedItself { .. } => true,
-            Enactment::Enacted(_) | Enactment::Declined => false,
+            Enactment::Enacted(_) | Enactment::Declined(_) => false,
         }
     }
 }
