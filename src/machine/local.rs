@@ -97,7 +97,7 @@ impl<'report> LocalMachine<'report> {
     ) -> Result<Self> {
         Ok(Self {
             installers: Mutex::default(),
-            cargo_home: cargo_home(&home_directory),
+            cargo_home: cargo_home(env::var_os("CARGO_HOME"), &home_directory),
             home_directory,
             tool_directory,
             http_client: client_giving_up_after(SILENCE_ENDING_A_DOWNLOAD)?,
@@ -838,8 +838,8 @@ fn this_process_is_elevated() -> Result<bool> {
     Ok(false)
 }
 
-fn cargo_home(home_directory: &Path) -> PathBuf {
-    match env::var_os("CARGO_HOME") {
+fn cargo_home(named: Option<OsString>, home_directory: &Path) -> PathBuf {
+    match named.filter(|named| !named.is_empty()) {
         Some(cargo_home) => PathBuf::from(cargo_home),
         None => home_directory.join(".cargo"),
     }

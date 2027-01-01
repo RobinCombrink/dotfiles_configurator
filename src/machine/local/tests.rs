@@ -170,6 +170,19 @@ fn what_is_left_behind_keeps_its_extension_so_the_search_path_cannot_invoke_it()
     );
 }
 
+#[test]
+fn an_unset_or_empty_cargo_home_is_the_one_under_the_home_directory() {
+    let home_directory = Path::new("home");
+    let named = |value: &str| cargo_home(Some(value.into()), home_directory);
+
+    assert_eq!(
+        cargo_home(None, home_directory),
+        home_directory.join(".cargo")
+    );
+    assert_eq!(named(""), home_directory.join(".cargo"));
+    assert_eq!(named("elsewhere"), Path::new("elsewhere"));
+}
+
 fn a_machine_in<'report>(directory: &Path, report: &'report RunReport) -> LocalMachine<'report> {
     LocalMachine {
         home_directory: directory.to_path_buf(),
