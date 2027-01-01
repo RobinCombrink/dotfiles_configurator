@@ -2,6 +2,8 @@ use {
     super::*,
     crate::convergence::Lane,
     configuration::{CargoPackage, CargoSource, Package, PackageName, Resource},
+    gix::{Count, NestedProgress, Progress, odb::pack::index::write::ProgressId},
+    indicatif::{InMemoryTerm, ProgressDrawTarget},
 };
 
 #[test]
@@ -320,6 +322,75 @@ async fn output_captured_once_an_entry_resumes_reaches_the_log_prefixed_with_it(
         written.contains("[cargo] stop-gate: installed stop-gate"),
         "{written}"
     );
+}
+
+fn objects_arriving_under(
+    received: &mut ObjectsReceived,
+    received_by: impl FnOnce(&mut ObjectsReceived),
+) {
+    received_by(&mut received.add_child_with_id("indexing", ProgressId::IndexObjects.into()));
+}
+
+#[test]
+fn objects_received_are_counted_before_and_after_the_remote_names_the_total() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+    let terminal = InMemoryTerm::new(4, 200);
+    report
+        .shared
+        .progress
+        .set_draw_target(ProgressDrawTarget::term_like(Box::new(terminal.clone())));
+    let advancing = Arc::new(report.receiving_objects("cloning", "Alice/notes"));
+    let ShownAs::Bar(bar) = &advancing.shown_as else {
+        panic!("outside an entry it draws its own bar");
+    };
+    let drawn = || {
+        bar.force_draw();
+        terminal.contents()
+    };
+
+    objects_arriving_under(
+        &mut ObjectsReceived::shown_by(Arc::clone(&advancing)),
+        |objects| {
+            objects.init(None, gix::progress::count("objects"));
+            objects.inc_by(10);
+            assert_eq!((bar.position(), bar.length()), (10, None));
+            assert!(
+                drawn().ends_with("] 10 objects cloning Alice/notes"),
+                "{}",
+                terminal.contents()
+            );
+
+            objects.set_max(Some(40));
+            objects.set(20);
+            assert_eq!((bar.position(), bar.length()), (20, Some(40)));
+            assert!(
+                drawn().ends_with("] 20/40 objects cloning Alice/notes"),
+                "{}",
+                terminal.contents()
+            );
+        },
+    );
+}
+
+#[test]
+fn what_gix_counts_beside_the_objects_received_moves_no_bar() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = quiet_report(directory.path(), RunKind::Apply);
+    let advancing = Arc::new(report.receiving_objects("cloning", "Alice/notes"));
+
+    let mut received = ObjectsReceived::shown_by(Arc::clone(&advancing));
+    received.init(Some(4), gix::progress::steps());
+    received.inc();
+    let mut decompressed =
+        received.add_child_with_id("decompressing", ProgressId::DecompressedBytes.into());
+    decompressed.init(Some(9_000), gix::progress::bytes());
+    decompressed.inc_by(8_000);
+
+    let ShownAs::Bar(bar) = &advancing.shown_as else {
+        panic!("outside an entry it draws its own bar");
+    };
+    assert_eq!((bar.position(), bar.length()), (0, None));
 }
 
 #[test]

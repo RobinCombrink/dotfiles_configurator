@@ -217,7 +217,7 @@ struct GitCredential {
 
 fn fetch_options<'run>(
     credential: Option<&'run GitCredential>,
-    progress: &'run Advancing<'_>,
+    progress: &'run Advancing,
     depth: FetchDepth,
 ) -> FetchOptions<'run> {
     let mut callbacks = RemoteCallbacks::new();

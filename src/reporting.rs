@@ -22,8 +22,12 @@ use {
 };
 
 mod entries;
+mod objects_received;
 
-pub use entries::{Closing, Entry, EntryOutcome, Screen, StillStanding};
+pub use {
+    entries::{Closing, Entry, EntryOutcome, Screen, StillStanding},
+    objects_received::ObjectsReceived,
+};
 
 tokio::task_local! {
     static SPEAKING_FOR: Entry;
@@ -289,17 +293,32 @@ impl RunReport {
         verb: &'static str,
         subject: impl Display,
         total: Option<u64>,
-    ) -> Advancing<'_> {
+    ) -> Advancing {
+        self.advancing_in(Unit::Bytes, verb, subject, total)
+    }
+
+    pub fn receiving_objects(&self, verb: &'static str, subject: impl Display) -> Advancing {
+        self.advancing_in(Unit::Objects, verb, subject, None)
+    }
+
+    fn advancing_in(
+        &self,
+        unit: Unit,
+        verb: &'static str,
+        subject: impl Display,
+        total: Option<u64>,
+    ) -> Advancing {
         let shown_as = match entry_of_this_task() {
             Some(entry) => {
                 self.note(&format!("{entry}: {verb} {subject}"));
                 ShownAs::Row(entry)
             }
-            None => ShownAs::Bar(self.progress_bar(total, format!("{verb} {subject}"))),
+            None => ShownAs::Bar(self.progress_bar(unit, total, format!("{verb} {subject}"))),
         };
         let advancing = Advancing {
-            report: self,
+            shared: Arc::clone(&self.shared),
             shown_as,
+            unit,
             verb,
             measured: Mutex::new(Measured {
                 length: total,
@@ -310,25 +329,16 @@ impl RunReport {
         advancing
     }
 
-    fn progress_bar(&self, total: Option<u64>, message: String) -> ProgressBar {
-        let (bar, style) = match total {
-            Some(total) => (
-                ProgressBar::new(total),
-                "{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} {msg}",
-            ),
-            None => (
-                ProgressBar::no_length(),
-                "{spinner:.green} [{elapsed_precise}] {bytes} {msg}",
-            ),
+    fn progress_bar(&self, unit: Unit, total: Option<u64>, message: String) -> ProgressBar {
+        let bar = match total {
+            Some(total) => ProgressBar::new(total),
+            None => ProgressBar::no_length(),
         };
 
         self.note(&message);
         self.shared.progress.add(
-            bar.with_message(message).with_style(
-                ProgressStyle::with_template(style)
-                    .unwrap_or_else(|_| ProgressStyle::default_bar())
-                    .progress_chars("=> "),
-            ),
+            bar.with_message(message)
+                .with_style(unit.bar_style(total.is_some())),
         )
     }
 
@@ -404,9 +414,34 @@ impl Shared {
     }
 }
 
-pub struct Advancing<'report> {
-    report: &'report RunReport,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    Bytes,
+    Objects,
+}
+
+impl Unit {
+    fn bar_style(self, total_is_known: bool) -> ProgressStyle {
+        let template = match (self, total_is_known) {
+            (Unit::Bytes, true) => {
+                "{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} {msg}"
+            }
+            (Unit::Bytes, false) => "{spinner:.green} [{elapsed_precise}] {bytes} {msg}",
+            (Unit::Objects, true) => {
+                "{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} objects {msg}"
+            }
+            (Unit::Objects, false) => "{spinner:.green} [{elapsed_precise}] {pos} objects {msg}",
+        };
+        ProgressStyle::with_template(template)
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
+            .progress_chars("=> ")
+    }
+}
+
+pub struct Advancing {
+    shared: Arc<Shared>,
     shown_as: ShownAs,
+    unit: Unit,
     verb: &'static str,
     measured: Mutex<Measured>,
 }
@@ -431,7 +466,7 @@ struct Measured {
     position: u64,
 }
 
-impl Advancing<'_> {
+impl Advancing {
     pub fn inc(&self, delta: u64) {
         self.measure(|measured| measured.position += delta);
     }
@@ -447,8 +482,8 @@ impl Advancing<'_> {
     pub fn finish(&self, finished: String) {
         match &self.shown_as {
             ShownAs::Row(entry) => {
-                self.report.shared.presenting().advanced(entry, None);
-                self.report.note(&format!("{entry}: {finished}"));
+                self.shared.presenting().advanced(entry, None);
+                self.shared.write_down(&format!("{entry}: {finished}"));
             }
             ShownAs::Bar(bar) => bar.finish_with_message(finished),
         }
@@ -462,7 +497,7 @@ impl Advancing<'_> {
             measured.position != position_before
         };
         if advanced {
-            self.report.shared.heard_from(&self.shown_as.speaker());
+            self.shared.heard_from(&self.shown_as.speaker());
         }
         self.redraw();
     }
@@ -472,14 +507,14 @@ impl Advancing<'_> {
         match &self.shown_as {
             ShownAs::Row(entry) => {
                 let advance = Advance::of(self.verb, measured.position, measured.length);
-                self.report
-                    .shared
-                    .presenting()
-                    .advanced(entry, Some(advance));
+                self.shared.presenting().advanced(entry, Some(advance));
             }
             ShownAs::Bar(bar) => {
-                if let Some(length) = measured.length {
+                if let Some(length) = measured.length
+                    && bar.length() != Some(length)
+                {
                     bar.set_length(length);
+                    bar.set_style(self.unit.bar_style(true));
                 }
                 bar.set_position(measured.position);
             }
