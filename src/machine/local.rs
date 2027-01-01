@@ -65,6 +65,7 @@ pub mod clone;
 pub mod dart;
 pub mod elevation;
 pub mod environment;
+pub mod git;
 pub mod member_build;
 #[cfg(target_family = "windows")]
 pub mod privileges;

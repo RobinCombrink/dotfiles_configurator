@@ -2,7 +2,8 @@
 
 Reads a git repository inside the asking process through
 [gix](https://github.com/GitoxideLabs/gitoxide), without spawning git. It has no method that
-writes, and it is the one crate of the workspace that opens a repository through gix.
+writes. It is one of the two places in the workspace that open a repository through gix: the
+other is the configurator's `machine::local::git`, which clones, fetches and deepens.
 
 ```rust
 use git_names::Revision;

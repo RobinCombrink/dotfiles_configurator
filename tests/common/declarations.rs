@@ -21,6 +21,7 @@ use {
         convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
+        machine::local::git::GitConfiguration,
         prerequisite::{SignInCheck, SigningIn},
         reporting::{RunKind, RunReport, Screen},
     },
@@ -187,6 +188,25 @@ pub fn manifest_for(machine: MachineClass) -> MachineManifest {
 pub fn rendered(manifest: MachineManifest) -> RenderedManifest {
     RenderedManifest::try_from(manifest)
         .expect("a manifest naming a directory spelled in UTF-8 renders")
+}
+
+pub fn no_git_configuration() -> GitConfiguration {
+    let nowhere = Path::new("no-such-home");
+    GitConfiguration::kept_in(nowhere, nowhere.join(".gitconfig"))
+}
+
+#[track_caller]
+pub fn assert_says_each_cause_once(failure: &(dyn std::error::Error + 'static)) {
+    let causes: Vec<String> = anyhow::Chain::new(failure)
+        .map(ToString::to_string)
+        .collect();
+    for (position, cause) in causes.iter().enumerate() {
+        let repeated = causes
+            .iter()
+            .skip(position + 1)
+            .find(|later| cause.contains(*later));
+        assert!(repeated.is_none(), "{repeated:?} is said twice: {causes:?}");
+    }
 }
 
 pub fn named_repository(owner_and_name: &str) -> GitHubRepository {

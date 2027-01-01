@@ -42,6 +42,7 @@ pub mod dart_reading;
 pub mod elevation;
 pub mod environment_reading;
 pub mod fvm_reading;
+pub mod gix_failure;
 pub mod invocation;
 pub mod local;
 pub mod package_commands;
