@@ -550,11 +550,31 @@ impl PinnedSource {
             }
         };
 
-        let mut configuration_paths: Vec<PathBuf> = entries
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file() && is_configuration_file(&path.to_string_lossy()))
-            .collect();
+        Self::read_from_entries(
+            directory,
+            entries.map(|entry| entry.map(|entry| entry.path())),
+        )
+    }
+
+    fn read_from_entries(
+        directory: &Path,
+        entries: impl Iterator<Item = io::Result<PathBuf>>,
+    ) -> Vec<Result<ParsedConfiguration, SourceFailure>> {
+        let mut configuration_paths = Vec::new();
+        let mut unread_entries = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(path) => configuration_paths.push(path),
+                Err(failure) => unread_entries.push(Err(SourceFailure::Environment(
+                    EnvironmentFailure::LocalRead {
+                        path: directory.to_path_buf(),
+                        failure,
+                    },
+                ))),
+            }
+        }
+        configuration_paths
+            .retain(|path| path.is_file() && is_configuration_file(&path.to_string_lossy()));
         configuration_paths.sort();
 
         configuration_paths
@@ -577,6 +597,7 @@ impl PinnedSource {
                     },
                 })
             })
+            .chain(unread_entries)
             .collect()
     }
 

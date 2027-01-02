@@ -538,6 +538,45 @@ async fn configurations_in_a_directory_are_read_in_a_stable_order() {
     );
 }
 
+#[test]
+fn an_entry_that_cannot_be_read_is_a_failure_beside_the_configurations_that_can() {
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(
+        checkout,
+        "readable.dotconfig.json",
+        "personal",
+        &command("first"),
+    );
+    let directory = checkout.join("config");
+    let readable = directory.join("readable.dotconfig.json");
+
+    let read = PinnedSource::read_from_entries(
+        &directory,
+        [
+            Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            Ok(readable.clone()),
+        ]
+        .into_iter(),
+    );
+
+    let [
+        Ok(configuration),
+        Err(SourceFailure::Environment(EnvironmentFailure::LocalRead { path, failure })),
+    ] = read.as_slice()
+    else {
+        panic!("expected one configuration and one failure, got {read:?}");
+    };
+    assert_eq!(
+        configuration.name,
+        ConfigurationName::from(readable.as_path())
+    );
+    assert_eq!(
+        (path, failure.kind()),
+        (&directory, io::ErrorKind::PermissionDenied)
+    );
+}
+
 #[tokio::test]
 async fn a_directory_holding_a_configuration_for_another_machine_contributes_none_of_it() {
     let temporary = temporary_checkout();
