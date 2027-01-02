@@ -51,8 +51,53 @@ pub enum Unanswered {
     Refused(FailedExit),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginReferences(Vec<(String, String)>);
+
+impl OriginReferences {
+    pub fn naming<'listed>(
+        references: impl IntoIterator<Item = (&'listed str, &'listed str)>,
+    ) -> Self {
+        Self(
+            references
+                .into_iter()
+                .map(|(reference, object)| (reference.to_owned(), object.to_owned()))
+                .collect(),
+        )
+    }
+
+    fn listed_in(listing: &str) -> Self {
+        Self::naming(
+            listing
+                .lines()
+                .filter_map(|line| line.split_once('\t'))
+                .map(|(object, reference)| (reference, object)),
+        )
+    }
+
+    fn object_at(&self, reference: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(listed, _)| listed == reference)
+            .map(|(_, object)| object.as_str())
+    }
+
+    fn object_named(&self, name: &GitReferenceName) -> Option<&str> {
+        references_in_the_order_git_resolves(name)
+            .iter()
+            .find_map(|reference| {
+                self.object_at(&format!("{reference}{PEELED_SUFFIX}"))
+                    .or_else(|| self.object_at(reference))
+            })
+    }
+}
+
 pub trait PubMirrors {
-    fn listing(&self, mirror: &Path, name: &GitReferenceName) -> Result<String, Unanswered>;
+    fn listing(
+        &self,
+        mirror: &Path,
+        name: &GitReferenceName,
+    ) -> Result<OriginReferences, Unanswered>;
 
     fn fetch(&self, mirror: &Path, name: &GitReferenceName) -> Result<(), Unanswered>;
 }
@@ -62,7 +107,11 @@ pub struct MirrorsAskedOfGit<'run> {
 }
 
 impl PubMirrors for MirrorsAskedOfGit<'_> {
-    fn listing(&self, mirror: &Path, name: &GitReferenceName) -> Result<String, Unanswered> {
+    fn listing(
+        &self,
+        mirror: &Path,
+        name: &GitReferenceName,
+    ) -> Result<OriginReferences, Unanswered> {
         // 2026-10-06: `git ls-remote origin v1` listed only `refs/tags/v1` at the annotated tag's
         // own object; naming `v1^{}` beside it added the `refs/tags/v1^{}` line carrying the
         // commit. git 2.52.0 on Windows 11.
@@ -71,6 +120,7 @@ impl PubMirrors for MirrorsAskedOfGit<'_> {
             mirror,
             &["ls-remote", "origin", name.as_ref(), peeled.as_str()],
         )
+        .map(|listing| OriginReferences::listed_in(&listing))
     }
 
     fn fetch(&self, mirror: &Path, name: &GitReferenceName) -> Result<(), Unanswered> {
@@ -150,7 +200,7 @@ pub fn read(
         }
         DartReference::Tracking(name) => name,
     };
-    let listing = asked
+    let references = asked
         .listing(mirror, tracked)
         .map_err(|unanswered| match unanswered {
             Unanswered::NotStarted(failure) => DartReadFailure::from(failure),
@@ -160,7 +210,7 @@ pub fn read(
                 failure,
             },
         })?;
-    let desired = commit_listed(&listing, tracked, url)?;
+    let desired = commit_listed(&references, tracked, url)?;
     if let Judgement::Settled(reading) = installed.judged_against(&desired) {
         return Ok(reading);
     }
@@ -377,27 +427,11 @@ impl BundleLock {
 }
 
 fn commit_listed(
-    listing: &str,
+    references: &OriginReferences,
     name: &GitReferenceName,
     url: &GitRemoteUrl,
 ) -> Result<GitCommit, DartReadFailure> {
-    let listed: Vec<(&str, &str)> = listing
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .collect();
-    let commit_of = |wanted: &str| {
-        listed
-            .iter()
-            .find(|(_, reference)| *reference == wanted)
-            .map(|(commit, _)| *commit)
-    };
-    let commit = references_in_the_order_git_resolves(name)
-        .iter()
-        .find_map(|reference| {
-            commit_of(&format!("{reference}{PEELED_SUFFIX}")).or_else(|| commit_of(reference))
-        });
-
-    match commit {
+    match references.object_named(name) {
         Some(commit) => GitCommit::try_from(commit).map_err(|_| {
             DartReadFailure::OriginAnsweredAnUnreadableCommit {
                 reference: name.clone(),

@@ -50,7 +50,7 @@ fn installed_from(package: &str) -> Installed {
 
 fn commit_named_in(listing: &str, name: &str) -> Result<GitCommit, DartReadFailure> {
     commit_listed(
-        listing,
+        &OriginReferences::listed_in(listing),
         &GitReferenceName::from(name),
         &GitRemoteUrl::from("https://example.invalid/findings.git"),
     )

@@ -11,7 +11,7 @@ use {
                 DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
                 UnreadMirror,
             },
-            local::dart::{self, MirrorsAskedOfGit, PubMirrors, Unanswered},
+            local::dart::{self, MirrorsAskedOfGit, OriginReferences, PubMirrors, Unanswered},
         },
         reporting::RunKind,
     },
@@ -33,7 +33,7 @@ const DECLARING_TWO_EXECUTABLES: &str = "name: coderabbit_findings\nversion: 1.0
 struct NeverAsked;
 
 impl PubMirrors for NeverAsked {
-    fn listing(&self, _: &Path, name: &GitReferenceName) -> Result<String, Unanswered> {
+    fn listing(&self, _: &Path, name: &GitReferenceName) -> Result<OriginReferences, Unanswered> {
         panic!("the listing of {name} was asked for")
     }
 
@@ -42,16 +42,19 @@ impl PubMirrors for NeverAsked {
     }
 }
 
-struct Listing(Result<String, Unanswered>);
+struct Listing(Result<OriginReferences, Unanswered>);
 
 impl Listing {
     fn of_main_at(commit: &GitCommit) -> Self {
-        Self(Ok(format!("{commit}\trefs/heads/main\n")))
+        Self(Ok(OriginReferences::naming([(
+            "refs/heads/main",
+            commit.as_str(),
+        )])))
     }
 }
 
 impl PubMirrors for Listing {
-    fn listing(&self, _: &Path, _: &GitReferenceName) -> Result<String, Unanswered> {
+    fn listing(&self, _: &Path, _: &GitReferenceName) -> Result<OriginReferences, Unanswered> {
         self.0.clone()
     }
 
@@ -352,17 +355,15 @@ fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted_with_git_
     );
 }
 
-#[test]
-fn an_origin_that_refuses_to_be_listed_or_fetched_is_named_with_what_git_said() {
-    let machine = Machine::installed_at(&a_commit('a'));
-    let read = |asked: Listing| {
-        machine
-            .read_holding(vec![a_copy()], "main", &asked)
-            .expect_err("the origin refuses")
-    };
+fn refusal_of(asked: Listing) -> DartReadFailure {
+    Machine::installed_at(&a_commit('a'))
+        .read_holding(vec![a_copy()], "main", &asked)
+        .expect_err("the origin refuses")
+}
 
-    let unlisted = read(Listing(Err(refused())));
-    let unfetched = read(Listing::of_main_at(&a_commit('b')));
+#[test]
+fn an_origin_that_refuses_to_be_listed_is_named_with_what_git_said() {
+    let unlisted = refusal_of(Listing(Err(refused())));
 
     let DartReadFailure::OriginUnlisted { failure, url, .. } = unlisted else {
         panic!("{unlisted:?}");
@@ -371,6 +372,12 @@ fn an_origin_that_refuses_to_be_listed_or_fetched_is_named_with_what_git_said() 
         (failure.standard_error.as_str(), url),
         ("the remote end hung up", elsewhere())
     );
+}
+
+#[test]
+fn an_origin_that_refuses_a_fetch_is_named_with_what_git_said() {
+    let unfetched = refusal_of(Listing::of_main_at(&a_commit('b')));
+
     let DartReadFailure::OriginUnfetched { failure, url, .. } = unfetched else {
         panic!("{unfetched:?}");
     };
