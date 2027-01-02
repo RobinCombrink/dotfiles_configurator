@@ -44,48 +44,65 @@ fn listed(lines: &[(&str, bool)]) -> String {
         .collect()
 }
 
-fn version(spelled: &str) -> CrateVersion {
-    CrateVersion::try_from(spelled).unwrap()
+#[derive(Debug, Clone)]
+struct Published {
+    release: (u64, u64, u64),
+    pre_release: Option<String>,
+    yanked: bool,
 }
 
-#[test]
-fn the_newest_release_is_the_highest_version_rather_than_the_last_one_listed() {
-    let index = listed(&[("14.1.1", false), ("15.1.0", false), ("14.1.2", false)]);
-
-    assert_eq!(
-        newest_listed(&ripgrep(), &index).unwrap(),
-        version("15.1.0")
-    );
+impl Published {
+    fn spelled(&self) -> String {
+        let (major, minor, patch) = self.release;
+        match &self.pre_release {
+            Some(pre_release) => format!("{major}.{minor}.{patch}-{pre_release}"),
+            None => format!("{major}.{minor}.{patch}"),
+        }
+    }
 }
 
-#[test]
-fn a_yanked_version_is_never_the_newest_release() {
-    let index = listed(&[("14.1.1", false), ("15.1.0", true)]);
-
-    assert_eq!(
-        newest_listed(&ripgrep(), &index).unwrap(),
-        version("14.1.1")
-    );
+fn published() -> impl Strategy<Value = Published> {
+    (
+        (0_u64..30, 0_u64..30, 0_u64..30),
+        proptest::option::of("(alpha|beta|rc)\\.[0-9]"),
+        any::<bool>(),
+    )
+        .prop_map(|(release, pre_release, yanked)| Published {
+            release,
+            pre_release,
+            yanked,
+        })
 }
 
-#[test]
-fn a_pre_release_is_never_the_newest_release() {
-    let index = listed(&[("14.1.1", false), ("15.0.0-beta.1", false)]);
+proptest! {
+    #[test]
+    fn the_newest_release_is_the_highest_listed_that_is_neither_yanked_nor_a_pre_release(
+        versions in proptest::collection::vec(published(), 0..6),
+    ) {
+        let spelled: Vec<(String, bool)> = versions
+            .iter()
+            .map(|version| (version.spelled(), version.yanked))
+            .collect();
+        let lines: Vec<(&str, bool)> = spelled
+            .iter()
+            .map(|(version, yanked)| (version.as_str(), *yanked))
+            .collect();
+        let highest = versions
+            .iter()
+            .filter(|version| !version.yanked && version.pre_release.is_none())
+            .max_by_key(|version| version.release);
 
-    assert_eq!(
-        newest_listed(&ripgrep(), &index).unwrap(),
-        version("14.1.1")
-    );
-}
-
-#[test]
-fn a_crate_with_nothing_but_yanked_versions_has_no_newest_release() {
-    let refusal = newest_listed(&ripgrep(), &listed(&[("14.1.1", true)])).unwrap_err();
-
-    let CrateIndexReadFailure::NoRelease { crate_name } = refusal else {
-        panic!("{refusal:?}");
-    };
-    assert_eq!(crate_name, ripgrep());
+        match (newest_listed(&ripgrep(), &listed(&lines)), highest) {
+            (Ok(newest), Some(highest)) => prop_assert_eq!(
+                newest,
+                CrateVersion::try_from(highest.spelled().as_str()).unwrap()
+            ),
+            (Err(CrateIndexReadFailure::NoRelease { crate_name }), None) => {
+                prop_assert_eq!(crate_name, ripgrep());
+            }
+            (answered, highest) => prop_assert!(false, "{:?} for {:?}", answered, highest),
+        }
+    }
 }
 
 #[test]

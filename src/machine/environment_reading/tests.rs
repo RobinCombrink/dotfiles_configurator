@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
 // 2026-08-10: four of the eleven entries the user hive of a Windows 11 machine held, so the
 // parser is exercised against the shape the registry stores rather than one assumed for it.
@@ -24,11 +24,53 @@ fn a_value_naming_nothing_names_no_directories() {
     assert!(entries_of("").is_empty());
 }
 
-#[test]
-fn carrying_a_new_directory_leaves_every_character_already_stored_where_it_was() {
-    let carrying = carrying(USER_PATH, Path::new("C:\\tools\\bin"));
+fn a_directory() -> impl Strategy<Value = String> {
+    r"[A-Z]:(\\[A-Za-z0-9]{4,6}( [A-Za-z0-9]{4,6})?){1,3}"
+}
 
-    assert!(carrying.starts_with(USER_PATH), "{carrying}");
+fn a_stored_value_and_a_directory() -> impl Strategy<Value = (String, String)> {
+    a_directory().prop_flat_map(|directory| {
+        let entry = prop_oneof![
+            1 => Just(directory.clone()),
+            4 => a_directory(),
+            1 => r"%[A-Z]{4,8}%\\[a-z]{4,6}",
+        ];
+        let slot = prop_oneof![
+            1 => Just(String::new()),
+            1 => " {1,2}",
+            3 => (" {0,2}", entry, r"\\?", " {0,2}").prop_map(
+                |(before, entry, separator, after)| format!("{before}{entry}{separator}{after}")
+            ),
+        ];
+        (
+            proptest::collection::vec(slot, 0..6).prop_map(|slots| slots.join(";")),
+            Just(directory),
+        )
+    })
+}
+
+proptest! {
+    #[test]
+    fn carrying_a_directory_leaves_every_character_already_stored_where_it_was(
+        (stored, directory) in a_stored_value_and_a_directory(),
+    ) {
+        prop_assert!(carrying(&stored, Path::new(&directory)).starts_with(&stored));
+    }
+
+    #[test]
+    fn a_value_carrying_a_directory_names_it_as_an_entry_of_its_own(
+        (stored, directory) in a_stored_value_and_a_directory(),
+    ) {
+        let carrying = carrying(&stored, Path::new(&directory));
+
+        prop_assert!(
+            entries_of(&carrying)
+                .iter()
+                .any(|entry| entry.trim_end_matches('\\') == directory),
+            "{}",
+            carrying
+        );
+    }
 }
 
 #[test]
@@ -135,13 +177,15 @@ fn fronting_leaves_a_later_entry_for_the_same_directory_in_place() {
     );
 }
 
-#[test]
-fn fronting_twice_equals_fronting_once() {
-    let duplicated = format!("{MACHINE_PATH};{CARGO_BINARIES}");
-    for stored in ["", MACHINE_PATH, "C:\\Windows;", duplicated.as_str()] {
-        let once = fronting(stored, Path::new(CARGO_BINARIES), unexpanded);
+proptest! {
+    #[test]
+    fn fronting_twice_equals_fronting_once(
+        (stored, directory) in a_stored_value_and_a_directory(),
+    ) {
+        let directory = Path::new(&directory);
+        let once = fronting(&stored, directory, unexpanded);
 
-        assert_eq!(fronting(&once, Path::new(CARGO_BINARIES), unexpanded), once);
+        prop_assert_eq!(fronting(&once, directory, unexpanded), once);
     }
 }
 
