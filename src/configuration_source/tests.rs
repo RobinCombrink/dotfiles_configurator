@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{
-    GitHubAnswering, HOME_DIRECTORY, github_answering, other_than_what_every_change_set_carries,
+    FILE_CONTENTS, FOLDER_LISTING, GitHubAnswering, HOME_DIRECTORY, github_answering,
+    other_than_what_every_change_set_carries,
 };
 use crate::{desired_state::SourceLocation, machine::HeadUnread};
 use configuration::{
@@ -656,10 +657,12 @@ async fn a_machine_nothing_applies_to_is_refused_rather_than_converged_against_n
 
     let refusal = load_from(checkout, MachineClass::Personal)
         .await
-        .expect_err("no configuration applies to a personal machine")
-        .to_string();
+        .expect_err("no configuration applies to a personal machine");
 
-    assert!(refusal.contains("personal"), "{refusal}");
+    let LoadFailure::NoneAppliesTo(labels) = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(labels.class, MachineClass::Personal);
 }
 
 #[tokio::test]
@@ -873,25 +876,11 @@ fn pinned_through(github: &GitHubAnswering) -> SourceHead {
     }
 }
 
-fn content_github_could_send(path: &str, kind: &str, encoded: Option<&str>) -> serde_json::Value {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let mut document = serde_json::json!({
-        "name": name,
-        "path": path,
-        "sha": "8d3dfe1",
-        "size": 7,
-        "url": "https://api.github.invalid/contents",
-        "type": kind,
-        "_links": { "self": "https://api.github.invalid/contents" }
-    });
-    if let Some(encoded) = encoded {
-        document["content"] = serde_json::Value::String(encoded.to_owned());
-    }
-    document
-}
-
 fn a_file_github_could_send(encoded: &str) -> String {
-    content_github_could_send("estates/personal/estate.json", "file", Some(encoded)).to_string()
+    let mut file: serde_json::Value =
+        serde_json::from_str(FILE_CONTENTS).expect("a recorded file is JSON");
+    file["content"] = encoded.into();
+    file.to_string()
 }
 
 #[tokio::test]
@@ -946,8 +935,13 @@ async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configuration
 }
 
 fn entry_github_could_list(path: &str, kind: &str) -> Content {
-    serde_json::from_value(content_github_could_send(path, kind, None))
-        .expect("a content item the API could have sent")
+    let mut listing: serde_json::Value =
+        serde_json::from_str(FOLDER_LISTING).expect("a recorded folder is JSON");
+    let mut entry = listing[0].take();
+    entry["name"] = path.rsplit('/').next().into();
+    entry["path"] = path.into();
+    entry["type"] = kind.into();
+    serde_json::from_value(entry).expect("an entry GitHub could have listed")
 }
 
 #[test]

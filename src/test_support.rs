@@ -25,12 +25,17 @@ pub(crate) fn other_than_what_every_change_set_carries(
         .collect()
 }
 
-pub(crate) struct GitHubAnswering {
-    pub(crate) client: Arc<Octocrab>,
+// 2027-01-02: what GitHub answered a request without an account about `cli/cli`'s `docs` folder and
+// its `LICENSE`.
+pub(crate) const FOLDER_LISTING: &str = include_str!("github/tests/recordings/folder_listing.json");
+pub(crate) const FILE_CONTENTS: &str = include_str!("github/tests/recordings/file_contents.json");
+
+pub(crate) struct ServerAnswering {
+    pub(crate) address: String,
     pub(crate) request_line: JoinHandle<String>,
 }
 
-pub(crate) async fn github_answering(status: &'static str, body: String) -> GitHubAnswering {
+pub(crate) async fn server_answering(status: &'static str, body: String) -> ServerAnswering {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let request_line = tokio::spawn(async move {
@@ -56,14 +61,28 @@ pub(crate) async fn github_answering(status: &'static str, body: String) -> GitH
             .unwrap_or_default()
             .to_owned()
     });
+
+    ServerAnswering {
+        address: format!("http://{address}"),
+        request_line,
+    }
+}
+
+pub(crate) struct GitHubAnswering {
+    pub(crate) client: Arc<Octocrab>,
+    pub(crate) request_line: JoinHandle<String>,
+}
+
+pub(crate) async fn github_answering(status: &'static str, body: String) -> GitHubAnswering {
+    let server = server_answering(status, body).await;
     let client = Octocrab::builder()
-        .base_uri(format!("http://{address}"))
+        .base_uri(server.address)
         .unwrap()
         .build()
         .unwrap();
 
     GitHubAnswering {
         client: Arc::new(client),
-        request_line,
+        request_line: server.request_line,
     }
 }

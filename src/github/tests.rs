@@ -1,19 +1,16 @@
-use {super::*, crate::test_support::github_answering};
+use {
+    super::*,
+    crate::{
+        prerequisite::gh_repository,
+        test_support::{FILE_CONTENTS, FOLDER_LISTING, github_answering},
+    },
+};
 
 // 2027-01-02: what GitHub answered a request without an account about `cli/cli`, with every
 // person, commit message and patch replaced.
 const HEAD_COMMIT: &str = include_str!("tests/recordings/head_commit.json");
-const FOLDER_LISTING: &str = include_str!("tests/recordings/folder_listing.json");
-const FILE_CONTENTS: &str = include_str!("tests/recordings/file_contents.json");
 
 const HEAD: &str = "dfdeb21ac541c614fa420a4ebff074904793255e";
-
-fn gh_repository() -> GitHubRepository {
-    GitHubRepository {
-        owner: github_owner::Owner::try_from("cli").expect("an owner"),
-        repository: configuration::RepositoryName::from("cli"),
-    }
-}
 
 fn head() -> GitCommit {
     GitCommit::try_from(HEAD).expect("a full commit hash")
