@@ -4,9 +4,9 @@ use {
             LAST_KNOWN, Reporting, commit, dotfiles_repository, enacted, package, planned,
             read_out_of_the_dotfiles_repository, workspace_at,
         },
-        fake_machine::{FakeMachine, dotfiles_repository_path},
+        fake_machine::{FakeMachine, dotfiles_repository_path, home_directory_path},
     },
-    configuration::{BinaryName, CargoWorkspace},
+    configuration::{BinaryName, CargoWorkspace, LinkSource, Resource, Symlink},
     dotfiles_configurator::{
         convergence::{ChangeSet, UndecidedRemoval, Withdrawal},
         desired_state::DesiredState,
@@ -14,6 +14,7 @@ use {
         machine::{CommandOutput, Exited, ReadInvocation, ReadMachine},
         reporting::RunKind,
     },
+    std::path::PathBuf,
 };
 
 fn declaring_the_workspace() -> DesiredState {
@@ -130,6 +131,31 @@ async fn cargos_binaries_that_cannot_be_listed_leave_binaries_undecided_and_its_
         matches!(
             change_set.withdrawals.as_slice(),
             [Withdrawal::Untrack { .. }]
+        ),
+        "{change_set}"
+    );
+}
+
+#[tokio::test]
+async fn a_directory_of_links_that_cannot_be_listed_leaves_its_dangling_links_undecided() {
+    let links = home_directory_path().join(".config");
+    let desired_state = read_out_of_the_dotfiles_repository(
+        vec![Resource::Symlink(Symlink {
+            source: LinkSource::DotfilesRepository(PathBuf::from("nvim")),
+            link_path: links.join("nvim"),
+        })],
+        Vec::new(),
+        Vec::new(),
+    );
+    let machine = machine_holding_an_empty_workspace();
+    machine.make_directory_unreadable(links.clone());
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    assert!(
+        matches!(
+            change_set.undecided.as_slice(),
+            [UndecidedRemoval::LinksUnread(failure)] if failure.path == links
         ),
         "{change_set}"
     );

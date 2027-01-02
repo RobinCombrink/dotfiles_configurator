@@ -508,13 +508,14 @@ pub async fn plan(
         withdrawals,
         notices: unattributed,
         undecided,
-    } = planned_withdrawals(desired_state, &readings, machine);
+    } = planned_withdrawals(desired_state, &readings, machine)
+        .and(planned_unlinks(desired_state, machine));
     notices.extend(unattributed);
 
     Ok((
         ChangeSet {
             changes,
-            withdrawals: [withdrawals, planned_unlinks(desired_state, machine)].concat(),
+            withdrawals,
             undecided,
             blocked,
             uncloned,
@@ -585,7 +586,7 @@ fn planned_withdrawals(
 fn planned_unlinks(
     desired_state: &DesiredState,
     machine: &impl crate::machine::ReadMachine,
-) -> Vec<Withdrawal> {
+) -> Decided {
     let declared_links: Vec<PathBuf> = desired_state
         .resources
         .iter()

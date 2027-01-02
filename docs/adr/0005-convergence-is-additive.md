@@ -36,6 +36,9 @@ a symlink disappear will reasonably conclude the same thing happened to their ap
 
 - A configuration is a set of claims about what must be true, not a complete description of the
   machine. That distinction belongs in the glossary and it does, under *converged*.
+- Where a directory holding a declared link cannot be read, whether a dangling link lies beside it
+  is undecided: the run names the directory with its cause and is not converged, as ADR 0004 has it
+  for a resource that could not be assessed.
 - What would unlock removal later is not a receipt but **readable ownership** — a resource whose
   provenance the machine itself reveals. That could be introduced per kind, without ever writing
   state, if the need arises.

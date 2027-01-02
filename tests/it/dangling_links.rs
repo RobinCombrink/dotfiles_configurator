@@ -2,7 +2,7 @@ use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root_path,
     },
-    dotfiles_configurator::convergence::{Withdrawal, dangling_links},
+    dotfiles_configurator::convergence::{UndecidedRemoval, Withdrawal, dangling_links},
     proptest::prelude::*,
     std::{
         collections::BTreeSet,
@@ -123,6 +123,7 @@ proptest! {
 
         let withdrawn: BTreeSet<Withdrawal> =
             dangling_links(declared_links, &repositories, &machine)
+                .withdrawals
                 .into_iter()
                 .collect();
 
@@ -144,5 +145,40 @@ proptest! {
             })
             .collect();
         prop_assert_eq!(withdrawn, expected);
+    }
+
+    #[test]
+    fn a_directory_leaves_its_links_undecided_exactly_when_it_holds_a_declared_link_and_is_unreadable(
+        entries in prop::collection::vec(entry_strategy(), 0..12),
+        unreadable in prop::collection::vec(any::<bool>(), DIRECTORIES),
+    ) {
+        let machine = FakeMachine::default();
+        let laid = lay_out(&entries, &unreadable, &machine);
+        let declared_links: Vec<&Path> = laid
+            .iter()
+            .filter(|laid| laid.entry.declared)
+            .map(|laid| laid.link_path.as_path())
+            .collect();
+
+        let decided = dangling_links(
+            declared_links,
+            &BTreeSet::from([dotfiles_repository_path()]),
+            &machine,
+        );
+
+        let mut named: Vec<PathBuf> = decided
+            .undecided
+            .into_iter()
+            .map(|undecided| match undecided {
+                UndecidedRemoval::LinksUnread(failure) => failure.path,
+                other => panic!("expected an unread directory, got {other:?}"),
+            })
+            .collect();
+        named.sort();
+        let expected: Vec<PathBuf> = (0..DIRECTORIES)
+            .filter(|position| unreadable[*position] && holds_a_declared_link(&laid, *position))
+            .map(directory)
+            .collect();
+        prop_assert_eq!(named, expected);
     }
 }

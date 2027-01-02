@@ -111,6 +111,15 @@ pub struct Decided {
     pub undecided: Vec<UndecidedRemoval>,
 }
 
+impl Decided {
+    pub fn and(mut self, other: Decided) -> Decided {
+        self.withdrawals.extend(other.withdrawals);
+        self.notices.extend(other.notices);
+        self.undecided.extend(other.undecided);
+        self
+    }
+}
+
 impl From<UndecidedRemoval> for Decided {
     fn from(undecided: UndecidedRemoval) -> Self {
         Self {

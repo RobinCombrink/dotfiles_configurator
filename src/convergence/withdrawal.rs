@@ -2,7 +2,7 @@ use {
     crate::{
         convergence::{
             Lane, UnreadableReason,
-            attribution::UnreadClone,
+            attribution::{Decided, UnreadClone},
             cargo_listing::{InstalledFrom, installed_crates},
         },
         desired_state::SourceTree,
@@ -168,6 +168,7 @@ pub enum UndecidedRemoval {
     CargoRecordsUnread(UnreadableReason),
     CloneUnread(UnreadClone),
     BinariesUnread(FileReadFailure),
+    LinksUnread(FileReadFailure),
 }
 
 impl Display for UndecidedRemoval {
@@ -186,6 +187,9 @@ impl Display for UndecidedRemoval {
             UndecidedRemoval::BinariesUnread(failure) => {
                 write!(formatter, "which binaries to remove ({failure})")
             }
+            UndecidedRemoval::LinksUnread(failure) => {
+                write!(formatter, "which dangling links to remove ({failure})")
+            }
         }
     }
 }
@@ -194,7 +198,7 @@ pub fn dangling_links<'link>(
     declared_links: impl IntoIterator<Item = &'link Path>,
     repositories: &BTreeSet<PathBuf>,
     machine: &impl ReadMachine,
-) -> Vec<Withdrawal> {
+) -> Decided {
     let declared_links: Vec<&Path> = declared_links.into_iter().collect();
     let declared: BTreeSet<String> = declared_links
         .iter()
@@ -205,10 +209,17 @@ pub fn dangling_links<'link>(
         .filter_map(|link_path| link_path.parent())
         .collect();
 
-    let mut withdrawals: Vec<Withdrawal> = directories
+    let mut beside = Vec::new();
+    let mut undecided = Vec::new();
+    for directory in directories {
+        match machine.directory_entries(directory) {
+            Ok(entries) => beside.extend(entries),
+            Err(failure) => undecided.push(UndecidedRemoval::LinksUnread(failure)),
+        }
+    }
+
+    let mut withdrawals: Vec<Withdrawal> = beside
         .into_iter()
-        .filter_map(|directory| machine.directory_entries(directory).ok())
-        .flatten()
         .filter(|candidate| !declared.contains(&path_folding::comparable(candidate)))
         .filter_map(|link_path| {
             let target = machine.link_target(&link_path)?;
@@ -228,7 +239,11 @@ pub fn dangling_links<'link>(
         .collect();
     withdrawals.sort();
     withdrawals.dedup();
-    withdrawals
+    Decided {
+        withdrawals,
+        undecided,
+        ..Decided::default()
+    }
 }
 
 #[derive(Debug, Default)]
