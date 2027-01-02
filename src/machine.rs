@@ -82,6 +82,23 @@ impl Exited {
             Exited::WithoutCode => false,
         }
     }
+
+    pub fn spelling(self) -> ExitSpelling {
+        match self {
+            Exited::Code(code) if code.is_negative() => {
+                ExitSpelling::Hexadecimal(code.cast_unsigned())
+            }
+            Exited::Code(code) => ExitSpelling::Decimal(code),
+            Exited::WithoutCode => ExitSpelling::WithoutCode,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitSpelling {
+    Decimal(i32),
+    Hexadecimal(u32),
+    WithoutCode,
 }
 
 impl From<ExitStatus> for Exited {
@@ -95,12 +112,10 @@ impl From<ExitStatus> for Exited {
 
 impl Display for Exited {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Exited::Code(code) if code.is_negative() => {
-                write!(formatter, "exited with {:#X}", code.cast_unsigned())
-            }
-            Exited::Code(code) => write!(formatter, "exited with {code}"),
-            Exited::WithoutCode => formatter.write_str("exited without a code"),
+        match self.spelling() {
+            ExitSpelling::Decimal(code) => write!(formatter, "exited with {code}"),
+            ExitSpelling::Hexadecimal(code) => write!(formatter, "exited with {code:#X}"),
+            ExitSpelling::WithoutCode => formatter.write_str("exited without a code"),
         }
     }
 }
