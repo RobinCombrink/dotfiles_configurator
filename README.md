@@ -66,16 +66,8 @@ On Windows, a symlink refused for want of Developer Mode or elevation, and an in
 
 ## Design Decisions
 
-Recorded in full under [`docs/adr/`](docs/adr/); the vocabulary is in [`CONTEXT.md`](CONTEXT.md). In short:
+Decisions are recorded in [`docs/adr/`](docs/adr/), and the vocabulary in [`CONTEXT.md`](CONTEXT.md).
 
-- **Configuration is a desired state, applied as a change set** (ADR 0001). Idempotency is not implemented per resource kind — it is what remains when nothing has drifted. The machine is the only source of truth, so there is no state file to lose or to be lied to by.
-- **Readiness is observed, not ordered** (ADR 0004). A resource whose tools are absent is unassessable rather than failed, and apply repeats until a pass changes nothing. Kind order survives as a safety property: applications are installed before anything links into their configuration directories.
-- **Convergence is additive** (ADR 0005). Withdrawing a declaration ends the tool's interest in a resource; it does not undo it.
-- **The configurator updates itself from an origin it carries** (ADR 0019). Its own currency is a resolved resource in every change set that no configuration declares — plan reports it, apply converges it. That is also what lets the generation floor be escaped: a configuration stating a generation above the build cannot be read, so an apply obtains a newer build once and reads again rather than needing a person.
-- **Plan cannot change the machine** (ADR 0006). Reading a machine and changing one are separate capabilities, so plan's guarantee is checked by the compiler rather than by review. Presence checks come from a fixed set of forms rather than arbitrary shell.
-- **A configuration declares which machines it is for** (ADR 0014). An invocation names the class of machine it is on and nothing else; a directory of configurations composes by what its files declare, so pointing at a local checkout cannot change which of them apply.
-- **A resource's location is derived, never declared** ([ADR 0025](docs/adr/0025-a-resources-location-is-derived-never-declared.md)).
-- **An origin is a sealed witness, not a field** (ADR 0027). A resource carries the configuration it came from as a value with no accessor, so it can only be observed through the answers that origin produces — its files root, its identity, its requirements — and no resource can be read against another configuration's settings.
-- **Every unreadable configuration is reported, and none is applied** (ADR 0009). A run that cannot read every configuration it was given names all of them at once, each with the path within it that failed, and converges nothing — a partial desired state is a different one, not a smaller one.
-- **A build reads one generation back and rewrites what it can** (ADR 0026). A document stating the generation below this build is migrated as it is read, and an apply writes the migrated shape back where the source is a local directory. Anything older is refused as too old, which a person resolves by running an intervening build once.
-- **The schema is generated from the types.** A test renders [`schema/configuration_schema.json`](schema/configuration_schema.json) from the same types the tool reads configurations with and fails when the committed file differs, so it cannot describe a shape the tool would refuse. Its failure message names how to regenerate the file. The machine manifest it writes is held the same way: [`schema/machine.schema.json`](schema/machine.schema.json) is rendered from `machine-manifest-document`, the library every reader of `machine.json` decodes it through, and `github-owner` holds the owner rule both sides compare estates by.
+## Schemas
+
+The JSON Schemas of a configuration, [`schema/configuration_schema.json`](schema/configuration_schema.json), and of the machine manifest, [`schema/machine.schema.json`](schema/machine.schema.json), are generated from the types and published on `main`. [ADR 0037](docs/adr/0037-a-test-checks-the-committed-schema-and-the-build-never-writes-it.md) records how the configuration's is kept in step with them.
