@@ -346,15 +346,19 @@ pub struct TrackedBranch {
 }
 
 impl TrackedBranch {
-    pub fn of(clone_directory: &Path) -> Result<Option<Self>, Unreadable> {
-        let Some(clone) = opened_if_cloned(clone_directory)? else {
-            return Ok(None);
-        };
-        Ok(match clone.tracked_commit()? {
-            Tracking::Tracked {
+    pub fn of(declared: DeclaredClone<'_>) -> Result<Option<Self>, FetchFailure> {
+        let tracking = opened_if_cloned(declared.directory)
+            .and_then(|clone| clone.map(|clone| clone.tracked_commit()).transpose());
+        Self::told_by(tracking)
+            .map_err(|unread| unopened(declared, gix::Error::from_error(TrackingUnread(unread))))
+    }
+
+    fn told_by(tracking: Result<Option<Tracking>, Unreadable>) -> Result<Option<Self>, Unreadable> {
+        Ok(match tracking? {
+            Some(Tracking::Tracked {
                 branch, upstream, ..
-            } => Some(Self { branch, upstream }),
-            Tracking::Untracked(_) => None,
+            }) => Some(Self { branch, upstream }),
+            Some(Tracking::Untracked(_)) | None => None,
         })
     }
 
@@ -431,10 +435,7 @@ where
     P: NestedProgress,
     P::SubProgress: 'static,
 {
-    if let Err(unreadable) = TrackedBranch::of(declared.directory) {
-        let error = gix::Error::from_error(TrackingUnread(unreadable));
-        return Err(unopened(declared, error));
-    }
+    TrackedBranch::of(declared)?;
     let clone = reopened(declared)?;
     let followed =
         remote_of_the_branch_checked_out(&clone).map_err(|error| unopened(declared, error))?;

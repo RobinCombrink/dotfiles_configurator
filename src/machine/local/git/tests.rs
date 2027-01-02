@@ -1,5 +1,6 @@
 use {
     super::*,
+    git_reading::{RepositoryFault, Why},
     gix::protocol::transport::{
         Protocol, Service,
         client::{TransportWithoutIO, blocking_io::Transport},
@@ -17,6 +18,156 @@ const UNAVAILABLE: &str =
 const MOVED: &str = "HTTP/1.1 301 Moved Permanently\r\n\
     location: /Alice/journal.git/info/refs?service=git-upload-pack\r\n\
     content-length: 0\r\nconnection: close\r\n\r\n";
+
+fn branch(name: &str) -> BranchName {
+    BranchName::try_from(name).expect("a branch name")
+}
+
+fn upstream() -> RefName {
+    RefName::try_from("refs/remotes/origin/main").expect("a reference")
+}
+
+#[test]
+fn a_branch_is_tracked_only_where_its_upstream_is_held_and_a_fault_is_passed_on() {
+    let commit = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"
+        .try_into()
+        .expect("a full commit");
+    let tracked = Tracking::Tracked {
+        branch: branch("main"),
+        upstream: upstream(),
+        commit,
+    };
+    let untracked = Tracking::Untracked(Why::NoUpstream {
+        branch: branch("main"),
+    });
+    let unreadable = Unreadable::Repository {
+        holding: "notes".into(),
+        fault: RepositoryFault::OwnedByAnotherUser,
+    };
+
+    let told = [Some(tracked), Some(untracked), None]
+        .map(|tracking| TrackedBranch::told_by(Ok(tracking)).expect("it was read"));
+    let fault = TrackedBranch::told_by(Err(unreadable.clone())).expect_err("it was not read");
+
+    assert_eq!(
+        told,
+        [
+            Some(TrackedBranch {
+                branch: branch("main"),
+                upstream: upstream(),
+            }),
+            None,
+            None,
+        ]
+    );
+    assert_eq!(fault.to_string(), unreadable.to_string());
+}
+
+fn line_endings_under(configuration: &str) -> Vec<String> {
+    let home = tempfile::tempdir().expect("a home directory");
+    let file = home.path().join(".gitconfig");
+    fs::write(&file, configuration).expect("the home directory is writable");
+    fs::write(home.path().join("windows.inc"), "[core]\nautocrlf = true\n")
+        .expect("the home directory is writable");
+    GitConfiguration::kept_in(home.path(), file)
+        .line_endings(&home.path().join("notes").join(".git"))
+        .expect("the configuration reads")
+        .into_iter()
+        .map(|setting| setting.to_string())
+        .collect()
+}
+
+#[test]
+fn a_clone_takes_the_line_endings_the_machines_git_configuration_sets_and_nothing_else_it_sets() {
+    for (configuration, settings) in [
+        ("", vec![]),
+        (
+            "[core]\nautocrlf = true\n[url \"file:///no/such/place/\"]\ninsteadOf = file://\n",
+            vec!["core.autocrlf=true"],
+        ),
+        ("[core]\nautocrlf\n", vec!["core.autocrlf=true"]),
+        ("[core]\nautocrlf = input\n", vec!["core.autocrlf=input"]),
+        ("[core]\neol = crlf\n", vec!["core.eol=crlf"]),
+        (
+            "[include]\npath = ~/windows.inc\n",
+            vec!["core.autocrlf=true"],
+        ),
+        (
+            "[includeIf \"gitdir:**/notes/.git\"]\npath = windows.inc\n",
+            vec!["core.autocrlf=true"],
+        ),
+        (
+            "[includeIf \"gitdir:**/elsewhere/.git\"]\npath = windows.inc\n",
+            vec![],
+        ),
+    ] {
+        assert_eq!(
+            line_endings_under(configuration),
+            settings,
+            "{configuration}"
+        );
+    }
+}
+
+fn half_cloned_into(directory: &Path) {
+    fs::create_dir_all(directory.join(".git").join("objects")).expect("a directory");
+    fs::write(directory.join("tracked.txt"), "half a file").expect("a file");
+}
+
+fn entries_of(directory: &Path) -> Vec<String> {
+    fs::read_dir(directory)
+        .expect("the directory is there")
+        .map(|entry| {
+            let name = entry.expect("the entry can be read").file_name();
+            name.to_string_lossy().into_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn a_failed_clone_leaves_none_of_the_folders_it_made() {
+    let root = tempfile::tempdir().expect("a directory");
+    let personal = root.path().join("personal");
+    fs::create_dir(&personal).expect("a directory");
+    fs::write(personal.join("alices.txt"), "as Alice has it\n").expect("a file");
+
+    for made in [
+        personal.join("notes"),
+        personal.join("made").join("above").join("notes"),
+    ] {
+        let before = Before::of(&made);
+        half_cloned_into(&made);
+        before.restored(&made);
+
+        assert_eq!(entries_of(&personal), ["alices.txt"]);
+    }
+}
+
+#[test]
+fn a_failed_clone_leaves_an_empty_folder_that_was_there_empty() {
+    let there_before = tempfile::tempdir().expect("an empty directory");
+
+    let before = Before::of(there_before.path());
+    half_cloned_into(there_before.path());
+    before.restored(there_before.path());
+
+    assert_eq!(entries_of(there_before.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_failed_clone_leaves_a_folder_that_was_there_with_its_files() {
+    let there_before = tempfile::tempdir().expect("a directory with files");
+    let file = there_before.path().join("unpacked.txt");
+    fs::write(&file, "as Alice has it\n").expect("a file");
+
+    Before::of(there_before.path()).restored(there_before.path());
+
+    assert_eq!(entries_of(there_before.path()), ["unpacked.txt"]);
+    assert_eq!(
+        fs::read_to_string(file).expect("the file"),
+        "as Alice has it\n"
+    );
+}
 
 fn a_server_answering(answers: &'static [&'static str]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");

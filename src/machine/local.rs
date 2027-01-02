@@ -1324,8 +1324,13 @@ impl WriteMachine for LocalMachine<'_> {
         answer: &ReadAnswer,
         deadline: Deadline,
     ) -> Option<FetchOutcome> {
-        let Ok(Some(tracked)) = TrackedBranch::of(clone_directory) else {
-            return None;
+        let tracked = match TrackedBranch::of(DeclaredClone {
+            directory: clone_directory,
+            repository,
+        }) {
+            Ok(Some(tracked)) => tracked,
+            Ok(None) => return None,
+            Err(unread) => return Some(FetchOutcome::Unfetched(unread)),
         };
         let credential = self.git_credential_before(deadline, answer);
         let allowance = Allowance::until(deadline);

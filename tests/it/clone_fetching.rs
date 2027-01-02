@@ -26,6 +26,7 @@ use {
     gix::progress::Discard,
     seeding::Seeding,
     std::{
+        error::Error,
         fs,
         io::{self, ErrorKind, Read, Write},
         net::{TcpListener, TcpStream},
@@ -183,22 +184,27 @@ fn revision_read_in(clone: &Path) -> Commit {
 async fn a_fetch_moves_the_tracked_branchs_remote_tracking_ref_and_nothing_else() {
     let mut seeding = seeding::seeding!();
     let origin = an_origin_holding_a_workspace(&mut seeding);
-    let cloned = Cloned::of(origin, CloneHistory::Whole);
+    let cloned = Cloned::of(origin, one_commit_deep());
     let held = head_of(cloned.path());
     fs::write(cloned.path().join(TRACKED), "as Alice edits it\n").expect("a writable clone");
-    let gained = a_commit(&mut seeding)
+    let rewritten = a_commit(&mut seeding)
         .holding("alpha/src/main.rs", "fn main() { println!(); }\n")
+        .amending()
         .made_in(cloned.origin.path());
     git(cloned.origin.path(), &["branch", "other"]);
     git(cloned.origin.path(), &["tag", "v1"]);
 
-    let outcome = fetched(cloned.path()).await;
+    for _ in 0..2 {
+        let outcome = fetched(cloned.path()).await;
+        assert!(
+            matches!(outcome, Some(FetchOutcome::Fetched)),
+            "{outcome:?}"
+        );
+    }
 
-    assert!(
-        matches!(outcome, Some(FetchOutcome::Fetched)),
-        "{outcome:?}"
-    );
-    assert_eq!(cloned.tip(), gained.to_string());
+    assert_eq!(cloned.tip(), rewritten.to_string());
+    assert!(clone::is_shallow(cloned.path()).expect("the clone can be read"));
+    assert_eq!(packs_kept_from_git_in(cloned.path()), 0);
     assert!(!cloned.names("refs/remotes/origin/other"));
     assert!(!cloned.names("refs/tags/v1"));
     assert_eq!(head_of(cloned.path()), held);
@@ -210,76 +216,25 @@ async fn a_fetch_moves_the_tracked_branchs_remote_tracking_ref_and_nothing_else(
         fs::read_to_string(cloned.path().join(TRACKED)).expect("the edited file"),
         "as Alice edits it\n"
     );
-    assert_eq!(revision_read_in(cloned.path()), gained);
+    assert_eq!(revision_read_in(cloned.path()), rewritten);
 }
 
-#[tokio::test]
-async fn a_fetch_follows_a_remote_whose_history_was_rewritten() {
-    let mut seeding = seeding::seeding!();
-    let cloned = Cloned::from_an_origin_of(&mut seeding, 2, CloneHistory::Whole);
-    let rewritten = a_commit(&mut seeding)
-        .holding(TRACKED, "rewritten\n")
-        .amending()
-        .made_in(cloned.origin.path());
-
-    let outcome = fetched(cloned.path()).await;
-
-    assert!(
-        matches!(outcome, Some(FetchOutcome::Fetched)),
-        "{outcome:?}"
-    );
-    assert_eq!(cloned.tip(), rewritten.to_string());
-}
-
-#[tokio::test]
-async fn a_fetch_leaves_a_shallow_clone_shallow() {
-    let mut seeding = seeding::seeding!();
-    let cloned = Cloned::from_an_origin_of(&mut seeding, 3, one_commit_deep());
-    let gained = a_commit(&mut seeding)
-        .holding(TRACKED, "gained\n")
-        .made_in(cloned.origin.path());
-
-    let outcome = fetched(cloned.path()).await;
-
-    assert!(
-        matches!(outcome, Some(FetchOutcome::Fetched)),
-        "{outcome:?}"
-    );
-    assert_eq!(cloned.tip(), gained.to_string());
-    assert!(clone::is_shallow(cloned.path()).expect("the clone can be read"));
-}
-
-#[tokio::test]
-async fn a_fetch_that_finds_nothing_new_leaves_no_pack_kept_from_git() {
-    let mut seeding = seeding::seeding!();
-    let cloned = Cloned::from_an_origin_of(&mut seeding, 1, CloneHistory::Whole);
-
-    for _ in 0..2 {
-        let outcome = fetched(cloned.path()).await;
-        assert!(
-            matches!(outcome, Some(FetchOutcome::Fetched)),
-            "{outcome:?}"
-        );
-    }
-
-    let packs = cloned.path().join(".git").join("objects").join("pack");
-    let kept = fs::read_dir(packs)
+fn packs_kept_from_git_in(clone: &Path) -> usize {
+    fs::read_dir(clone.join(".git").join("objects").join("pack"))
         .expect("the packs of the clone")
         .flatten()
         .filter(|entry| entry.path().extension().is_some_and(|end| end == "keep"))
-        .count();
-    assert_eq!(kept, 0);
+        .count()
 }
 
 #[tokio::test]
-async fn a_clone_that_is_absent_or_tracks_no_branch_answers_no_outcome() {
-    let mut seeding = seeding::seeding!();
+async fn a_folder_holding_no_clone_is_passed_over() {
     let nowhere = tempfile::tempdir().expect("a directory");
-    let cloned = Cloned::from_an_origin_of(&mut seeding, 1, CloneHistory::Whole);
-    git(cloned.path(), &["branch", "--unset-upstream"]);
 
-    assert!(fetched(&nowhere.path().join("notes")).await.is_none());
-    assert!(fetched(cloned.path()).await.is_none());
+    for folder in [nowhere.path(), &nowhere.path().join("notes")] {
+        let outcome = fetched(folder).await;
+        assert!(outcome.is_none(), "{outcome:?}");
+    }
 }
 
 const HELD_OPEN_AT_MOST: Duration = Duration::from_secs(30);
@@ -534,7 +489,7 @@ fn a_clone_tracking_another_address_is_neither_fetched_nor_deepened_and_no_token
         "http://github.com/Alice/notes",
     ] {
         cloned.tracking(address);
-        let tracked = TrackedBranch::of(cloned.path())
+        let tracked = TrackedBranch::of(declared)
             .expect("the clone can be read")
             .expect("the clone tracks a branch");
 
@@ -633,7 +588,7 @@ fn a_clone_following_no_remote_is_deepened_from_its_origin() {
 }
 
 #[tokio::test]
-async fn a_clone_whose_tracking_cannot_be_read_fails_to_deepen_and_answers_no_fetch() {
+async fn a_clone_whose_tracked_branch_cannot_be_read_is_neither_deepened_nor_fetched_saying_why() {
     let mut seeding = seeding::seeding!();
     let cloned = Cloned::from_an_origin_of(&mut seeding, 2, one_commit_deep());
     git(
@@ -641,16 +596,23 @@ async fn a_clone_whose_tracking_cannot_be_read_fails_to_deepen_and_answers_no_fe
         &["config", "branch.main.merge", "refs/heads/not a branch"],
     );
 
-    let failure = deepened(&cloned).expect_err("the clone is not deepened");
+    let undeepened = deepened(&cloned).expect_err("the clone is not deepened");
+    let unfetched = unfetched(fetched(cloned.path()).await);
 
-    assert!(
-        matches!(failure.cause, FetchFailureCause::Gix(_)),
-        "{failure}"
-    );
-    assert_eq!(failure.url, "https://github.com/Alice/notes");
-    assert_says_each_cause_once(&failure);
+    for failure in [undeepened, unfetched] {
+        let why = failure
+            .source()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert!(
+            why.contains("main") && why.contains("could not be read"),
+            "{why}"
+        );
+        assert_eq!(failure.clone, cloned.path());
+        assert_eq!(failure.url, "https://github.com/Alice/notes");
+        assert_says_each_cause_once(&failure);
+    }
     assert!(clone::is_shallow(cloned.path()).expect("the clone can be read"));
-    assert!(fetched(cloned.path()).await.is_none());
 }
 
 #[test]
