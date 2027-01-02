@@ -301,20 +301,13 @@ pub fn a_configuration_a_generation_behind() -> Migration {
     .expect("a configuration that can be written back")
 }
 
-pub fn write_configurations(
-    beneath: &Path,
-    documents: &[String],
-    stray_file_names: &[String],
-    inside_a_checkout: bool,
-) -> PathBuf {
+pub fn write_configurations(beneath: &Path, documents: &[String]) -> PathBuf {
     let checkout = tempfile::tempdir_in(beneath)
         .expect("a directory to write a checkout into")
         .keep();
     let directory = checkout.join("config");
     fs::create_dir_all(&directory).expect("a directory for the configurations");
-    if inside_a_checkout {
-        fs::create_dir_all(checkout.join(".git")).expect("a checkout");
-    }
+    fs::create_dir_all(checkout.join(".git")).expect("a checkout");
 
     for (position, contents) in documents.iter().enumerate() {
         fs::write(
@@ -322,9 +315,6 @@ pub fn write_configurations(
             contents,
         )
         .expect("a configuration written");
-    }
-    for file_name in stray_file_names {
-        fs::write(directory.join(file_name), "not a configuration").expect("a file written");
     }
 
     directory

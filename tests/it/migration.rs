@@ -168,7 +168,7 @@ async fn planning_reports_a_pending_migration_and_leaves_the_document_as_it_was(
 }
 
 #[tokio::test]
-async fn a_document_already_at_this_generation_leaves_nothing_to_migrate() {
+async fn a_configuration_already_at_this_generation_is_rewritten_by_nothing() {
     let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();

@@ -13,7 +13,10 @@ fn two_and_three_slots_decode_as_the_count_they_name() {
 }
 
 #[test]
-fn a_count_other_than_two_or_three_is_refused_rather_than_defaulted() {
+fn a_bank_given_a_number_of_slots_other_than_two_or_three_is_refused() {
+    let four = decoded(json!(4)).expect_err("four slots").to_string();
+    assert!(four.contains("2 or 3"), "{four}");
+
     for unsupported in [
         json!(0),
         json!(1),

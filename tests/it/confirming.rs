@@ -311,12 +311,7 @@ async fn loading_a_configuration_beyond_this_build(
         "applies_to": {},
         "resources": [],
     });
-    let directory = write_configurations(
-        checkouts.path(),
-        &[beyond_this_build.to_string()],
-        &[],
-        true,
-    );
+    let directory = write_configurations(checkouts.path(), &[beyond_this_build.to_string()]);
     let source = PinnedSource::in_a_checkout(
         &AbsoluteDirectory::of(directory).expect("a temporary directory is absolute"),
     )

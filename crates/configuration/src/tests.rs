@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, std::path::PathBuf};
 
 fn configuration_json(version: &str, body: &str) -> String {
     format!(
@@ -71,6 +71,56 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
     .unwrap_err();
 
     assert!(error.to_string().contains("declares no version"));
+}
+
+#[test]
+fn a_configuration_whose_version_is_not_a_generation_is_refused_by_version() {
+    let refusal = parse_configuration(
+        &configuration_json("0.1.0", r#""resources": []"#),
+        &ConfigurationName::from("everywhere.dotconfig.json"),
+    )
+    .expect_err("a configuration stating no generation")
+    .to_string();
+
+    assert!(
+        refusal.contains("0.1.0") && refusal.contains(&format!("generation {BUILD_GENERATION}")),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn a_configuration_stating_the_generation_below_this_build_is_read() {
+    let reading = parse_configuration(
+        &configuration_json(
+            &OLDEST_READABLE_GENERATION.to_string(),
+            r#""resources": [{
+                "kind": "symlink", "source_path": "gitconfig/.gitconfig",
+                "link_path": ".gitconfig"
+            }]"#,
+        ),
+        &ConfigurationName::from("everywhere.dotconfig.json"),
+    )
+    .expect("a configuration one generation back");
+
+    assert_eq!(
+        reading.configuration.resources,
+        [Resource::Symlink(Symlink {
+            source: LinkSource::DotfilesRepository(PathBuf::from("gitconfig/.gitconfig")),
+            link_path: PathBuf::from(".gitconfig"),
+        })]
+    );
+}
+
+#[test]
+fn a_configuration_declaring_no_machines_it_is_for_is_refused() {
+    let refusal = parse_configuration(
+        &format!(r#"{{ "version": "{BUILD_GENERATION}", "resources": [] }}"#),
+        &ConfigurationName::from("everywhere.dotconfig.json"),
+    )
+    .expect_err("a configuration for no machine it names")
+    .to_string();
+
+    assert!(refusal.contains("applies_to"), "{refusal}");
 }
 
 fn at_generation(stated: &str) -> Result<Reading, Unreadable> {
@@ -395,7 +445,7 @@ fn a_variable_is_read_as_the_whole_value_it_declares() {
 }
 
 #[test]
-fn a_variable_claiming_the_search_path_in_another_case_is_refused_just_the_same() {
+fn a_variable_claiming_the_search_path_is_refused_naming_the_shape_that_owns_it() {
     let claimed = r#""resources": [
             { "kind": "environment_variable", "shape": "variable",
               "name": "PATH", "value": "C:\\only\\this" }
@@ -404,6 +454,7 @@ fn a_variable_claiming_the_search_path_in_another_case_is_refused_just_the_same(
     let refusal = refusal_of(claimed);
 
     assert!(refusal.contains("PATH is the search path"), "{refusal}");
+    assert!(refusal.contains("search path entry"), "{refusal}");
 }
 
 #[test]
@@ -485,14 +536,14 @@ const LINK_INTO_NOTES: &str = r#"{
     }"#;
 
 #[test]
-fn a_symlink_sourced_in_a_repository_the_configuration_declares_is_read() {
+fn a_symlink_sourced_in_a_repository_its_configuration_declares_is_read() {
     let configuration = parse(&format!(r#""resources": [{NOTES}, {LINK_INTO_NOTES}]"#)).unwrap();
 
     assert_eq!(configuration.names_only_declared_repositories(), Ok(()));
 }
 
 #[test]
-fn a_symlink_sourced_in_a_repository_the_configuration_does_not_declare_is_refused() {
+fn a_symlink_sourced_in_a_repository_its_configuration_does_not_declare_is_refused() {
     let refusal = parse(&format!(r#""resources": [{LINK_INTO_NOTES}]"#)).unwrap_err();
 
     let expected = UndeclaredRepository {

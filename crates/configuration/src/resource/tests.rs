@@ -65,7 +65,7 @@ fn a_registry_crate_declaring_an_exact_version_is_pinned_to_it() {
 }
 
 #[test]
-fn a_registry_crate_pinned_to_a_caret_requirement_is_not_read() {
+fn a_cargo_package_pinned_to_a_requirement_rather_than_one_version_is_refused() {
     let refusal = registry_crate(r#", "version": "^27""#).unwrap_err();
 
     assert!(refusal.to_string().contains("^27"), "{refusal}");
@@ -117,7 +117,7 @@ fn a_dotnet_tool_declaring_an_exact_version_is_pinned_to_it() {
 }
 
 #[test]
-fn a_dotnet_tool_pinned_to_a_version_that_does_not_parse_is_not_read() {
+fn a_dotnet_tool_pinned_to_a_version_that_does_not_parse_is_refused() {
     let refusal = dotnet_tool(r#", "version": "5.0""#).unwrap_err();
 
     assert!(refusal.to_string().contains("\"5.0\""), "{refusal}");

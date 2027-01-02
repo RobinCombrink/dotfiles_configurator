@@ -3,7 +3,7 @@ use {
     crate::test_support::{HOME_DIRECTORY, other_than_what_every_change_set_carries},
     configuration::{
         BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
-        RepositoryName, SlotsPerBank, Unreadable,
+        RepositoryName, SlotsPerBank, Unreadable, VariableName,
     },
     estates::{Account, Reach},
     machine_manifest_document::RepositoriesRoot,
@@ -482,6 +482,54 @@ fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
     assert!(
         message.contains("everywhere") && message.contains("personal"),
         "{message}"
+    );
+}
+
+#[test]
+fn a_configuration_for_every_machine_applies_alongside_the_machines_own() {
+    let desired_state = merged(vec![
+        read_from_the_dotfiles_repository("everywhere", SYMLINK),
+        read_from_the_dotfiles_repository(
+            "personal",
+            r#""resources": [{
+                "kind": "symlink", "source_path": "npm/.npmrc", "link_path": ".npmrc"
+            }]"#,
+        ),
+    ])
+    .unwrap();
+
+    let linked: Vec<&Path> = desired_state
+        .resources
+        .iter()
+        .filter_map(|resource| match resource.declared() {
+            Resource::Symlink(symlink) => Some(symlink.link_path.as_path()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(linked, [Path::new(".gitconfig"), Path::new(".npmrc")]);
+}
+
+#[test]
+fn two_configurations_setting_one_variable_differently_are_refused_however_each_spells_its_name() {
+    let setting = |name: &str, value: &str| {
+        format!(
+            r#""resources": [{{ "kind": "environment_variable", "shape": "variable",
+                                "name": "{name}", "value": "{value}" }}]"#
+        )
+    };
+
+    let refusal = merged(vec![
+        read_from_the_dotfiles_repository("everywhere", &setting("EDITOR", "nvim")),
+        read_from_the_dotfiles_repository("personal", &setting("Editor", "code")),
+    ])
+    .unwrap_err();
+
+    let Irreconcilable::ConflictingClaims { identity, .. } = refusal else {
+        panic!("expected conflicting claims, got: {refusal}");
+    };
+    assert_eq!(
+        identity,
+        Identity::EnvironmentVariable(VariableName::try_from("editor").expect("a variable name"))
     );
 }
 

@@ -181,7 +181,7 @@ fn a_workspace_of_the_configuration_source_is_its_owners_and_a_checkouts_is_no_o
 }
 
 #[test]
-fn an_owner_an_estate_file_keys_twice_in_different_case_is_refused() {
+fn an_estate_file_keying_one_owner_twice_is_refused_however_it_is_capitalised() {
     let refusal =
         resolved(&[(configuration(), keying("personal", &["Alice", "alice"]))]).unwrap_err();
 
@@ -210,7 +210,7 @@ fn the_owner_of_a_repository_a_configuration_only_clones_is_in_no_estate() {
 }
 
 #[test]
-fn a_configuration_declaring_no_estate_places_no_owner_anywhere() {
+fn configurations_declaring_no_estate_place_no_owner_in_any() {
     assert!(resolved(&[(configuration(), None)]).unwrap().is_empty());
 }
 
@@ -224,7 +224,7 @@ fn a_configuration_declaring_no_estate_is_not_checked_for_its_owners() {
 }
 
 #[test]
-fn an_estate_declared_by_two_configurations_is_refused() {
+fn two_configurations_declaring_one_estate_are_refused() {
     let refusal = resolved(&[
         (configuration(), keying("personal", &["Alice"])),
         (configuration(), keying("personal", &["Alice"])),
@@ -242,7 +242,7 @@ fn an_estate_declared_by_two_configurations_is_refused() {
 }
 
 #[test]
-fn an_owner_in_two_estates_is_refused_whatever_its_capitalisation() {
+fn one_owner_in_two_estates_is_refused_however_it_is_capitalised() {
     let refusal = resolved(&[
         (configuration(), keying("personal", &["Alice"])),
         (configuration(), keying("work", &["Employer", "alice"])),
@@ -337,10 +337,28 @@ fn an_estate_files_owners_are_the_keys_of_its_owners_object_whatever_their_value
 }
 
 #[test]
+fn an_estate_file_holding_no_owners_object_is_refused_naming_the_file() {
+    let refused = read("personal", r#"{ "account": "Alice" }"#).unwrap_err();
+
+    assert_eq!(refused.file, estate_file("personal"));
+    assert!(refused.to_string().contains("owners"), "{refused}");
+}
+
+#[test]
+fn an_estate_file_keying_something_github_would_not_name_as_an_owner_is_refused() {
+    let refused = read(
+        "personal",
+        r#"{ "owners": { "Alice": {}, "Not An Owner": {} }, "account": "Alice" }"#,
+    )
+    .unwrap_err();
+
+    assert!(refused.to_string().contains("Not An Owner"), "{refused}");
+}
+
+#[test]
 fn an_estate_file_that_does_not_say_how_its_estate_reaches_github_is_refused_naming_the_file() {
     for (contents, field) in [
         (r#"{ "owners": { "Alice": {} } }"#, "."),
-        (r#"{ "account": "Alice" }"#, "."),
         (r#"{ "owners": ["Alice"], "account": "Alice" }"#, "owners"),
         (
             r#"{ "owners": { "Alice": {} }, "account": "Not An Owner" }"#,

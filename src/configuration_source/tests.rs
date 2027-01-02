@@ -577,7 +577,7 @@ fn an_entry_that_cannot_be_read_is_a_failure_beside_the_configurations_that_can(
 }
 
 #[tokio::test]
-async fn a_directory_holding_a_configuration_for_another_machine_contributes_none_of_it() {
+async fn a_configuration_for_another_class_of_machine_is_left_out() {
     let temporary = temporary_checkout();
     let checkout = temporary.path();
     write_configuration(
@@ -636,6 +636,120 @@ async fn a_file_without_the_configuration_suffix_is_not_read_at_all() {
             "command declared".to_owned(),
             "command also declared".to_owned()
         ]
+    );
+}
+
+fn write_document(checkout: &Path, file_name: &str, document: &str) {
+    fs::write(checkout.join("config").join(file_name), document).unwrap();
+}
+
+#[tokio::test]
+async fn a_machine_nothing_applies_to_is_refused_rather_than_converged_against_nothing() {
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(
+        checkout,
+        "work.dotconfig.json",
+        "work",
+        &command("for a work machine"),
+    );
+
+    let refusal = load_from(checkout, MachineClass::Personal)
+        .await
+        .expect_err("no configuration applies to a personal machine")
+        .to_string();
+
+    assert!(refusal.contains("personal"), "{refusal}");
+}
+
+#[tokio::test]
+async fn a_configuration_for_another_machine_is_refused_when_it_cannot_be_read() {
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
+    write_document(
+        checkout,
+        "work.dotconfig.json",
+        r#"{ "version": "0.1.0", "applies_to": { "class": "work" }, "resources": [] }"#,
+    );
+
+    let refusal = load_from(checkout, MachineClass::Personal)
+        .await
+        .expect_err("the work configuration cannot be read")
+        .to_string();
+
+    assert!(
+        refusal.contains("work.dotconfig.json") && refusal.contains("0.1.0"),
+        "{refusal}"
+    );
+}
+
+#[tokio::test]
+async fn a_configuration_alice_can_read_is_refused_alongside_one_she_cannot() {
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    write_configuration(
+        checkout,
+        "everywhere.dotconfig.json",
+        "everywhere",
+        &command("declared"),
+    );
+    write_document(
+        checkout,
+        "personal.dotconfig.json",
+        r#"{ "version": "0.1.0", "applies_to": { "class": "personal" }, "resources": [] }"#,
+    );
+
+    let refusal = load_from(checkout, MachineClass::Personal)
+        .await
+        .expect_err("one configuration of the two cannot be read");
+
+    let [Unreadable::Malformed(cause)] = refusal.unreadable() else {
+        panic!("expected one unreadable configuration, got {refusal:?}");
+    };
+    assert!(
+        cause.to_string().contains("personal.dotconfig.json"),
+        "{cause}"
+    );
+}
+
+#[tokio::test]
+async fn two_estates_with_no_owner_in_common_are_both_placed() {
+    let temporary = temporary_checkout();
+    let checkout = temporary.path();
+    for (estate, owners) in [
+        ("personal", r#"{ "Alice": {} }"#),
+        ("hobby", r#"{ "AliceHobbies": {}, "Bob": {} }"#),
+    ] {
+        let folder = checkout.join("estates").join(estate);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("estate.json"),
+            format!(r#"{{ "owners": {owners}, "account": "Alice" }}"#),
+        )
+        .unwrap();
+    }
+    write_configuration_declaring(
+        checkout,
+        "everywhere.dotconfig.json",
+        "everywhere",
+        r#""slots_per_bank": 2,
+           "estate": { "name": "personal", "folder": "estates/personal" },"#,
+        "",
+    );
+    write_configuration_declaring(
+        checkout,
+        "personal.dotconfig.json",
+        "personal",
+        r#""estate": { "name": "hobby", "folder": "estates/hobby" },"#,
+        "",
+    );
+
+    let desired_state = load_from(checkout, MachineClass::Personal).await.unwrap();
+
+    assert_eq!(
+        manifest_written_by(&desired_state)["estates"],
+        serde_json::json!(["hobby", "personal"])
     );
 }
 
@@ -712,7 +826,7 @@ fn a_local_source_reads_an_estate_from_the_folder_in_its_checkout() {
 }
 
 #[test]
-fn a_local_source_whose_estate_folder_holds_no_estate_file_names_the_file_it_could_not_read() {
+fn an_estate_whose_folder_holds_no_estate_file_is_refused_naming_the_file() {
     let temporary = temporary_checkout();
     let checkout = temporary.path();
     fs::create_dir_all(checkout.join("estates").join("personal")).unwrap();
@@ -733,7 +847,7 @@ fn a_local_source_whose_estate_folder_holds_no_estate_file_names_the_file_it_cou
 }
 
 #[test]
-fn a_local_source_whose_estate_folder_is_absent_names_the_file_it_could_not_read() {
+fn an_estate_whose_folder_is_absent_is_refused_naming_the_file() {
     let temporary = temporary_checkout();
     let checkout = temporary.path();
 

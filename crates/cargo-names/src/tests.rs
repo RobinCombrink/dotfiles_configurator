@@ -43,7 +43,15 @@ proptest! {
 
 #[test]
 fn a_package_name_starting_with_a_digit_is_refused() {
-    assert!(PackageName::try_from("7zip").is_err());
+    let refusal = PackageName::try_from("7zip")
+        .expect_err("a name Cargo refuses")
+        .to_string();
+
+    assert_eq!(
+        refusal,
+        "\"7zip\" is not a package name, which starts with a letter or `_` and holds only \
+         letters, digits, `-` and `_`"
+    );
 }
 
 #[test]

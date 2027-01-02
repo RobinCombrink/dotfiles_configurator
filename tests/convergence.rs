@@ -10,13 +10,12 @@ use {
         Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
         BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, ConfigurationName,
         CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice, DotnetToolPackage,
-        DotnetToolVersion, EnvironmentVariable, EstateName, GitHubRepository, Host, Installer,
-        Labels, LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Notice,
-        OLDEST_READABLE_GENERATION, Package, PackageCurrency, PackageName, PathInRepository,
-        PresenceCheck, PythonInterpreter, RecordedSource, Registration, RepositoryClone,
-        Requirement, Resource, SearchPathDirectory, SearchPathEntry, Shell, Symlink, Tool,
-        UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue,
-        Version, WingetVersion, WithinTheRepository,
+        DotnetToolVersion, EnvironmentVariable, GitHubRepository, Host, Installer, Labels,
+        LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Notice, Package,
+        PackageCurrency, PackageName, PathInRepository, PresenceCheck, PythonInterpreter,
+        RecordedSource, Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
+        SearchPathEntry, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion,
+        Variable, VariableName, VariableValue, Version, WingetVersion, WithinTheRepository,
     },
     cucumber::{World, given, then, when},
     declarations::{
@@ -85,17 +84,13 @@ struct MachineWorld {
     members_before_the_unfetched_commits: Option<BTreeMap<PackageName, MemberReading>>,
     notices: Vec<DeclaredNotice>,
     configurations_come_from_a_repository: bool,
-    configurations_are_inside_a_checkout: bool,
     configurations_are_named: SourceNaming,
     files_the_checkout_holds: Vec<PathBuf>,
     estate_files: Vec<(PathBuf, String)>,
-    estate_folders_holding_no_file: Vec<PathBuf>,
     links_already_into_the_checkout: Vec<(PathBuf, PathBuf)>,
     checkout: Option<PathBuf>,
     documents: Vec<String>,
-    employers_documents: Vec<String>,
     employers_resources: Vec<Resource>,
-    stray_file_names: Vec<String>,
     change_set: Option<ChangeSet>,
     second_change_set: Option<ChangeSet>,
     enactment: Option<Enactment>,
@@ -105,7 +100,6 @@ struct MachineWorld {
     fingerprint_before: Option<String>,
     loading_error: Option<String>,
     loaded: Option<DesiredState>,
-    named_sources: Vec<ConfigurationSource>,
     planned_run: Option<PlannedRun>,
     log_directory: TempDir,
     checkouts: TempDir,
@@ -130,17 +124,13 @@ impl MachineWorld {
             members_before_the_unfetched_commits: None,
             notices: Vec::new(),
             configurations_come_from_a_repository: false,
-            configurations_are_inside_a_checkout: true,
             configurations_are_named: SourceNaming::InFull,
             files_the_checkout_holds: Vec::new(),
             estate_files: Vec::new(),
-            estate_folders_holding_no_file: Vec::new(),
             links_already_into_the_checkout: Vec::new(),
             checkout: None,
             documents: Vec::new(),
-            employers_documents: Vec::new(),
             employers_resources: Vec::new(),
-            stray_file_names: Vec::new(),
             change_set: None,
             second_change_set: None,
             enactment: None,
@@ -150,7 +140,6 @@ impl MachineWorld {
             fingerprint_before: None,
             loading_error: None,
             loaded: None,
-            named_sources: Vec::new(),
             planned_run: None,
             log_directory: tempfile::tempdir().expect("a directory to write run logs into"),
             checkouts: tempfile::tempdir().expect("a directory to write checkouts into"),
@@ -181,19 +170,6 @@ impl MachineWorld {
             self.notices.clone(),
         )
         .also_reporting(Vec::new(), self.announcements.clone())
-    }
-
-    fn linked_paths(&self) -> Vec<String> {
-        self.loaded
-            .as_ref()
-            .expect("nothing was loaded")
-            .resources
-            .iter()
-            .filter_map(|resource| match resource.declared() {
-                Resource::Symlink(symlink) => Some(symlink.link_path.display().to_string()),
-                _ => None,
-            })
-            .collect()
     }
 
     fn member(&mut self, crate_name: &str) -> &mut MemberReading {
@@ -695,22 +671,6 @@ fn dotnet_now_holds_tool(world: &mut MachineWorld, id: String, version: String) 
         world.machine.dotnet_tool_version(&id.into()),
         Some(dotnet_tool_version(&version))
     );
-}
-
-#[given(expr = "Alice has a configuration declaring the .NET tool {string} at {string}")]
-fn configuration_declaring_a_pinned_dotnet_tool(
-    world: &mut MachineWorld,
-    id: String,
-    version: String,
-) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "everywhere",
-        &format!(
-            r#"[{{ "kind": "package", "manager": "dotnet_tool", "id": "{id}",
-                   "version": "{version}" }}]"#
-        ),
-    ));
 }
 
 fn declared_mcp_server(name: &str) -> ClaudeMcpServer {
@@ -1292,103 +1252,6 @@ fn dotfiles_repository_cannot_be_read(world: &mut MachineWorld) {
     world.machine.make_workspaces_unreadable();
 }
 
-#[given(expr = "Alice has a configuration declaring version {string}")]
-fn configuration_with_version(world: &mut MachineWorld, version: String) {
-    world.documents.push(document(&version, "everywhere", "[]"));
-}
-
-#[given(expr = "Alice has a configuration setting the variable {string} to {string}")]
-fn configuration_setting_a_variable(world: &mut MachineWorld, name: String, value: String) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "everywhere",
-        &format!(
-            r#"[{{ "kind": "environment_variable", "shape": "variable",
-                   "name": "{name}", "value": "{value}" }}]"#
-        ),
-    ));
-}
-
-#[given(expr = "Alice has a configuration declaring a variable named {string}")]
-fn configuration_declaring_a_variable_named(world: &mut MachineWorld, name: String) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "everywhere",
-        &format!(
-            r#"[{{ "kind": "environment_variable", "shape": "variable",
-                   "name": "{name}", "value": "C:\\only\\this" }}]"#
-        ),
-    ));
-}
-
-#[given(expr = "Alice has a configuration declaring the cargo package {string} at {string}")]
-fn configuration_declaring_a_pinned_cargo_package(
-    world: &mut MachineWorld,
-    crate_name: String,
-    version: String,
-) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "everywhere",
-        &format!(
-            r#"[{{ "kind": "package", "manager": "cargo", "crate_name": "{crate_name}",
-                   "source": {{ "source": "registry", "version": "{version}" }} }}]"#
-        ),
-    ));
-}
-
-#[given(expr = "Alice has a configuration for work machines declaring version {string}")]
-fn work_configuration_with_version(world: &mut MachineWorld, version: String) {
-    world.documents.push(document(&version, "work", "[]"));
-}
-
-#[given(expr = "Alice has a configuration declaring a generation beyond this build")]
-fn configuration_beyond_this_build(world: &mut MachineWorld) {
-    world.documents.push(document(
-        &BUILD_GENERATION.stepped_by(1).to_string(),
-        "everywhere",
-        "[]",
-    ));
-}
-
-#[given(
-    expr = "Alice has a configuration for every machine declaring the generation below this build \
-            linking {string} to {string}"
-)]
-fn configuration_for_every_machine_a_generation_back_linking(
-    world: &mut MachineWorld,
-    link_path: String,
-    source_path: String,
-) {
-    world
-        .documents
-        .push(outgoing_document(&symlink(&link_path, &source_path)));
-}
-
-fn outgoing_document(resources: &str) -> String {
-    format!(
-        r#"{{
-            "version": "{OLDEST_READABLE_GENERATION}",
-            "applies_to": {{}},
-            "resources": {resources}
-        }}"#
-    )
-}
-
-#[given(expr = "Alice has a configuration declaring a generation this build has outgrown")]
-fn configuration_this_build_has_outgrown(world: &mut MachineWorld) {
-    world.documents.push(document(
-        &OLDEST_READABLE_GENERATION.stepped_by(-1).to_string(),
-        "everywhere",
-        "[]",
-    ));
-}
-
-#[given(expr = "Alice keeps a {string} alongside her configurations")]
-fn stray_file_alongside_configurations(world: &mut MachineWorld, file_name: String) {
-    world.stray_file_names.push(file_name);
-}
-
 #[given(expr = "Alice's checkout holds {string}")]
 fn checkout_holds(world: &mut MachineWorld, path: String) {
     world.files_the_checkout_holds.push(PathBuf::from(path));
@@ -1441,27 +1304,6 @@ fn configurations_named_relative_to_the_checkout(world: &mut MachineWorld) {
 #[given(expr = "Alice names her configurations from another checkout beside hers")]
 fn configurations_named_from_a_checkout_beside_it(world: &mut MachineWorld) {
     world.configurations_are_named = SourceNaming::FromACheckoutBesideIt;
-}
-
-#[given(expr = "Alice keeps her configurations outside any checkout")]
-fn configurations_outside_any_checkout(world: &mut MachineWorld) {
-    world.configurations_are_inside_a_checkout = false;
-}
-
-#[given(
-    expr = "Alice's employer's repository has a configuration for work machines linking {string} \
-            to {string}"
-)]
-fn employers_configuration_linking(
-    world: &mut MachineWorld,
-    link_path: String,
-    source_path: String,
-) {
-    world.employers_documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "work",
-        &symlink(&link_path, &source_path),
-    ));
 }
 
 #[given(expr = "Alice's employer's configuration declares the repository {string}")]
@@ -1567,13 +1409,6 @@ fn application_is_installed_as(world: &mut MachineWorld, name: String, account: 
     );
 }
 
-#[given(expr = "Alice has a configuration that declares no machines it is for")]
-fn configuration_without_a_context(world: &mut MachineWorld) {
-    world.documents.push(format!(
-        r#"{{ "version": "{BUILD_GENERATION}", "resources": [] }}"#
-    ));
-}
-
 #[given(expr = "Alice has a configuration for every machine linking {string} to {string}")]
 fn configuration_for_every_machine_linking(
     world: &mut MachineWorld,
@@ -1600,75 +1435,10 @@ fn personal_configuration_linking(
     ));
 }
 
-#[given(expr = "Alice has a configuration for work machines linking {string} to {string}")]
-fn work_configuration_linking(world: &mut MachineWorld, link_path: String, source_path: String) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "work",
-        &symlink(&link_path, &source_path),
-    ));
-}
-
 fn symlink(link_path: &str, source_path: &str) -> String {
     format!(
         r#"[{{ "kind": "symlink", "source_path": "{source_path}", "link_path": "{link_path}" }}]"#
     )
-}
-
-fn link_in_a_repository(link_path: &str, path: &str, owner_and_name: &str) -> String {
-    let repository = named_repository(owner_and_name);
-    format!(
-        r#"{{ "kind": "symlink",
-              "source": {{
-                  "repository": {{ "owner": "{}", "repository": "{}" }},
-                  "path": "{path}"
-              }},
-              "link_path": "{link_path}" }}"#,
-        repository.owner, repository.repository
-    )
-}
-
-#[given(
-    expr = "Alice has a configuration for personal machines declaring {string} and linking \
-            {string} to {string} in it"
-)]
-fn personal_configuration_linking_into_a_declared_repository(
-    world: &mut MachineWorld,
-    owner_and_name: String,
-    link_path: String,
-    path: String,
-) {
-    let repository = named_repository(&owner_and_name);
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "personal",
-        &format!(
-            r#"[{{ "kind": "repository", "owner": "{}", "repository": "{}" }}, {}]"#,
-            repository.owner,
-            repository.repository,
-            link_in_a_repository(&link_path, &path, &owner_and_name)
-        ),
-    ));
-}
-
-#[given(
-    expr = "Alice has a configuration for personal machines linking {string} to {string} in \
-            {string}, which it does not declare"
-)]
-fn personal_configuration_linking_into_an_undeclared_repository(
-    world: &mut MachineWorld,
-    link_path: String,
-    path: String,
-    owner_and_name: String,
-) {
-    world.documents.push(document(
-        &BUILD_GENERATION.to_string(),
-        "personal",
-        &format!(
-            "[{}]",
-            link_in_a_repository(&link_path, &path, &owner_and_name)
-        ),
-    ));
 }
 
 fn document(version: &str, applies_to: &str, resources: &str) -> String {
@@ -1697,14 +1467,6 @@ fn document_declaring_an_estate(
             "workspaces": {workspaces},
             "resources": {resources}
         }}"#
-    )
-}
-
-fn workspace_of(owner_and_name: &str) -> String {
-    let repository = named_repository(owner_and_name);
-    format!(
-        r#"[{{ "repository": {{ "owner": "{}", "repository": "{}" }} }}]"#,
-        repository.owner, repository.repository
     )
 }
 
@@ -1737,62 +1499,7 @@ fn estate_keys_the_owners(world: &mut MachineWorld, estate: String, owners: Stri
     ));
 }
 
-#[given(expr = "the estate {string} has a folder holding no estate file")]
-fn estate_folder_holds_no_file(world: &mut MachineWorld, estate: String) {
-    world
-        .estate_folders_holding_no_file
-        .push(PathBuf::from("estates").join(&estate));
-}
-
-#[given(expr = "the estate {string} is written as {string}")]
-fn estate_is_written_as(world: &mut MachineWorld, estate: String, contents: String) {
-    world
-        .estate_files
-        .push((PathBuf::from("estates").join(&estate), contents));
-}
-
-#[given(
-    expr = "Alice has a configuration for every machine declaring the estate {string} and building \
-            the workspace {string}"
-)]
-fn every_machine_declaring_an_estate_building(
-    world: &mut MachineWorld,
-    estate: String,
-    workspace: String,
-) {
-    world.documents.push(document_declaring_an_estate(
-        "everywhere",
-        &estate_in_its_folder(&estate),
-        &workspace_of(&workspace),
-        "[]",
-    ));
-}
-
-#[given(expr = "Alice has a configuration for personal machines declaring the estate {string}")]
-fn personal_declaring_an_estate(world: &mut MachineWorld, estate: String) {
-    world.documents.push(document_declaring_an_estate(
-        "personal",
-        &estate_in_its_folder(&estate),
-        "[]",
-        "[]",
-    ));
-}
-
 impl MachineWorld {
-    fn loaded_manifest(&self) -> MachineManifest {
-        let loaded = self.loaded.as_ref().expect("a desired state was loaded");
-        loaded
-            .resources
-            .iter()
-            .find_map(|resource| match resource.declared() {
-                Resource::Registration(Registration::MachineManifest(manifest)) => {
-                    Some(manifest_written_as(manifest.document()))
-                }
-                _ => None,
-            })
-            .expect("every desired state carries the machine manifest")
-    }
-
     fn held_manifest(&self) -> MachineManifest {
         let held = self
             .machine
@@ -1804,36 +1511,6 @@ impl MachineWorld {
 
 fn manifest_written_as(document: &str) -> MachineManifest {
     serde_json::from_str(document).expect("a manifest decodes whole")
-}
-
-#[then(expr = "the machine's manifest records a personal machine reading the sources Alice named")]
-fn manifest_records_the_run(world: &mut MachineWorld) {
-    let named: Vec<RecordedSource> = world
-        .named_sources
-        .iter()
-        .map(ConfigurationSource::recorded)
-        .collect();
-
-    let manifest = world.loaded_manifest();
-    assert_eq!(
-        (manifest.labels, manifest.configuration_sources),
-        (on_a_workstation(MachineClass::Personal), named)
-    );
-}
-
-#[then(expr = "the machine's manifest names the estate {string}")]
-fn manifest_names_the_estate(world: &mut MachineWorld, estate: String) {
-    let estates = world.loaded_manifest().estates;
-    let named = EstateName::try_from(estate).expect("an estate name");
-
-    assert!(estates.contains(&named), "{estates:?}");
-}
-
-#[then(expr = "the machine's manifest names no estate")]
-fn manifest_names_no_estate(world: &mut MachineWorld) {
-    let estates = world.loaded_manifest().estates;
-
-    assert!(estates.is_empty(), "{estates:?}");
 }
 
 fn document_giving_each_bank(applies_to: &str, slots: u64) -> String {
@@ -1852,26 +1529,11 @@ fn slots_per_bank_of(count: u64) -> SlotsPerBank {
     SlotsPerBank::try_from(count).expect("a bank size the manifest can hold")
 }
 
-#[given(expr = "Alice has a configuration for every machine giving each bank {int} slots")]
-fn every_machine_giving_each_bank(world: &mut MachineWorld, slots: u64) {
-    world
-        .documents
-        .push(document_giving_each_bank("everywhere", slots));
-}
-
 #[given(expr = "Alice has a configuration for personal machines giving each bank {int} slots")]
 fn personal_giving_each_bank(world: &mut MachineWorld, slots: u64) {
     world
         .documents
         .push(document_giving_each_bank("personal", slots));
-}
-
-#[then(expr = "the machine's manifest gives each bank {int} slots")]
-fn manifest_gives_each_bank(world: &mut MachineWorld, slots: u64) {
-    assert_eq!(
-        world.loaded_manifest().slots_per_bank,
-        slots_per_bank_of(slots)
-    );
 }
 
 #[then(expr = "Alice's machine holds a manifest giving each bank {int} slots")]
@@ -2457,11 +2119,6 @@ fn withdraw_declaration(world: &mut MachineWorld, name: String) {
     });
 }
 
-#[when(expr = "Alice loads her configurations for a personal machine")]
-async fn alice_loads_for_a_personal_machine(world: &mut MachineWorld) {
-    alice_loads(world, MachineClass::Personal).await;
-}
-
 #[when(expr = "Alice applies her configurations for a personal machine")]
 async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut MachineWorld) {
     alice_loads(world, MachineClass::Personal).await;
@@ -2510,13 +2167,8 @@ async fn alice_plans_her_configurations_for_a_personal_machine(world: &mut Machi
 }
 
 fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<ConfigurationSource> {
-    let documents = declaring_slots_where_none_do(&world.documents, &world.employers_documents);
-    let directory = write_configurations(
-        world.checkouts.path(),
-        &documents,
-        &world.stray_file_names,
-        world.configurations_are_inside_a_checkout,
-    );
+    let documents = declaring_slots_where_none_do(&world.documents);
+    let directory = write_configurations(world.checkouts.path(), &documents);
     let checkout = directory
         .parent()
         .expect("configurations are written into a directory of a checkout")
@@ -2529,10 +2181,6 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
         fs::write(checkout.join(folder).join("estate.json"), contents).unwrap();
         world.machine.add_own_file(checkout.join(folder));
     }
-    for folder in &world.estate_folders_holding_no_file {
-        fs::create_dir_all(checkout.join(folder)).unwrap();
-        world.machine.add_own_file(checkout.join(folder));
-    }
     for (link_path, held) in &world.links_already_into_the_checkout {
         world
             .machine
@@ -2542,25 +2190,14 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
             )
             .expect("the fake machine links wherever it is asked");
     }
-    let first_source = match world.configurations_are_named {
+    let source = match world.configurations_are_named {
         SourceNaming::InFull => named_in_full(directory),
         SourceNaming::RelativeToTheCheckout => named_relative_to(&checkout, &directory),
         SourceNaming::FromACheckoutBesideIt => named_from_a_checkout_beside(&checkout),
     };
     world.checkout = Some(checkout);
 
-    let mut sources = vec![first_source];
-    if !world.employers_documents.is_empty() {
-        sources.push(named_in_full(write_configurations(
-            world.checkouts.path(),
-            &world.employers_documents,
-            &[],
-            true,
-        )));
-    }
-
-    world.named_sources = sources.clone();
-    sources
+    vec![source]
 }
 
 async fn pinned(
@@ -2655,12 +2292,8 @@ fn parsed_if_json(document: &str) -> Option<serde_json::Value> {
     serde_json::from_str(document).ok()
 }
 
-fn declaring_slots_where_none_do(documents: &[String], others: &[String]) -> Vec<String> {
-    if documents
-        .iter()
-        .chain(others)
-        .any(|document| declares_slots(document))
-    {
+fn declaring_slots_where_none_do(documents: &[String]) -> Vec<String> {
+    if documents.iter().any(|document| declares_slots(document)) {
         return documents.to_vec();
     }
     let parsed: Vec<Option<serde_json::Value>> = documents
@@ -3330,22 +2963,6 @@ fn link_is_planned_as_converged(world: &mut MachineWorld, link_path: String) {
     assert!(converged, "{change_set}");
 }
 
-#[then(expr = "loading is refused")]
-fn loading_is_refused(world: &mut MachineWorld) {
-    assert!(
-        world.loading_error.is_some(),
-        "loading succeeded when it should have been refused"
-    );
-}
-
-#[then(expr = "no desired state is loaded")]
-fn no_desired_state_is_loaded(world: &mut MachineWorld) {
-    assert!(
-        world.loaded.is_none(),
-        "a desired state was loaded from configurations that could not all be read"
-    );
-}
-
 #[then(expr = "the refusal mentions {string}")]
 fn refusal_mentions(world: &mut MachineWorld, text: String) {
     let error = world
@@ -3355,62 +2972,6 @@ fn refusal_mentions(world: &mut MachineWorld, text: String) {
     assert!(
         error.contains(&text),
         "expected the refusal to mention {text:?}, got: {error}"
-    );
-}
-
-#[then(expr = "the refusal mentions the generation the configuration needs")]
-fn refusal_mentions_the_generation_needed(world: &mut MachineWorld) {
-    refusal_mentions(
-        world,
-        format!("generation {}", BUILD_GENERATION.stepped_by(1)),
-    );
-}
-
-#[then(expr = "the refusal mentions the generation this build is")]
-fn refusal_mentions_the_generation_of_this_build(world: &mut MachineWorld) {
-    refusal_mentions(world, format!("generation {BUILD_GENERATION}"));
-}
-
-#[then(expr = "{int} configuration(s) is/are waiting to be rewritten")]
-fn configurations_waiting_to_be_rewritten(world: &mut MachineWorld, expected: usize) {
-    let migrations = &world
-        .loaded
-        .as_ref()
-        .expect("nothing was loaded")
-        .migrations;
-
-    assert_eq!(migrations.len(), expected, "{migrations:?}");
-}
-
-#[then(expr = "the desired state holds {int} symlink(s)")]
-fn desired_state_holds_symlinks(world: &mut MachineWorld, expected: usize) {
-    let symlinks = world
-        .loaded
-        .as_ref()
-        .expect("nothing was loaded")
-        .resources
-        .iter()
-        .filter(|resource| matches!(resource.declared(), Resource::Symlink(_)))
-        .count();
-
-    assert_eq!(symlinks, expected);
-}
-
-#[then(expr = "the desired state links {string}")]
-fn desired_state_links(world: &mut MachineWorld, link_path: String) {
-    let linked = world.linked_paths();
-    assert!(
-        linked.contains(&link_path),
-        "expected {link_path:?} to be linked, got {linked:?}"
-    );
-}
-
-#[then(expr = "the desired state does not link {string}")]
-fn desired_state_does_not_link(world: &mut MachineWorld, link_path: String) {
-    let linked = world.linked_paths();
-    assert!(
-        !linked.contains(&link_path),
-        "expected {link_path:?} not to be linked, got {linked:?}"
     );
 }
 
