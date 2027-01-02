@@ -111,6 +111,45 @@ fn a_clone_is_read_at_the_commit_its_branch_tracks_and_not_at_one_never_pushed()
 }
 
 #[test]
+fn a_members_directory_is_the_one_its_workspace_lists_it_in_whatever_its_crate_is_named() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let top = repository.path();
+    write_members(top, &["alpha", "gamma"]);
+    fs::rename(top.join("tools/gamma"), top.join("tools/third")).expect("it can be moved");
+    let commit = committed(top);
+    git(
+        top,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/dotfiles.git",
+        ],
+    );
+    git(top, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(
+        top,
+        &["branch", "--quiet", "--set-upstream-to", "origin/main"],
+    );
+
+    let reading = read(top).expect("it is read").expect("a clone");
+
+    assert_eq!(reading.revision, commit);
+    let directories: Vec<(&str, &Path)> = reading
+        .members
+        .iter()
+        .map(|(name, member)| (name.as_ref(), member.reading.directory.as_path()))
+        .collect();
+    assert_eq!(
+        directories,
+        [
+            ("alpha", Path::new("tools/alpha")),
+            ("gamma", Path::new("tools/third")),
+        ]
+    );
+}
+
+#[test]
 fn a_clone_is_read_at_any_commit_it_holds_and_says_why_it_reads_no_other() {
     let repository = a_repository(&mut seeding::seeding!());
     let top = repository.path();
