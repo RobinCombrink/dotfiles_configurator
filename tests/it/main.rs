@@ -30,6 +30,7 @@ mod prerequisites;
 mod process_of_its_own;
 mod reading;
 mod real_cargo;
+mod reporting;
 mod schema;
 mod undecided_removals;
 mod workspace_repository;

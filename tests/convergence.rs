@@ -21,9 +21,9 @@ use {
     cucumber::{World, given, then, when},
     declarations::{
         CapturedScreen, application_checked_by, application_found_by_its_name_on_the_path,
-        content_named, dotfiles_repository, manifest_for, named_repository, plan,
+        content_named, dotfiles_repository, manifest_for, named_repository, plan, publish_release,
         read_from_alice_and_her_employer, read_out_of_a_checkout,
-        read_out_of_the_dotfiles_repository, rendered, reporting_its_version_in_the_second_word,
+        read_out_of_the_dotfiles_repository, released_binary, rendered,
     },
     dotfiles_configurator::prerequisite::{SignInCheck, SigningIn},
     dotfiles_configurator::{
@@ -44,7 +44,6 @@ use {
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::SetVariable,
-            release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{MemberReading, WorkspaceReading},
         },
         newer_build::{Loaded, load_after_updating_if_it_must},
@@ -71,7 +70,6 @@ use {
         str::FromStr,
     },
     tempfile::TempDir,
-    url::Url,
 };
 
 const WORKSPACE_REVISION: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
@@ -170,14 +168,6 @@ impl MachineWorld {
 
     fn open_a_report(&self, kind: RunKind) -> RunReport {
         RunReport::open_showing(self.log_directory.path(), kind, self.screen.showing()).unwrap()
-    }
-
-    fn logged_runs(&self) -> usize {
-        fs::read_dir(self.log_directory.path())
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "log"))
-            .count()
     }
 
     fn desired_state(&self) -> DesiredState {
@@ -432,24 +422,12 @@ fn a_path_is_on_alices_machine(world: &mut MachineWorld, path: String) {
 fn declare_released_binary(world: &mut MachineWorld, entry: String, owner_and_name: String) {
     world
         .resources
-        .push(Resource::Application(Application::ReleasedBinary(
-            reporting_its_version_in_the_second_word(&entry, &owner_and_name),
-        )));
+        .push(released_binary(&entry, &owner_and_name));
 }
 
 #[given(expr = "the latest release of {string} is {string}")]
 fn latest_release_is(world: &mut MachineWorld, owner_and_name: String, tag: String) {
-    let repository = named_repository(&owner_and_name);
-    world.machine.publish_release(
-        repository.clone(),
-        ReleaseReading {
-            version: Version::try_from(tag.as_str()).unwrap(),
-            assets: vec![ReleaseAsset {
-                name: format!("{}-windows-x86_64.zip", repository.repository),
-                download_url: Url::parse("https://example.invalid/release.zip").unwrap(),
-            }],
-        },
-    );
+    publish_release(&world.machine, &owner_and_name, &tag);
 }
 
 #[given(expr = "{string} is installed and reports {string}")]
@@ -2528,16 +2506,6 @@ fn alice_is_told_whether_anything_was_applied(world: &mut MachineWorld, told: St
     );
 }
 
-#[when(expr = "Alice applies twice")]
-async fn alice_applies_twice(world: &mut MachineWorld) {
-    world.publish_workspace();
-    world.fingerprint_before = Some(world.machine.fingerprint());
-
-    for _ in 0..2 {
-        alice_applies_once(world).await;
-    }
-}
-
 #[when(expr = "Alice withdraws the declaration of {string}")]
 fn withdraw_declaration(world: &mut MachineWorld, name: String) {
     let withdrawn = ApplicationName::from(name.as_str());
@@ -2865,13 +2833,6 @@ fn write_configurations(
     directory
 }
 
-#[given(expr = "{int} runs have already been logged")]
-fn earlier_runs_have_been_logged(world: &mut MachineWorld, count: usize) {
-    for _ in 0..count {
-        drop(world.open_a_report(RunKind::Apply));
-    }
-}
-
 #[then(expr = "the log of Alice's run names {string}")]
 fn the_log_names(world: &mut MachineWorld, expected: String) {
     let path = world
@@ -2885,83 +2846,6 @@ fn the_log_names(world: &mut MachineWorld, expected: String) {
         written.contains(&expected),
         "expected the log to name {expected:?}, got:\n{written}"
     );
-}
-
-#[then(expr = "Alice's run reports {string} as {string} and then as {string}")]
-fn the_run_reports_an_entry_starting_and_ending(
-    world: &mut MachineWorld,
-    name: String,
-    starting: String,
-    ending: String,
-) {
-    let shown = world.screen.text();
-    let states: Vec<&str> = shown
-        .lines()
-        .filter_map(|line| line.split_once(&format!(" {name}: ")))
-        .map(|(_, state)| state.split(' ').next().unwrap_or(state))
-        .collect();
-
-    assert_eq!(states, [starting, ending], "{shown}");
-}
-
-#[then(expr = "Alice's run closes on a tally of {int} converged, {int} failed and {int} held")]
-fn the_run_closes_on_a_tally(
-    world: &mut MachineWorld,
-    converged: usize,
-    failed: usize,
-    held: usize,
-) {
-    let shown = world.screen.text();
-    let last = shown.lines().last().unwrap_or_default();
-
-    assert!(
-        last.starts_with(&format!(
-            "{converged} converged, {failed} failed, {held} held, "
-        )),
-        "{shown}"
-    );
-}
-
-#[then(expr = "Alice's run closes on a tally counting {int} still blocked")]
-fn the_run_closes_on_a_tally_counting_blocked(world: &mut MachineWorld, blocked: usize) {
-    let shown = world.screen.text();
-    let last = shown.lines().last().unwrap_or_default();
-
-    assert!(
-        last.contains(&format!(" {blocked} still blocked, ")),
-        "{shown}"
-    );
-}
-
-#[then(expr = "Alice's run shows the binary {string} as blocked by what blocks it")]
-fn the_run_shows_a_binary_blocked(world: &mut MachineWorld, binary: String) {
-    let shown_as = binary
-        .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .unwrap_or(&binary);
-    let because = world
-        .outcome()
-        .left
-        .blocked
-        .iter()
-        .find(|blocked| blocked.resource.to_string().contains(shown_as))
-        .map(|blocked| blocked.impediment.to_string())
-        .unwrap_or_else(|| panic!("{shown_as} was not blocked"));
-    let diagnostics = world.diagnostics_shown();
-    let after_the_entry = diagnostics
-        .split_once(&format!(" {shown_as}: blocked\n"))
-        .map(|(_, after)| after.lines().next().unwrap_or_default().to_owned())
-        .unwrap_or_default();
-
-    assert!(
-        after_the_entry.contains(&because),
-        "{}",
-        world.screen.text()
-    );
-}
-
-#[then(expr = "{int} runs are logged")]
-fn runs_are_logged(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.logged_runs(), expected);
 }
 
 #[then(expr = "the change set reports {int} change(s)")]

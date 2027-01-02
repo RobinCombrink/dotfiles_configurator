@@ -13,8 +13,8 @@ use {
         ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName, GitHubRepository, Host,
         Installer, Labels, LinkSource, MachineClass, MachineManifest, Package, PackageCurrency,
         PackageName, PresenceCheck, RecordedSource, ReleasedBinary, RenderedManifest,
-        RepositoryName, Resource, Selector, SlotsPerBank, Symlink, VersionWord, WingetPackage,
-        WithinTheRepository,
+        RepositoryName, Resource, Selector, SlotsPerBank, Symlink, Version, VersionWord,
+        WingetPackage, WithinTheRepository,
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
@@ -26,6 +26,7 @@ use {
         machine::{
             ReadMachine,
             local::git::{Credential, GitConfiguration},
+            release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{MemberReading, WorkspaceReading},
         },
         prerequisite::{SignInCheck, SigningIn},
@@ -35,6 +36,7 @@ use {
     git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
+        fs,
         hash::{DefaultHasher, Hash, Hasher},
         io::{self, Write},
         num::NonZeroUsize,
@@ -109,6 +111,10 @@ impl Reporting {
 
     pub fn shown(&self) -> String {
         self.screen.text()
+    }
+
+    pub fn logged(&self) -> String {
+        fs::read_to_string(self.report.log_path()).expect("a run writes its log")
     }
 }
 
@@ -265,6 +271,28 @@ pub fn reporting_its_version_in_the_second_word(
         version_arguments: vec!["--version".to_owned()],
         version_word: VersionWord::from(NonZeroUsize::new(2).expect("a word position")),
     }
+}
+
+pub fn released_binary(entry: &str, owner_and_name: &str) -> Resource {
+    Resource::Application(Application::ReleasedBinary(
+        reporting_its_version_in_the_second_word(entry, owner_and_name),
+    ))
+}
+
+pub fn publish_release(machine: &FakeMachine, owner_and_name: &str, tag: &str) {
+    let repository = named_repository(owner_and_name);
+    let asset = format!("{}-windows-x86_64.zip", repository.repository);
+    machine.publish_release(
+        repository,
+        ReleaseReading {
+            version: Version::try_from(tag).expect("a version"),
+            assets: vec![ReleaseAsset {
+                name: asset,
+                download_url: Url::parse("https://example.invalid/release.zip")
+                    .expect("an address"),
+            }],
+        },
+    );
 }
 
 pub fn application_found_by_its_name_on_the_path(name: &str) -> Application {

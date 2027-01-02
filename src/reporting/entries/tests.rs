@@ -1,10 +1,11 @@
 use {
     super::*,
-    crate::machine::UvObstacle,
+    crate::{convergence::Impediment, machine::UvObstacle},
     chrono::DateTime,
     clock::{FakeClock, SystemClock, TimeControl},
     configuration::{
-        CargoPackage, CargoSource, Package, PackageName, WingetPackage, WingetPackageId,
+        CargoPackage, CargoSource, Package, PackageName, Requirement, WingetPackage,
+        WingetPackageId,
     },
     indicatif::InMemoryTerm,
     std::sync::{Arc, Mutex},
@@ -148,6 +149,35 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
          0 undecided, 0 did not take, 0 removed, \
          0 migrated, over 2 pass(es) in 1m40s\n"
     );
+}
+
+#[test]
+fn a_blocked_entry_is_shown_with_what_blocks_it() {
+    let transcript = Transcript::default();
+    let began = Instant::now();
+    let mut presentation = written_without_a_terminal(&transcript, began);
+    let impediment = Impediment::Absent(Requirement::CargoBinariesOnSearchPath).to_string();
+
+    presentation.concluded(
+        Closing {
+            left_standing: Some(StillStanding {
+                blocked: vec![(
+                    Entry::new(Lane::Cargo, &cargo_package("rg")),
+                    impediment.clone(),
+                )],
+                ..StillStanding::default()
+            }),
+            ..Closing::default()
+        },
+        began,
+    );
+
+    let shown = transcript.text();
+    let (_, diagnostics) = shown
+        .split_once("\ndiagnostics\n")
+        .expect("a run leaving an entry blocked closes on its diagnostics");
+    let lines: Vec<&str> = diagnostics.lines().take(2).map(str::trim).collect();
+    assert_eq!(lines, ["[cargo] rg: blocked", impediment.as_str()]);
 }
 
 #[test]

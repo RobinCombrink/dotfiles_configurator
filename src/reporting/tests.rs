@@ -44,7 +44,7 @@ fn stop_gate() -> Entry {
 }
 
 #[test]
-fn each_run_writes_its_own_log_rather_than_appending_to_the_previous_one() {
+fn two_runs_write_a_log_each_rather_than_interleaving_into_one() {
     let directory = tempfile::tempdir().unwrap();
 
     let first = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();
@@ -70,7 +70,7 @@ fn every_kind_of_run_names_the_build_that_wrote_its_log_in_the_opening_line() {
 }
 
 #[test]
-fn opening_more_runs_than_are_retained_discards_the_oldest_logs() {
+fn the_oldest_logs_are_discarded_once_more_runs_are_logged_than_are_kept() {
     let directory = tempfile::tempdir().unwrap();
 
     for _ in 0..RETAINED_RUNS + 10 {
