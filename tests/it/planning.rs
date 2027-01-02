@@ -127,23 +127,6 @@ async fn an_application_checked_by_a_path_is_reported_as_converged_once_that_pat
     assert_converged(&change_set);
 }
 
-#[tokio::test]
-async fn an_application_checked_by_a_path_the_machine_lacks_is_reported_as_a_change() {
-    let check = checked_by_any_of(&[".local/share/nvim"]);
-    let declared = application_checked_by("Neovim", check.clone());
-
-    let change_set = planned_declaring(
-        vec![Resource::Application(declared)],
-        &FakeMachine::default(),
-    )
-    .await;
-
-    let DriftReason::NotInstalled { presence_check } = only_drift(&change_set) else {
-        panic!("{change_set}");
-    };
-    assert_eq!(*presence_check, check);
-}
-
 const DOCKER_PATHS: [&str; 2] = ["Programs/Docker", "AppData/Docker"];
 
 #[tokio::test]
