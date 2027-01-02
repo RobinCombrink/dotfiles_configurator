@@ -258,7 +258,8 @@ impl Before {
     fn restored(&self, clone_directory: &Path) {
         match self {
             Before::Absent { absent_above } => {
-                let _ = fs::remove_dir_all(clone_directory);
+                emptied(clone_directory);
+                let _ = fs::remove_dir(clone_directory);
                 for above in absent_above {
                     let _ = fs::remove_dir(above);
                 }

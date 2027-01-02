@@ -10,9 +10,15 @@ use {
     },
     git_seeding::{a_commit, a_repository, file_url_of, head_of},
     gix::{progress::Discard, remote::fetch::Shallow},
-    std::{fs, io, num::NonZeroU32, path::Path},
+    std::{
+        fs, io,
+        num::NonZeroU32,
+        path::{Path, PathBuf},
+    },
     tempfile::TempDir,
 };
+
+const LONGEST_NAME: usize = 200;
 
 const TRACKED: &str = "tracked.txt";
 
@@ -159,6 +165,94 @@ fn a_clone_that_fails_leaves_no_folder_of_its_own_and_says_each_cause_once() {
         .expect("the root is there")
         .count();
     assert_eq!(left, 0);
+}
+
+struct TooDeepForARepository {
+    root: TempDir,
+    directory: PathBuf,
+}
+
+impl TooDeepForARepository {
+    fn made() -> Self {
+        let root = tempfile::tempdir().expect("a directory for the clone");
+        let mut directory = dunce::canonicalize(root.path()).expect("the directory's full path");
+        while let Some(deeper) = (1..=LONGEST_NAME)
+            .rev()
+            .map(|length| directory.join("d".repeat(length)))
+            .find(|deeper| fs::create_dir(deeper).is_ok() && holds_a_short_name(deeper))
+        {
+            directory = deeper;
+        }
+        assert!(
+            fs::create_dir(directory.join(".git")).is_err(),
+            "the directory leaves room for a repository"
+        );
+        Self { root, directory }
+    }
+
+    fn refuses_a_clone_of(&self, origin: &TempDir) {
+        let failure = cloned(
+            &file_url_of(origin.path()),
+            &self.directory,
+            CloneHistory::Whole,
+            &no_git_configuration(),
+        )
+        .expect_err("the repository cannot be created");
+        assert!(
+            !matches!(failure, CloneFailure::FolderUncreated(_)),
+            "{failure:?}"
+        );
+    }
+
+    fn held(&self) -> usize {
+        fs::read_dir(&self.directory)
+            .expect("the directory can be read")
+            .count()
+    }
+}
+
+impl Drop for TooDeepForARepository {
+    fn drop(&mut self) {
+        let root = dunce::canonicalize(self.root.path()).expect("the directory's full path");
+        for made in self.directory.ancestors().take_while(|made| *made != root) {
+            let _ = fs::remove_dir(made);
+        }
+    }
+}
+
+fn holds_a_short_name(directory: &Path) -> bool {
+    let within = directory.join("dd");
+    let made = fs::create_dir(&within).is_ok();
+    let removed = match made {
+        true => fs::remove_dir(&within),
+        false => fs::remove_dir(directory),
+    };
+    removed.expect("the directory can be removed");
+    made
+}
+
+#[test]
+fn a_clone_whose_repository_cannot_be_created_leaves_no_folder_where_there_was_none() {
+    let origin = an_origin_whose_development_is_checked_out();
+    let too_deep = TooDeepForARepository::made();
+    fs::remove_dir(&too_deep.directory).expect("the directory can be removed");
+
+    too_deep.refuses_a_clone_of(&origin);
+
+    assert!(!too_deep.directory.exists());
+    let above = too_deep.directory.parent().expect("a directory above it");
+    assert!(above.exists(), "a folder that was there was removed");
+}
+
+#[test]
+fn a_clone_whose_repository_cannot_be_created_leaves_an_empty_folder_that_was_there_empty() {
+    let origin = an_origin_whose_development_is_checked_out();
+    let too_deep = TooDeepForARepository::made();
+    assert_eq!(too_deep.held(), 0);
+
+    too_deep.refuses_a_clone_of(&origin);
+
+    assert_eq!(too_deep.held(), 0);
 }
 
 #[test]
