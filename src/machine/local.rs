@@ -35,7 +35,7 @@ use {
         git_environment::{INJECTING_VARIABLES, REDIRECTING_VARIABLES},
         search_path::{executable_extensions, find_program},
     },
-    clock::Deadline,
+    clock::{Clock, Deadline, SystemClock},
     configuration::{
         Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
         GitHubRepository, Installer, Migration, PackageName, PresenceCheck, ReleasedBinary,
@@ -61,7 +61,7 @@ use {
         path::{Path, PathBuf},
         process::{Command as ProcessCommand, Stdio},
         sync::{Arc, Mutex, PoisonError},
-        time::{Duration, Instant},
+        time::Duration,
     },
     tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt},
     url::Url,
@@ -321,10 +321,28 @@ fn capture_with(
 
 const UNTIL_IT_EXITS: Duration = Duration::from_millis(10);
 
+#[derive(Debug, PartialEq, Eq)]
+enum Awaited<Status> {
+    Ended(Status),
+    StillRunning,
+    OutOfTime,
+}
+
+impl<Status> Awaited<Status> {
+    fn after(elapsed: Duration, deadline: Duration, ended: Option<Status>) -> Self {
+        match ended {
+            Some(status) => Self::Ended(status),
+            None if elapsed >= deadline => Self::OutOfTime,
+            None => Self::StillRunning,
+        }
+    }
+}
+
 fn capture_within(
     program: &Path,
     arguments: &[String],
     deadline: Duration,
+    clock: &impl Clock,
     report: &RunReport,
 ) -> Result<CommandOutput, VersionReportFailure> {
     report.note(&rendered_invocation(program, arguments));
@@ -341,22 +359,23 @@ fn capture_within(
     let piped_output = drained_aside(child.stdout.take());
     let piped_error = drained_aside(child.stderr.take());
 
-    let started = Instant::now();
+    let started = clock.instant();
     let status = loop {
-        if let Some(status) = child.try_wait().map_err(not_started)? {
-            break status;
+        let ended = child.try_wait().map_err(not_started)?;
+        match Awaited::after(clock.elapsed(started), deadline, ended) {
+            Awaited::Ended(status) => break status,
+            Awaited::StillRunning => clock.sleep_blocking(UNTIL_IT_EXITS),
+            Awaited::OutOfTime => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let unfinished = VersionReportFailure::Unfinished {
+                    program: program.to_path_buf(),
+                    waited: deadline,
+                };
+                report.note(&unfinished.to_string());
+                return Err(unfinished);
+            }
         }
-        if started.elapsed() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            let unfinished = VersionReportFailure::Unfinished {
-                program: program.to_path_buf(),
-                waited: deadline,
-            };
-            report.note(&unfinished.to_string());
-            return Err(unfinished);
-        }
-        std::thread::sleep(UNTIL_IT_EXITS);
     };
 
     let standard_output = read_aside(piped_output, program, report)?;
@@ -1155,7 +1174,13 @@ impl ReadMachine for LocalMachine<'_> {
         binary_path: &Path,
         arguments: &[String],
     ) -> Result<CommandOutput, VersionReportFailure> {
-        capture_within(binary_path, arguments, VERSION_REPORT_DEADLINE, self.report)
+        capture_within(
+            binary_path,
+            arguments,
+            VERSION_REPORT_DEADLINE,
+            &SystemClock,
+            self.report,
+        )
     }
 
     fn read_search_path(&self) -> Result<SearchPathReading, RegistryReadFailure> {

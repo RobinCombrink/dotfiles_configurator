@@ -5,9 +5,12 @@ use {
         machine::superseded_name,
         reporting::{Entry, RunKind, Screen},
     },
+    chrono::DateTime,
+    clock::FakeClock,
     configuration::{
         ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell, Version,
     },
+    proptest::prelude::*,
     tokio::io::AsyncReadExt,
 };
 
@@ -1190,18 +1193,68 @@ fn lingering_for_five_seconds() -> (&'static str, Vec<String>) {
     )
 }
 
+proptest! {
+    #[test]
+    fn a_program_is_out_of_time_from_its_deadline_on_and_never_before(
+        deadline in (1_u64..=10_000).prop_map(Duration::from_millis),
+        early in (1_u64..=10_000).prop_map(Duration::from_millis),
+        late in (0_u64..=10_000).prop_map(Duration::from_millis),
+    ) {
+        let before = deadline.saturating_sub(early);
+
+        prop_assert_eq!(
+            Awaited::<Exited>::after(before, deadline, None),
+            Awaited::StillRunning
+        );
+        prop_assert_eq!(
+            Awaited::<Exited>::after(deadline + late, deadline, None),
+            Awaited::OutOfTime
+        );
+    }
+}
+
+#[test]
+fn a_program_running_to_its_deadline_is_out_of_time_at_it_and_not_just_short_of_it() {
+    let just_short = VERSION_REPORT_DEADLINE - Duration::from_nanos(1);
+
+    assert_eq!(
+        [just_short, VERSION_REPORT_DEADLINE].map(|elapsed| Awaited::<Exited>::after(
+            elapsed,
+            VERSION_REPORT_DEADLINE,
+            None
+        )),
+        [Awaited::StillRunning, Awaited::OutOfTime]
+    );
+}
+
+#[test]
+fn a_program_found_ended_after_its_deadline_has_ended_rather_than_run_out_of_time() {
+    assert_eq!(
+        Awaited::after(
+            VERSION_REPORT_DEADLINE * 2,
+            VERSION_REPORT_DEADLINE,
+            Some(Exited::Code(0))
+        ),
+        Awaited::Ended(Exited::Code(0))
+    );
+}
+
 #[test]
 fn a_version_report_still_running_at_its_deadline_is_stopped_as_unfinished() {
     let directory = tempfile::tempdir().unwrap();
     let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
     let (program, arguments) = lingering_for_five_seconds();
+    let (clock, time) = FakeClock::at(DateTime::UNIX_EPOCH);
 
-    let reported = capture_within(
-        Path::new(&program),
-        &arguments,
-        Duration::from_millis(200),
-        &report,
-    );
+    let reported = time.run_advancing(VERSION_REPORT_DEADLINE, || {
+        capture_within(
+            Path::new(&program),
+            &arguments,
+            VERSION_REPORT_DEADLINE,
+            &clock,
+            &report,
+        )
+    });
 
     assert!(
         matches!(reported, Err(VersionReportFailure::Unfinished { .. })),
@@ -1263,6 +1316,7 @@ fn a_program_refusing_the_version_request_is_refused_holding_its_exit_and_its_wo
         Path::new(program),
         &arguments,
         VERSION_REPORT_DEADLINE,
+        &SystemClock,
         &report,
     )
     .unwrap_err();
@@ -1287,6 +1341,7 @@ fn a_version_report_finished_before_its_deadline_hands_back_what_it_printed() {
         Path::new(&program),
         &arguments,
         VERSION_REPORT_DEADLINE,
+        &SystemClock,
         &report,
     )
     .unwrap();
