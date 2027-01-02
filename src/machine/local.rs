@@ -1142,31 +1142,12 @@ impl ReadMachine for LocalMachine<'_> {
         &self,
         crate_name: &PackageName,
     ) -> Result<CrateVersion, CrateIndexReadFailure> {
-        let address = format!(
-            "{}/{}",
+        newest_published_through(
+            &self.http_client,
             crate_index_reading::SPARSE_INDEX,
-            crate_index_reading::index_file_of(crate_name)
-        );
-        let response = self
-            .http_client
-            .get(&address)
-            .send()
-            .await
-            .map_err(|error| CrateIndexReadFailure::Unasked {
-                crate_name: crate_name.clone(),
-                error: Arc::new(error),
-            })?;
-        crate_index_reading::listing_answered_with(crate_name, response.status())?;
-
-        let index_file =
-            response
-                .text()
-                .await
-                .map_err(|error| CrateIndexReadFailure::ListingUnread {
-                    crate_name: crate_name.clone(),
-                    error: Arc::new(error),
-                })?;
-        crate_index_reading::newest_listed(crate_name, &index_file)
+            crate_name,
+        )
+        .await
     }
 
     fn report_version(
@@ -1686,6 +1667,34 @@ async fn latest_release_through(
         })
         .collect();
     ReleaseReading::tagged(repository, release.tag_name, assets).map(Some)
+}
+
+async fn newest_published_through(
+    client: &Client,
+    index: &str,
+    crate_name: &PackageName,
+) -> Result<CrateVersion, CrateIndexReadFailure> {
+    let address = format!("{index}/{}", crate_index_reading::index_file_of(crate_name));
+    let response =
+        client
+            .get(&address)
+            .send()
+            .await
+            .map_err(|error| CrateIndexReadFailure::Unasked {
+                crate_name: crate_name.clone(),
+                error: Arc::new(error),
+            })?;
+    crate_index_reading::listing_answered_with(crate_name, response.status())?;
+
+    let index_file =
+        response
+            .text()
+            .await
+            .map_err(|error| CrateIndexReadFailure::ListingUnread {
+                crate_name: crate_name.clone(),
+                error: Arc::new(error),
+            })?;
+    crate_index_reading::newest_listed(crate_name, &index_file)
 }
 
 fn is_gh_entry(name: &str) -> bool {

@@ -52,6 +52,25 @@ async fn the_latest_release_is_the_version_its_tag_names_with_every_assets_name_
     );
 }
 
+// 2027-01-02: `https://index.crates.io/se/mv/semver`.
+const SEMVER: &str = include_str!("tests/recordings/semver.jsonl");
+
+#[tokio::test]
+async fn the_newest_release_of_a_crate_is_read_out_of_its_file_of_the_index() {
+    let index = crate::test_support::server_answering("200 OK", SEMVER.to_owned()).await;
+    let semver = PackageName::try_from("semver").unwrap();
+
+    let newest = newest_published_through(&Client::default(), &index.address, &semver)
+        .await
+        .unwrap();
+
+    assert_eq!(newest, CrateVersion::try_from("1.0.28").unwrap());
+    assert_eq!(
+        index.request_line.await.unwrap(),
+        "GET /se/mv/semver HTTP/1.1"
+    );
+}
+
 fn a_binary_at(directory: &Path, name: &str, contents: &str) -> PathBuf {
     let path = directory.join(name);
     fs::write(&path, contents).unwrap();
@@ -66,7 +85,7 @@ fn a_program_checked_for_by_its_whole_file_name_is_looked_for_as_named() {
 }
 
 #[cfg(target_family = "windows")]
-fn link_to_a_directory(link: &Path, target: &Path) {
+pub(super) fn link_to_a_directory(link: &Path, target: &Path) {
     let junction = std::process::Command::new("cmd")
         .arg("/C")
         .arg("mklink")
@@ -79,7 +98,7 @@ fn link_to_a_directory(link: &Path, target: &Path) {
 }
 
 #[cfg(target_family = "unix")]
-fn link_to_a_directory(link: &Path, target: &Path) {
+pub(super) fn link_to_a_directory(link: &Path, target: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
 }
 

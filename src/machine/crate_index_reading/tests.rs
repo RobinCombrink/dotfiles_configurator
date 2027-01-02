@@ -1,15 +1,5 @@
 use {super::*, proptest::prelude::*};
 
-// 2027-01-02: `https://index.crates.io/se/mv/semver`.
-const SEMVER: &str = include_str!("tests/recordings/semver.jsonl");
-
-#[test]
-fn the_newest_release_is_read_out_of_what_crates_io_lists_for_a_crate() {
-    let semver = PackageName::try_from("semver").expect("a package name");
-
-    assert_eq!(newest_listed(&semver, SEMVER).unwrap(), version("1.0.28"));
-}
-
 fn ripgrep() -> PackageName {
     PackageName::try_from("ripgrep").expect("a package name")
 }
