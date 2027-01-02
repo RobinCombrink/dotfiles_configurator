@@ -65,7 +65,10 @@ fn assets_the_release_workflow_publishes() -> Vec<String> {
 #[test]
 fn the_release_workflow_publishes_the_file_this_build_updates_itself_from() {
     assert_eq!(
-        assets_the_release_workflow_publishes(),
-        [own_release_asset_name()]
+        assets_the_release_workflow_publishes()
+            .into_iter()
+            .map(AssetPattern::Exact)
+            .collect::<Vec<_>>(),
+        [own_currency().asset]
     );
 }

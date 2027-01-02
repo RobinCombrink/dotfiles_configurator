@@ -11,7 +11,7 @@ use {
     },
     dotfiles_configurator::{
         configuration_source::WriteSource,
-        currency::{own_currency, own_release_asset_name, own_release_repository},
+        currency::own_currency,
         machine::{
             Answered, Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse,
             DartInstall, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
@@ -328,7 +328,7 @@ impl Default for FakeMachine {
         };
 
         machine.publish_release(
-            own_release_repository(),
+            configurator_repository(),
             configurator_released_as(CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED),
         );
         machine.hold_binary(
@@ -1056,7 +1056,7 @@ impl FakeMachine {
     }
 
     pub fn publish_a_newer_configurator(&self, version: &str) {
-        self.publish_release(own_release_repository(), configurator_released_as(version));
+        self.publish_release(configurator_repository(), configurator_released_as(version));
     }
 
     pub fn publish_a_newer_configurator_once_set(&self, variable: &VariableName, version: &str) {
@@ -1841,11 +1841,15 @@ fn claude_mcp_get_output(server: &ClaudeMcpServer) -> String {
     reported
 }
 
+fn configurator_repository() -> GitHubRepository {
+    crate::declarations::named_repository("RobinCombrink/dotfiles_configurator")
+}
+
 fn configurator_released_as(version: &str) -> ReleaseReading {
     ReleaseReading {
         version: Version::try_from(version).expect("a version"),
         assets: vec![ReleaseAsset {
-            name: own_release_asset_name().to_owned(),
+            name: "dotfiles_configurator-windows-x86_64.zip".to_owned(),
             download_url: Url::parse("https://example.invalid/configurator.zip").expect("a url"),
         }],
     }
@@ -2947,7 +2951,7 @@ impl WriteMachine for FakeMachine {
             .configurators_published_once_set
             .remove(name);
         if let Some(released) = published {
-            self.publish_release(own_release_repository(), released);
+            self.publish_release(configurator_repository(), released);
         }
         Ok(())
     }

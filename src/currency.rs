@@ -20,10 +20,6 @@ const RELEASED_BINARY: &str = concat!(env!("CARGO_PKG_NAME"), ".exe");
 
 const VERSION_WORD: usize = 2;
 
-pub fn own_release_asset_name() -> &'static str {
-    RELEASE_ASSET
-}
-
 pub fn own_release_repository() -> GitHubRepository {
     GitHubRepository {
         owner: Owner::try_from(RELEASE_OWNER).expect("the release owner is a GitHub login"),
