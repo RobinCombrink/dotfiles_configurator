@@ -1,0 +1,113 @@
+{
+  "sha": "dfdeb21ac541c614fa420a4ebff074904793255e",
+  "node_id": "C_kwDODKw3udoAKGRmZGViMjFhYzU0MWM2MTRmYTQyMGE0ZWJmZjA3NDkwNDc5MzI1NWU",
+  "commit": {
+    "author": {
+      "name": "Alice",
+      "email": "alice@example.com",
+      "date": "2027-01-01T19:29:29Z"
+    },
+    "committer": {
+      "name": "Alice",
+      "email": "alice@example.com",
+      "date": "2027-01-01T19:29:29Z"
+    },
+    "message": "replaced",
+    "tree": {
+      "sha": "89ab2cbff8365e5fbf3236cc176277f90076e38b",
+      "url": "https://api.github.com/repos/cli/cli/git/trees/89ab2cbff8365e5fbf3236cc176277f90076e38b"
+    },
+    "url": "https://api.github.com/repos/cli/cli/git/commits/dfdeb21ac541c614fa420a4ebff074904793255e",
+    "comment_count": 0,
+    "verification": {
+      "verified": true,
+      "reason": "valid",
+      "signature": "replaced",
+      "payload": "replaced",
+      "verified_at": "2027-01-01T19:29:30Z"
+    }
+  },
+  "url": "https://api.github.com/repos/cli/cli/commits/dfdeb21ac541c614fa420a4ebff074904793255e",
+  "html_url": "https://github.com/cli/cli/commit/dfdeb21ac541c614fa420a4ebff074904793255e",
+  "comments_url": "https://api.github.com/repos/cli/cli/commits/dfdeb21ac541c614fa420a4ebff074904793255e/comments",
+  "author": {
+    "login": "alice",
+    "id": 1,
+    "node_id": "U_alice",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/alice",
+    "html_url": "https://github.com/alice",
+    "followers_url": "https://api.github.com/users/alice/followers",
+    "following_url": "https://api.github.com/users/alice/following{/other_user}",
+    "gists_url": "https://api.github.com/users/alice/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/alice/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/alice/subscriptions",
+    "organizations_url": "https://api.github.com/users/alice/orgs",
+    "repos_url": "https://api.github.com/users/alice/repos",
+    "events_url": "https://api.github.com/users/alice/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/alice/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "committer": {
+    "login": "alice",
+    "id": 1,
+    "node_id": "U_alice",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/alice",
+    "html_url": "https://github.com/alice",
+    "followers_url": "https://api.github.com/users/alice/followers",
+    "following_url": "https://api.github.com/users/alice/following{/other_user}",
+    "gists_url": "https://api.github.com/users/alice/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/alice/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/alice/subscriptions",
+    "organizations_url": "https://api.github.com/users/alice/orgs",
+    "repos_url": "https://api.github.com/users/alice/repos",
+    "events_url": "https://api.github.com/users/alice/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/alice/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "parents": [
+    {
+      "sha": "1250c465b8260730478dac72fed01fe56340a87f",
+      "url": "https://api.github.com/repos/cli/cli/commits/1250c465b8260730478dac72fed01fe56340a87f",
+      "html_url": "https://github.com/cli/cli/commit/1250c465b8260730478dac72fed01fe56340a87f"
+    }
+  ],
+  "stats": {
+    "total": 12,
+    "additions": 6,
+    "deletions": 6
+  },
+  "files": [
+    {
+      "sha": "c2791bfe6a3464036cffad8bc44f0039cd472cc4",
+      "filename": "go.mod",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "blob_url": "https://github.com/cli/cli/blob/dfdeb21ac541c614fa420a4ebff074904793255e/go.mod",
+      "raw_url": "https://github.com/cli/cli/raw/dfdeb21ac541c614fa420a4ebff074904793255e/go.mod",
+      "contents_url": "https://api.github.com/repos/cli/cli/contents/go.mod?ref=dfdeb21ac541c614fa420a4ebff074904793255e",
+      "patch": "replaced"
+    },
+    {
+      "sha": "077e6b0357b4350bdce9bac524ad0f4cc3a02600",
+      "filename": "go.sum",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 4,
+      "changes": 8,
+      "blob_url": "https://github.com/cli/cli/blob/dfdeb21ac541c614fa420a4ebff074904793255e/go.sum",
+      "raw_url": "https://github.com/cli/cli/raw/dfdeb21ac541c614fa420a4ebff074904793255e/go.sum",
+      "contents_url": "https://api.github.com/repos/cli/cli/contents/go.sum?ref=dfdeb21ac541c614fa420a4ebff074904793255e",
+      "patch": "replaced"
+    }
+  ]
+}

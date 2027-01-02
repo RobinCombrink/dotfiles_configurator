@@ -5,9 +5,52 @@ use {
         machine::superseded_name,
         reporting::{Entry, RunKind, Screen},
     },
-    configuration::{ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell},
+    configuration::{
+        ApplicationName, CargoPackage, CargoSource, Package, Resource, Shell, Version,
+    },
     tokio::io::AsyncReadExt,
 };
+
+// 2027-01-02: what GitHub answered a request without an account about `cli/cli`, with every
+// person and the release's notes replaced.
+const LATEST_RELEASE: &str = include_str!("tests/recordings/latest_release.json");
+
+#[tokio::test]
+async fn the_latest_release_is_the_version_its_tag_names_with_every_assets_name_and_address() {
+    let recorded: serde_json::Value = serde_json::from_str(LATEST_RELEASE).unwrap();
+    let recorded_assets: Vec<(&str, &str)> = recorded["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|asset| {
+            (
+                asset["name"].as_str().unwrap(),
+                asset["browser_download_url"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    let github = crate::test_support::github_answering("200 OK", LATEST_RELEASE.to_owned()).await;
+
+    let release = latest_release_through(&github.client, &crate::prerequisite::gh_repository())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(release.version, Version::try_from("2.108.0").unwrap());
+    assert_eq!(
+        release
+            .assets
+            .iter()
+            .map(|asset| (asset.name.as_str(), asset.download_url.as_str()))
+            .collect::<Vec<_>>(),
+        recorded_assets
+    );
+    assert_eq!(recorded_assets.len(), 22);
+    assert_eq!(
+        github.request_line.await.unwrap(),
+        "GET /repos/cli/cli/releases/latest HTTP/1.1"
+    );
+}
 
 fn a_binary_at(directory: &Path, name: &str, contents: &str) -> PathBuf {
     let path = directory.join(name);

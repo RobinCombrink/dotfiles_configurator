@@ -1,6 +1,12 @@
 use {
     crate::desired_state::{DesiredState, ResolvedResource},
-    std::path::Path,
+    octocrab::Octocrab,
+    std::{path::Path, sync::Arc},
+    tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        task::JoinHandle,
+    },
 };
 
 pub(crate) const HOME_DIRECTORY: &str = "/home/Alice";
@@ -19,23 +25,45 @@ pub(crate) fn other_than_what_every_change_set_carries(
         .collect()
 }
 
-pub(crate) fn content_github_could_send(
-    path: &str,
-    kind: &str,
-    encoded: Option<&str>,
-) -> serde_json::Value {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let mut document = serde_json::json!({
-        "name": name,
-        "path": path,
-        "sha": "8d3dfe1",
-        "size": 7,
-        "url": "https://api.github.invalid/contents",
-        "type": kind,
-        "_links": { "self": "https://api.github.invalid/contents" }
+pub(crate) struct GitHubAnswering {
+    pub(crate) client: Arc<Octocrab>,
+    pub(crate) request_line: JoinHandle<String>,
+}
+
+pub(crate) async fn github_answering(status: &'static str, body: String) -> GitHubAnswering {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let request_line = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 4096];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = stream.read(&mut buffer).await.unwrap();
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let response = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+        String::from_utf8_lossy(&request)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     });
-    if let Some(encoded) = encoded {
-        document["content"] = serde_json::Value::String(encoded.to_owned());
+    let client = Octocrab::builder()
+        .base_uri(format!("http://{address}"))
+        .unwrap()
+        .build()
+        .unwrap();
+
+    GitHubAnswering {
+        client: Arc::new(client),
+        request_line,
     }
-    document
 }

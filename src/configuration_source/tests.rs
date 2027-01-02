@@ -1,13 +1,12 @@
 use super::*;
 use crate::test_support::{
-    HOME_DIRECTORY, content_github_could_send, other_than_what_every_change_set_carries,
+    GitHubAnswering, HOME_DIRECTORY, github_answering, other_than_what_every_change_set_carries,
 };
 use crate::{desired_state::SourceLocation, machine::HeadUnread};
 use configuration::{
     BUILD_GENERATION, Generation, GitCommit, Host, MachineClass, OLDEST_READABLE_GENERATION,
     Registration, Resource, WithinTheRepository,
 };
-use octocrab::Octocrab;
 use std::{env, fs::File, io::Write, sync::Arc};
 use tempfile::TempDir;
 
@@ -753,52 +752,28 @@ fn a_local_source_whose_estate_folder_is_absent_names_the_file_it_could_not_read
     );
 }
 
-struct GitHubAnswering {
-    head: SourceHead,
-    request_line: tokio::task::JoinHandle<String>,
+fn pinned_through(github: &GitHubAnswering) -> SourceHead {
+    SourceHead {
+        at: head(),
+        client: Arc::clone(&github.client),
+    }
 }
 
-async fn github_answering(status: &'static str, body: String) -> GitHubAnswering {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let request_line = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0_u8; 4096];
-        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-            let read = stream.read(&mut buffer).await.unwrap();
-            if read == 0 {
-                break;
-            }
-            request.extend_from_slice(&buffer[..read]);
-        }
-        let response = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
-             connection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(response.as_bytes()).await.unwrap();
-        String::from_utf8_lossy(&request)
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .to_owned()
+fn content_github_could_send(path: &str, kind: &str, encoded: Option<&str>) -> serde_json::Value {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let mut document = serde_json::json!({
+        "name": name,
+        "path": path,
+        "sha": "8d3dfe1",
+        "size": 7,
+        "url": "https://api.github.invalid/contents",
+        "type": kind,
+        "_links": { "self": "https://api.github.invalid/contents" }
     });
-    let client = Octocrab::builder()
-        .base_uri(format!("http://{address}"))
-        .unwrap()
-        .build()
-        .unwrap();
-
-    GitHubAnswering {
-        head: SourceHead {
-            at: head(),
-            client: Arc::new(client),
-        },
-        request_line,
+    if let Some(encoded) = encoded {
+        document["content"] = serde_json::Value::String(encoded.to_owned());
     }
+    document
 }
 
 fn a_file_github_could_send(encoded: &str) -> String {
@@ -815,9 +790,13 @@ async fn a_github_source_reads_an_estate_from_the_folder_in_its_repository() {
     )
     .await;
 
-    let estate = estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
-        .await
-        .unwrap();
+    let estate = estate_on_github(
+        &personal_estate(),
+        &alices_dotfiles(),
+        &pinned_through(&github),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(keyed_owners(&estate), vec!["Alice", "AliceTools"]);
     assert_eq!(
@@ -836,34 +815,19 @@ async fn a_github_source_reads_an_estate_at_the_commit_it_read_its_configuration
     )
     .await;
 
-    estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
-        .await
-        .unwrap();
-
-    assert_eq!(
-        github.request_line.await.unwrap(),
-        format!(
-            "GET /repos/Alice/dotfiles/contents/estates/personal/estate.json?ref={HEAD} HTTP/1.1"
-        )
-    );
-}
-
-#[tokio::test]
-async fn a_github_source_lists_its_configurations_at_the_commit_it_was_pinned_to() {
-    let github = github_answering("200 OK", "[]".to_owned()).await;
-
-    github::list_directory(
+    estate_on_github(
+        &personal_estate(),
         &alices_dotfiles(),
-        "config",
-        &github.head.at,
-        &github.head.client,
+        &pinned_through(&github),
     )
     .await
     .unwrap();
 
     assert_eq!(
         github.request_line.await.unwrap(),
-        format!("GET /repos/Alice/dotfiles/contents/config?ref={HEAD} HTTP/1.1")
+        format!(
+            "GET /repos/Alice/dotfiles/contents/estates/personal/estate.json?ref={HEAD} HTTP/1.1"
+        )
     );
 }
 
@@ -1013,25 +977,10 @@ fn an_estate_path_github_answers_with_other_than_one_file_is_refused() {
 }
 
 #[tokio::test]
-async fn a_github_source_is_pinned_to_the_commit_its_default_branch_heads() {
-    let github = github_answering("200 OK", format!(r#"{{ "sha": "{HEAD}" }}"#)).await;
-
-    let at = github::head_commit(&alices_dotfiles(), &github.head.client)
-        .await
-        .unwrap();
-
-    assert_eq!(at, head());
-    assert_eq!(
-        github.request_line.await.unwrap(),
-        "GET /repos/Alice/dotfiles/commits/HEAD HTTP/1.1"
-    );
-}
-
-#[tokio::test]
 async fn a_head_github_names_by_something_other_than_a_full_hash_is_refused() {
     let github = github_answering("200 OK", r#"{ "sha": "3bd2790" }"#.to_owned()).await;
 
-    let failure = github::head_commit(&alices_dotfiles(), &github.head.client)
+    let failure = github::head_commit(&alices_dotfiles(), &github.client)
         .await
         .unwrap_err();
 
@@ -1050,9 +999,13 @@ async fn a_github_source_whose_estate_folder_holds_no_estate_file_names_the_file
     )
     .await;
 
-    let failure = estate_on_github(&personal_estate(), &alices_dotfiles(), &github.head)
-        .await
-        .unwrap_err();
+    let failure = estate_on_github(
+        &personal_estate(),
+        &alices_dotfiles(),
+        &pinned_through(&github),
+    )
+    .await
+    .unwrap_err();
 
     let SourceFailure::Environment(EnvironmentFailure::GitHubFetch { path, .. }) = failure else {
         panic!("expected the estate file to be unreadable, got: {failure:?}");
