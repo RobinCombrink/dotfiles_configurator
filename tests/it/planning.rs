@@ -9,7 +9,7 @@ use {
             hold_a_binary_an_earlier_build_left, hold_the_workspace, links_converged_in,
             loaded_for_a_personal_machine, machine_running_what_dart_installs,
             machine_with_stop_gate_installed, machine_with_the_workspace_cloned, named_repository,
-            neovim, package, plan, planned, publish_release, publish_serena_at_1_7_0,
+            neovim, on_a_runtime, package, plan, planned, publish_release, publish_serena_at_1_7_0,
             read_out_of_a_checkout, released_binary, repository, search_path_entry_under_home,
             shfmt_behind_what_winget_offers, source_named_in, symlink_from_the_dotfiles_repository,
             uv_tool, uv_tool_at, variable_named, winget_package, winget_package_at,
@@ -39,6 +39,7 @@ use {
         },
         reporting::RunKind,
     },
+    proptest::prelude::*,
     reqwest::StatusCode,
     std::{
         fs,
@@ -671,49 +672,47 @@ async fn a_uv_tool_whose_newest_version_cannot_be_asked_for_is_blocked_rather_th
     );
 }
 
-async fn stryker_declared_at_5_0_0_and_installed_at(installed: &str) -> ChangeSet {
+async fn stryker_installed_and_declared_at(installed: &str, declared: &str) -> ChangeSet {
     let machine = FakeMachine::default();
     let stryker = "dotnet-stryker".to_owned().into();
     machine.install_dotnet_tool(&stryker, &dotnet_version(installed));
     machine.publish_dotnet_tool(&stryker, &dotnet_version("5.1.0"));
-    planned_declaring(vec![dotnet_tool_at("dotnet-stryker", "5.0.0")], &machine).await
+    planned_declaring(vec![dotnet_tool_at("dotnet-stryker", declared)], &machine).await
 }
 
-#[track_caller]
-fn assert_dotnet_at_another_version(change_set: &ChangeSet, held: &str) {
-    let DriftReason::DotnetAtAnotherVersion {
-        installed,
-        declared,
-    } = only_drift(change_set)
-    else {
-        panic!("{change_set}");
-    };
-    assert_eq!(
-        (installed, declared),
-        (&dotnet_version(held), &dotnet_version("5.0.0"))
-    );
+fn a_dotnet_version() -> impl Strategy<Value = String> {
+    (0..4_u64, 0..4_u64, 0..4_u64)
+        .prop_map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"))
 }
 
-#[tokio::test]
-async fn a_dotnet_tool_installed_at_a_newer_version_than_declared_is_a_change_naming_both_versions()
-{
-    let change_set = stryker_declared_at_5_0_0_and_installed_at("5.1.0").await;
+proptest! {
+    #[test]
+    fn a_dotnet_tool_installed_at_any_version_but_the_declared_one_is_a_change_naming_both(
+        one in a_dotnet_version(),
+        other in a_dotnet_version(),
+    ) {
+        prop_assume!(one != other);
 
-    assert_dotnet_at_another_version(&change_set, "5.1.0");
-}
+        for (held, pinned) in [(&one, &other), (&other, &one)] {
+            let change_set = on_a_runtime(stryker_installed_and_declared_at(held, pinned));
 
-#[tokio::test]
-async fn a_dotnet_tool_installed_at_an_older_version_than_declared_is_a_change_naming_both_versions()
- {
-    let change_set = stryker_declared_at_5_0_0_and_installed_at("4.8.1").await;
-
-    assert_dotnet_at_another_version(&change_set, "4.8.1");
+            let DriftReason::DotnetAtAnotherVersion { installed, declared } =
+                only_drift(&change_set)
+            else {
+                panic!("{change_set}");
+            };
+            prop_assert_eq!(
+                (installed, declared),
+                (&dotnet_version(held), &dotnet_version(pinned))
+            );
+        }
+    }
 }
 
 #[tokio::test]
 async fn a_dotnet_tool_at_its_declared_version_is_converged_whatever_newer_version_nuget_publishes()
 {
-    let change_set = stryker_declared_at_5_0_0_and_installed_at("5.0.0").await;
+    let change_set = stryker_installed_and_declared_at("5.0.0", "5.0.0").await;
 
     assert_converged(&change_set);
 }

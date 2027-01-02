@@ -122,6 +122,14 @@ impl Reporting {
     }
 }
 
+pub fn on_a_runtime<T>(work: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(work)
+}
+
 pub async fn plan(
     desired_state: &DesiredState,
     machine: &FakeMachine,

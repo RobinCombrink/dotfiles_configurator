@@ -1,5 +1,5 @@
 use crate::{
-    declarations::named_repository,
+    declarations::{named_repository, on_a_runtime},
     fake_machine::{FakeMachine, ScriptedSignIn},
 };
 use dotfiles_configurator::{
@@ -54,14 +54,6 @@ fn awaiting(repository: &str, reader: AwaitedReader) -> AwaitedSignIn {
         directory: "config".to_owned(),
         reader,
     }
-}
-
-fn on_a_runtime<T>(work: impl std::future::Future<Output = T>) -> T {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime")
-        .block_on(work)
 }
 
 fn applying_announced(
