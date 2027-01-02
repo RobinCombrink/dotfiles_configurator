@@ -1,11 +1,11 @@
-use crate::fake_machine::FakeMachine;
+use crate::{declarations::on_a_workstation, fake_machine::FakeMachine};
 use machine_manifest_document::MachineManifest;
 use {
     configuration::{Host, Labels, MachineClass, RecordedSource},
     dotfiles_configurator::{
         configuration_source::ConfigurationSource,
         machine::ReadMachine,
-        planned_run::PlannedRun,
+        planned_run::{PlannedRun, UnrecordedRun},
         subcommand::{Apply, Plan},
     },
 };
@@ -77,13 +77,6 @@ fn recorded(source: &str) -> ConfigurationSource {
         .expect("a source written in full")
 }
 
-fn on_a_workstation(class: MachineClass) -> Labels {
-    Labels {
-        class,
-        host: Host::Workstation,
-    }
-}
-
 #[test]
 fn a_plan_naming_no_machine_plans_the_class_and_the_sources_the_last_apply_recorded() {
     let machine = FakeMachine::default();
@@ -106,10 +99,15 @@ fn a_plan_naming_no_machine_on_a_machine_no_apply_has_recorded_is_refused_naming
     machine.forget_the_machine_manifest();
 
     let refusal = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine)
-        .expect_err("nothing recorded the run")
-        .to_string();
+        .expect_err("nothing recorded the run");
 
-    assert!(refusal.contains("machine.json"), "{refusal}");
+    let UnrecordedRun::NoManifest { manifest, .. } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(
+        manifest,
+        MachineManifest::path_within(machine.home_directory())
+    );
 }
 
 #[test]
@@ -127,10 +125,15 @@ fn a_plan_naming_no_machine_is_refused_by_a_manifest_recording_no_run() {
     );
 
     let refusal = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine)
-        .expect_err("the manifest records no run")
-        .to_string();
+        .expect_err("the manifest records no run");
 
-    assert!(refusal.contains("records no run"), "{refusal}");
+    let UnrecordedRun::NoRecordedRun { manifest, .. } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(
+        manifest,
+        MachineManifest::path_within(machine.home_directory())
+    );
 }
 
 #[test]
@@ -176,23 +179,14 @@ fn a_bare_run_on_a_version_1_manifest_reads_its_host_as_a_workstation() {
 
     let planned = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine).expect("a recorded run");
 
-    assert_eq!(
-        planned.labels,
-        Labels {
-            class: MachineClass::Personal,
-            host: Host::Workstation,
-        }
-    );
+    assert_eq!(planned.labels, on_a_workstation(MachineClass::Personal));
 }
 
 #[test]
 fn labels_named_together_are_used_over_the_ones_recorded() {
     let machine = FakeMachine::default();
     holding_a_version_2_manifest(&machine, "work", "cloud");
-    let named = Labels {
-        class: MachineClass::Personal,
-        host: Host::Workstation,
-    };
+    let named = on_a_workstation(MachineClass::Personal);
 
     let planned =
         PlannedRun::resolved::<Apply>(Some(named), Vec::new(), &machine).expect("a named run");

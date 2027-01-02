@@ -1,17 +1,19 @@
 use {
     crate::{
         declarations::{
-            A_NEWER_CONFIGURATOR, GITCONFIG_LINK, Reporting, WORKSPACE_REVISION,
+            A_NEWER_CONFIGURATOR, GITCONFIG_LINK, RIPGREP, Reporting, SERENA, SHFMT,
             application_checked_by, building_the_dotfiles_workspace, cargo_package,
             checkout_around, clone_directory_of, coderabbit_findings, crate_version,
             declared_application, declaring, document_for_every_machine, dotfiles_repository,
             dotnet_tool, dotnet_tool_at, dotnet_version, environment_variable,
-            hold_a_binary_an_earlier_build_left, hold_a_binary_built_from, hold_the_workspace,
-            links_converged_in, loaded_for_a_personal_machine, machine_with_the_workspace_cloned,
-            named_repository, package, plan, planned, publish_release, read_out_of_a_checkout,
-            released_binary, repository, search_path_entry_under_home, source_named_in,
-            symlink_from_the_dotfiles_repository, uv_tool, uv_tool_at, variable_named,
-            winget_package, winget_package_at, write_configurations,
+            hold_a_binary_an_earlier_build_left, hold_the_workspace, links_converged_in,
+            loaded_for_a_personal_machine, machine_running_what_dart_installs,
+            machine_with_stop_gate_installed, machine_with_the_workspace_cloned, named_repository,
+            neovim, package, plan, planned, publish_release, publish_serena_at_1_7_0,
+            read_out_of_a_checkout, released_binary, repository, search_path_entry_under_home,
+            shfmt_behind_what_winget_offers, source_named_in, symlink_from_the_dotfiles_repository,
+            uv_tool, uv_tool_at, variable_named, winget_package, winget_package_at,
+            write_configurations,
         },
         fake_machine::{
             CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, FakeMachine,
@@ -19,17 +21,17 @@ use {
         },
     },
     configuration::{
-        ApplicationName, BinaryName, Candidates, CloneDepth, Command, DeclaredNotice, Notice,
-        Package, PresenceCheck, RepositoryClone, Requirement, Resource, Shell, Tool,
-        UnreportedVersion, UvToolName, UvToolVersion, VariableValue, Version, WingetPackageId,
-        WingetVersion,
+        Application, BinaryName, Candidates, CloneDepth, Command, DeclaredNotice, Notice, Package,
+        PresenceCheck, RepositoryClone, Requirement, Resource, Shell, Tool, UnreportedVersion,
+        UvToolName, UvToolVersion, VariableValue, Version, WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         convergence::{
             ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
             source_reading::ReadFailure,
         },
-        desired_state::ChangeSetResource,
+        currency::own_currency,
+        desired_state::{ChangeSetResource, Resolved},
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine,
             dart_reading::{DartReadFailure, DartReading},
@@ -74,10 +76,6 @@ fn only_impediment(change_set: &ChangeSet) -> &Impediment {
     &blocked.impediment
 }
 
-fn neovim() -> ApplicationName {
-    ApplicationName::from("Neovim")
-}
-
 #[tokio::test]
 async fn a_declared_application_that_is_not_installed_is_reported_as_a_change() {
     let change_set = planned_declaring(
@@ -102,10 +100,11 @@ async fn a_declared_application_that_is_already_installed_is_reported_as_converg
 
     assert_converged(&change_set);
     assert!(
-        change_set
-            .converged
-            .iter()
-            .any(|resource| resource.to_string().contains("Neovim")),
+        change_set.converged.iter().any(|resource| matches!(
+            resource,
+            ChangeSetResource::Declared(resolved)
+                if *resolved.declared() == declared_application("Neovim")
+        )),
         "{change_set}"
     );
 }
@@ -228,8 +227,6 @@ async fn a_shallow_clone_of_a_repository_declaring_a_depth_is_reported_as_conver
 
     assert_converged(&change_set);
 }
-
-const RIPGREP: &str = "BurntSushi/ripgrep";
 
 fn machine_reporting_ripgrep_as(printed: &str) -> FakeMachine {
     let machine = FakeMachine::default();
@@ -384,8 +381,12 @@ async fn a_build_behind_its_own_latest_release_is_a_change_no_configuration_decl
             &version(A_NEWER_CONFIGURATOR)
         )
     );
-    let named = change_set.changes[0].resource.to_string();
-    assert!(named.contains("dotfiles_configurator"), "{named}");
+    assert_eq!(
+        change_set.changes[0].resource,
+        ChangeSetResource::Declared(Resolved::of_the_run(Resource::Application(
+            Application::ReleasedBinary(own_currency())
+        )))
+    );
 }
 
 #[tokio::test]
@@ -435,8 +436,10 @@ async fn one_package_the_manager_holds_does_not_make_another_one_look_held() {
     .await;
 
     only_drift(&change_set);
-    let changing = change_set.changes[0].resource.to_string();
-    assert!(changing.contains("Git.Git"), "{changing}");
+    let ChangeSetResource::Declared(changing) = &change_set.changes[0].resource else {
+        panic!("{change_set}");
+    };
+    assert_eq!(*changing.declared(), winget_package("Git.Git"));
 }
 
 #[tokio::test]
@@ -474,15 +477,6 @@ async fn a_package_winget_cannot_be_asked_about_by_identifier_is_blocked_rather_
         panic!("{change_set}");
     };
     assert_eq!(*id, winget_id(POWERSHELL));
-}
-
-const SHFMT: &str = "mvdan.shfmt";
-
-fn shfmt_behind_what_winget_offers() -> FakeMachine {
-    let machine = FakeMachine::default();
-    machine.install_winget_package_at(&winget_id(SHFMT), &WingetVersion::from("3.13.1"));
-    machine.offer_winget_upgrade(&winget_id(SHFMT), &WingetVersion::from("3.14.1"));
-    machine
 }
 
 #[tokio::test]
@@ -567,11 +561,31 @@ async fn a_package_whose_manager_cannot_be_read_is_reported_as_blocked_rather_th
 
     let change_set = planned_declaring(vec![winget_package(POWERSHELL)], &machine).await;
 
-    let said = only_impediment(&change_set).to_string();
-    assert!(said.contains("winget exited with an error"), "{said}");
+    assert_eq!(
+        refused_reading(&change_set),
+        (
+            Tool::Winget,
+            &exited_with_1_saying("winget exited with an error")
+        )
+    );
 }
 
-const SERENA: &str = "serena-agent";
+#[track_caller]
+fn refused_reading(change_set: &ChangeSet) -> (Tool, &FailedExit) {
+    let Impediment::ActualStateUnreadable(UnreadableReason::ToolFailed { tool, failure }) =
+        only_impediment(change_set)
+    else {
+        panic!("{change_set}");
+    };
+    (*tool, failure)
+}
+
+fn exited_with_1_saying(standard_error: &str) -> FailedExit {
+    FailedExit {
+        exited: Exited::Code(1),
+        standard_error: standard_error.to_owned(),
+    }
+}
 
 fn machine_holding_serena_at(installed: &str) -> FakeMachine {
     let machine = FakeMachine::default();
@@ -580,13 +594,6 @@ fn machine_holding_serena_at(installed: &str) -> FakeMachine {
         &UvToolVersion::from(installed.to_owned()),
     );
     machine
-}
-
-fn publish_serena_at_1_7_0(machine: &FakeMachine) {
-    machine.publish_uv_tool(
-        &UvToolName::from(SERENA.to_owned()),
-        &UvToolVersion::from("1.7.0".to_owned()),
-    );
 }
 
 #[tokio::test]
@@ -662,15 +669,15 @@ async fn a_uv_tool_uv_does_not_hold_is_reported_as_a_change() {
 #[tokio::test]
 async fn a_uv_tool_whose_newest_version_cannot_be_asked_for_is_blocked_rather_than_converged() {
     let machine = machine_holding_serena_at("1.7.0");
-    machine.make_reading_fail(
-        ReadInvocation::UvOutdatedTools,
-        "error: Failed to fetch: `https://pypi.org/simple/serena-agent/`",
-    );
+    let unfetched = "error: Failed to fetch: `https://pypi.org/simple/serena-agent/`";
+    machine.make_reading_fail(ReadInvocation::UvOutdatedTools, unfetched);
 
     let change_set = planned_declaring(vec![uv_tool(SERENA)], &machine).await;
 
-    let said = only_impediment(&change_set).to_string();
-    assert!(said.contains("Failed to fetch"), "{said}");
+    assert_eq!(
+        refused_reading(&change_set),
+        (Tool::Uv, &exited_with_1_saying(unfetched))
+    );
 }
 
 async fn stryker_declared_at_5_0_0_and_installed_at(installed: &str) -> ChangeSet {
@@ -782,12 +789,6 @@ async fn a_dotnet_tool_declaring_no_version_whose_package_nuget_does_not_list_is
         only_impediment(&change_set),
         Impediment::ActualStateUnreadable(_)
     ));
-}
-
-fn machine_running_what_dart_installs() -> FakeMachine {
-    let machine = FakeMachine::default();
-    machine.hold_user_search_path_entry(machine.dart_locations().binaries());
-    machine
 }
 
 async fn planned_declaring_coderabbit_findings(machine: &FakeMachine) -> ChangeSet {
@@ -1080,12 +1081,6 @@ async fn a_command_run_in_powershell_is_a_change_when_pwsh_is_there_to_run_it() 
 
     let reason = only_drift(&change_set);
     assert!(matches!(reason, DriftReason::NoPresenceCheck), "{reason:?}");
-}
-
-fn machine_with_stop_gate_installed() -> FakeMachine {
-    let machine = machine_with_the_workspace_cloned(&["stop-gate"]);
-    hold_a_binary_built_from(&machine, "stop-gate", WORKSPACE_REVISION);
-    machine
 }
 
 #[tokio::test]

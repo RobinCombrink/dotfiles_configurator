@@ -3,7 +3,7 @@ use {
         declarations::{
             A_NEWER_CONFIGURATOR, Reporting, a_configuration_a_generation_behind,
             declared_application, declaring, linked_under_home, migrated_configuration_path,
-            read_out_of_the_dotfiles_repository, symlink_from_the_dotfiles_repository,
+            neovim, read_out_of_the_dotfiles_repository, symlink_from_the_dotfiles_repository,
             write_configurations,
         },
         fake_machine::{
@@ -11,7 +11,7 @@ use {
             dotfiles_repository_path, repositories_root,
         },
     },
-    configuration::{ApplicationName, BUILD_GENERATION, Host, Labels, MachineClass, Version},
+    configuration::{BUILD_GENERATION, Host, Labels, MachineClass, Version},
     dotfiles_configurator::{
         configuration_source::AbsoluteDirectory,
         confirmation::{Confirm, Confirmation, Operator},
@@ -70,10 +70,6 @@ impl Confirm for Answering {
             Answer::Alice(confirmation) => *confirmation,
         }
     }
-}
-
-fn neovim() -> ApplicationName {
-    ApplicationName::from("Neovim")
 }
 
 fn neovim_declared() -> DesiredState {

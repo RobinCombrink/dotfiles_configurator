@@ -1,17 +1,17 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, content_named, declaring, enacted, named_repository, plan,
+            EARLIER_WORKSPACE_REVISION, RIPGREP, Reporting, UNKNOWN_REVISION, WORKSPACE_REVISION,
+            cargo_package, commit, content_named, declaring, enacted, named_repository, plan,
             read_from_alice_and_her_employer,
-            read_from_alice_and_the_configuration_of_the_work_estate,
-            reporting_its_version_in_the_second_word, winget_package,
+            read_from_alice_and_the_configuration_of_the_work_estate, released_binary, uv_tool,
+            winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root, repositories_root},
     },
     configuration::{
-        Application, BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, EstateName,
-        GitHubRepository, Package, PackageCurrency, PackageName, RepositoryClone, Resource,
-        UvToolPackage, Version,
+        BUILD_GENERATION, BinaryName, CargoWorkspace, CloneDepth, EstateName, GitHubRepository,
+        Package, PackageName, RepositoryClone, Resource, Version,
     },
     dotfiles_configurator::{
         configuration_source::AbsoluteDirectory,
@@ -28,7 +28,6 @@ use {
         reporting::RunKind,
     },
     estates::{Reach, ReadAnswer},
-    git_names::Commit,
     machine_manifest_document::{Host, Labels, MachineClass},
     std::{collections::BTreeSet, num::NonZeroU32},
 };
@@ -103,14 +102,6 @@ async fn a_manager_nothing_is_declared_against_is_never_asked() {
     assert_eq!(machine.times_read(&ReadInvocation::UvOutdatedTools), 0);
 }
 
-fn uv_tool(name: &str) -> Resource {
-    Resource::Package(Package::UvTool(UvToolPackage {
-        name: name.into(),
-        python: None,
-        version: PackageCurrency::Latest,
-    }))
-}
-
 #[tokio::test]
 async fn many_uv_tools_ask_uv_once_for_what_it_holds_and_once_for_what_is_behind() {
     let machine = FakeMachine::default();
@@ -150,8 +141,7 @@ async fn a_package_whose_manager_is_absent_leaves_that_manager_unasked() {
 
 fn workspace_holding(crate_names: &[&str]) -> WorkspaceReading {
     WorkspaceReading {
-        revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-            .expect("a full commit"),
+        revision: commit(WORKSPACE_REVISION),
         members: crate_names
             .iter()
             .map(|crate_name| {
@@ -216,10 +206,6 @@ async fn a_configuration_declaring_no_workspace_never_opens_a_repository() {
     assert!(machine.cargo_workspace_reads().is_empty());
 }
 
-const WORKSPACE_REVISION: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
-const EARLIER_REVISION: &str = "1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718";
-const UNKNOWN_REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
-
 fn crate_names_of<'resource>(
     resources: impl Iterator<Item = &'resource ChangeSetResource>,
 ) -> Vec<String> {
@@ -256,18 +242,18 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     );
     machine.hold_cargo_workspace_member_at(
         workspace.clone(),
-        Commit::try_from(EARLIER_REVISION).expect("a full commit"),
+        commit(EARLIER_WORKSPACE_REVISION),
         PackageName::try_from("behind").expect("a package name"),
         content_named("what behind held before"),
     );
     for (binary, build) in [
         ("current", WORKSPACE_REVISION),
-        ("behind", EARLIER_REVISION),
+        ("behind", EARLIER_WORKSPACE_REVISION),
         ("unrecorded", "unrecorded"),
         ("unaccounted", UNKNOWN_REVISION),
         ("unstamped", "0.1.0"),
         ("shadowed", WORKSPACE_REVISION),
-        ("shadowed-and-behind", EARLIER_REVISION),
+        ("shadowed-and-behind", EARLIER_WORKSPACE_REVISION),
     ] {
         machine.hold_cargo_binary(binary, format!("{binary} {build}\n"));
     }
@@ -356,14 +342,6 @@ async fn a_member_is_judged_by_its_binaries_while_cargo_cannot_list_what_it_has_
     );
 }
 
-const RIPGREP: &str = "BurntSushi/ripgrep";
-
-fn released_binary(entry: &str) -> Resource {
-    Resource::Application(Application::ReleasedBinary(
-        reporting_its_version_in_the_second_word(entry, RIPGREP),
-    ))
-}
-
 #[tokio::test]
 async fn several_binaries_out_of_one_repository_ask_it_for_its_release_once() {
     let machine = FakeMachine::default();
@@ -375,8 +353,8 @@ async fn several_binaries_out_of_one_repository_ask_it_for_its_release_once() {
         },
     );
     let desired_state = desired_state(vec![
-        released_binary("rg.exe"),
-        released_binary("rg-imports.exe"),
+        released_binary("rg.exe", RIPGREP),
+        released_binary("rg-imports.exe", RIPGREP),
     ]);
 
     plan(
@@ -393,14 +371,9 @@ async fn several_binaries_out_of_one_repository_ask_it_for_its_release_once() {
 #[tokio::test]
 async fn a_repository_released_by_an_estates_owner_is_read_once_as_that_estates_account() {
     let machine = FakeMachine::default();
-    let from_the_vendor = |entry: &str| {
-        Resource::Application(Application::ReleasedBinary(
-            reporting_its_version_in_the_second_word(entry, "Vendor/tooling"),
-        ))
-    };
     let desired_state = read_from_alice_and_her_employer(
-        vec![from_the_vendor("tooling.exe")],
-        vec![from_the_vendor("tooling-imports.exe")],
+        vec![released_binary("tooling.exe", "Vendor/tooling")],
+        vec![released_binary("tooling-imports.exe", "Vendor/tooling")],
     );
 
     plan(
@@ -428,8 +401,8 @@ async fn a_strangers_repository_is_read_once_as_the_estate_of_the_one_configurat
 {
     let machine = FakeMachine::default();
     let desired_state = read_from_alice_and_the_configuration_of_the_work_estate(
-        vec![released_binary("rg.exe")],
-        vec![released_binary("rg-imports.exe")],
+        vec![released_binary("rg.exe", RIPGREP)],
+        vec![released_binary("rg-imports.exe", RIPGREP)],
     );
 
     plan(
@@ -530,12 +503,8 @@ async fn the_own_currency_is_read_without_an_account() {
 async fn the_own_currency_is_read_without_an_account_even_where_a_configuration_declares_a_binary_from_its_repository()
  {
     let machine = FakeMachine::default();
-    let from_the_configurators_repository = Resource::Application(Application::ReleasedBinary(
-        reporting_its_version_in_the_second_word(
-            "companion.exe",
-            &own_release_repository().to_string(),
-        ),
-    ));
+    let from_the_configurators_repository =
+        released_binary("companion.exe", &own_release_repository().to_string());
     let desired_state = read_from_alice_and_the_configuration_of_the_work_estate(
         Vec::new(),
         vec![from_the_configurators_repository],

@@ -1,18 +1,19 @@
 use {
     crate::{
         declarations::{
-            Reporting, content_named, declaring, dotfiles_repository, enacted_signing_in,
-            named_repository, plan, reporting_its_version_in_the_second_word,
+            Reporting, WORKSPACE_REVISION, commit, content_named, declared_application, declaring,
+            dotfiles_repository, enacted_signing_in, named_repository, plan,
+            reporting_its_version_in_the_second_word,
         },
         fake_machine::{FakeMachine, ScriptedSignIn, Step, dotfiles_repository_path},
     },
     configuration::Requirement,
     configuration::{
-        Application, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
-        CargoWorkspace, ClaudeMcpServer, Command, EnvironmentVariable, Installer, LinkSource,
-        McpScope, McpServerName, Package, PackageCurrency, PackageName, PresenceCheck,
-        Registration, ReleasedBinary, Resource, Shell, Symlink, UvToolPackage, UvToolVersion,
-        Variable, VariableName, VariableValue, Version, WingetPackage,
+        Application, BinaryName, CargoPackage, CargoSource, CargoWorkspace, ClaudeMcpServer,
+        Command, EnvironmentVariable, LinkSource, McpScope, McpServerName, Package,
+        PackageCurrency, PackageName, Registration, ReleasedBinary, Resource, Shell, Symlink,
+        UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue, Version,
+        WingetPackage,
     },
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
@@ -31,7 +32,6 @@ use {
         convergence::{Impediment, UnreadableReason},
         machine::ReadMachine,
     },
-    git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -48,19 +48,6 @@ fn ripgrep() -> ReleasedBinary {
 
 fn released_ripgrep() -> Resource {
     Resource::Application(Application::ReleasedBinary(ripgrep()))
-}
-
-fn neovim() -> Resource {
-    Resource::Application(Application::Installer(Installer {
-        name: ApplicationName::from("Neovim"),
-        source: ApplicationSource::Uri {
-            uri: Url::parse("https://example.invalid/installer.exe").unwrap(),
-            installer_file_name: "Neovim.exe".to_owned(),
-        },
-        presence_check: PresenceCheck::CommandOnPath {
-            command: "Neovim".to_owned(),
-        },
-    }))
 }
 
 fn winget(id: &str) -> Resource {
@@ -81,7 +68,7 @@ fn one_entry_of_every_kind() -> Vec<Resource> {
         })),
         winget("Microsoft.PowerShell"),
         winget("Git.Git"),
-        neovim(),
+        declared_application("Neovim"),
         Resource::Package(Package::UvTool(UvToolPackage {
             name: "ruff".into(),
             python: None,
@@ -118,8 +105,7 @@ fn machine_lacking_every_entry() -> FakeMachine {
     machine.hold_cargo_workspace(
         dotfiles_repository_path(),
         WorkspaceReading {
-            revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-                .expect("a full commit"),
+            revision: commit(WORKSPACE_REVISION),
             members: BTreeMap::from([(
                 PackageName::try_from("claude-session").expect("a package name"),
                 MemberReading {
@@ -753,7 +739,7 @@ async fn a_download_that_fails_fails_its_entry_without_installing_it() {
         .iter()
         .map(|failure| declared(&failure.resource))
         .collect();
-    assert_eq!(failed, vec![Some(&neovim())]);
+    assert_eq!(failed, vec![Some(&declared_application("Neovim"))]);
     assert!(!Journal(machine.journal()).holds("install Neovim"));
 }
 

@@ -201,12 +201,16 @@ pub fn estate_roots() -> Arc<EstateRoots> {
 
 pub const RECORDED_SOURCE: &str = "github:Alice/dotfiles/config";
 
+pub fn on_a_workstation(class: MachineClass) -> Labels {
+    Labels {
+        class,
+        host: Host::Workstation,
+    }
+}
+
 pub fn manifest_for(machine: MachineClass) -> MachineManifest {
     MachineManifest {
-        labels: Labels {
-            class: machine,
-            host: Host::Workstation,
-        },
+        labels: on_a_workstation(machine),
         configuration_sources: vec![RecordedSource::from(RECORDED_SOURCE.to_owned())],
         repositories_root: repositories_root(),
         estates: Vec::new(),
@@ -324,6 +328,8 @@ pub fn write_configurations(beneath: &Path, documents: &[String]) -> PathBuf {
     directory
 }
 
+pub const RIPGREP: &str = "BurntSushi/ripgrep";
+
 pub fn released_binary(entry: &str, owner_and_name: &str) -> Resource {
     Resource::Application(Application::ReleasedBinary(
         reporting_its_version_in_the_second_word(entry, owner_and_name),
@@ -368,6 +374,10 @@ pub fn application_checked_by(name: &str, presence_check: PresenceCheck) -> Appl
 
 pub fn declared_application(name: &str) -> Resource {
     Resource::Application(application_found_by_its_name_on_the_path(name))
+}
+
+pub fn neovim() -> ApplicationName {
+    ApplicationName::from("Neovim")
 }
 
 pub fn symlink_from_the_dotfiles_repository(source_path: &str, link_path: &str) -> Resource {
@@ -483,6 +493,24 @@ pub fn winget_package_at(id: &str, version: &str) -> Resource {
     }))
 }
 
+pub const SHFMT: &str = "mvdan.shfmt";
+
+pub fn shfmt_behind_what_winget_offers() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.install_winget_package_at(&SHFMT.into(), &"3.13.1".into());
+    machine.offer_winget_upgrade(&SHFMT.into(), &"3.14.1".into());
+    machine
+}
+
+pub const SERENA: &str = "serena-agent";
+
+pub fn publish_serena_at_1_7_0(machine: &FakeMachine) {
+    machine.publish_uv_tool(
+        &SERENA.to_owned().into(),
+        &UvToolVersion::from("1.7.0".to_owned()),
+    );
+}
+
 pub fn uv_tool(name: &str) -> Resource {
     uv_tool_kept_at(name, PackageCurrency::Latest)
 }
@@ -543,6 +571,12 @@ pub fn coderabbit_findings() -> DartPackage {
             reference: DartReference::from("main"),
         },
     }
+}
+
+pub fn machine_running_what_dart_installs() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.hold_user_search_path_entry(machine.dart_locations().binaries());
+    machine
 }
 
 pub fn serena() -> ClaudeMcpServer {
@@ -648,6 +682,12 @@ pub fn machine_with_the_workspace_cloned(crate_names: &[&str]) -> FakeMachine {
 
 pub fn hold_a_binary_built_from(machine: &FakeMachine, binary: &str, revision: &str) {
     machine.hold_cargo_binary(binary, format!("{binary} {revision}\n"));
+}
+
+pub fn machine_with_stop_gate_installed() -> FakeMachine {
+    let machine = machine_with_the_workspace_cloned(&["stop-gate"]);
+    hold_a_binary_built_from(&machine, "stop-gate", WORKSPACE_REVISION);
+    machine
 }
 
 pub fn hold_a_binary_an_earlier_build_left(machine: &FakeMachine, binary: &str) {

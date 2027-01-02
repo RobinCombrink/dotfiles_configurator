@@ -1,15 +1,14 @@
 use {
     crate::{
         declarations::{
-            Reporting, declared_application, declaring, enacted, publish_release, released_binary,
+            RIPGREP, Reporting, declared_application, declaring, enacted, neovim, publish_release,
+            released_binary,
         },
         fake_machine::FakeMachine,
     },
-    configuration::{ApplicationName, Resource},
+    configuration::Resource,
     dotfiles_configurator::{convergence::ApplyOutcome, machine::ReadMachine, reporting::RunKind},
 };
-
-const RIPGREP: &str = "BurntSushi/ripgrep";
 
 async fn applied(
     machine: &FakeMachine,
@@ -46,7 +45,7 @@ async fn a_run_writes_down_what_it_converged() {
 #[tokio::test]
 async fn a_run_that_finds_no_drift_is_still_written_down() {
     let machine = FakeMachine::default();
-    machine.install_application(&ApplicationName::from("Neovim"));
+    machine.install_application(&neovim());
     let reporting = Reporting::opening(RunKind::Apply);
 
     applied(&machine, vec![declared_application("Neovim")], &reporting).await;

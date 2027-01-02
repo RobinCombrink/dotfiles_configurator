@@ -1,8 +1,8 @@
 use {
     crate::{
         declarations::{
-            Reporting, cargo_package, content_named, declaring, dotfiles_repository, enacted,
-            planned, winget_package,
+            Reporting, WORKSPACE_REVISION, cargo_package, commit, content_named, declaring,
+            dotfiles_repository, enacted, planned, winget_package,
         },
         fake_machine::{FakeMachine, filesystem_root},
     },
@@ -23,7 +23,6 @@ use {
         },
         reporting::RunKind,
     },
-    git_names::Commit,
     std::{
         collections::{BTreeMap, BTreeSet},
         path::PathBuf,
@@ -90,8 +89,7 @@ async fn a_workspace_member_derives_cargo_binaries_first() {
     machine.hold_cargo_workspace(
         machine.dotfiles_repository_path().to_path_buf(),
         WorkspaceReading {
-            revision: Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c")
-                .expect("a full commit"),
+            revision: commit(WORKSPACE_REVISION),
             members: BTreeMap::from([(
                 PackageName::try_from("gh-routed").expect("a package name"),
                 MemberReading {

@@ -2,20 +2,23 @@ use {
     crate::{
         declarations::{
             A_NEWER_CONFIGURATOR, EARLIER_WORKSPACE_REVISION, GITCONFIG_LINK, HELD_BEFORE,
-            HELD_NOW, Reporting, THE_PERSONAL_ESTATE, UNKNOWN_REVISION, WORKSPACE_REVISION,
-            building_the_dotfiles_workspace, cargo_package, cargo_package_at, checkout_around,
-            claude_registration, clone_directory_of, coderabbit_findings, commit, crate_version,
-            declared_application, declaring, document_for_every_machine, dotfiles_repository,
-            dotnet_tool, dotnet_tool_at, dotnet_version, enacted, environment_variable,
-            hold_a_binary_an_earlier_build_left, hold_a_binary_built_from, hold_cargos_record_of,
-            hold_the_personal_estate_in, hold_the_workspace, linked_under_home, links_converged_in,
-            loaded_for_a_personal_machine, machine_with_the_workspace_cloned, named_repository,
-            package, planned, publish_release, read_from_alice_and_her_employer,
+            HELD_NOW, RIPGREP, Reporting, SERENA, SHFMT, THE_PERSONAL_ESTATE, UNKNOWN_REVISION,
+            WORKSPACE_REVISION, building_the_dotfiles_workspace, cargo_package, cargo_package_at,
+            checkout_around, claude_registration, clone_directory_of, coderabbit_findings, commit,
+            crate_version, declared_application, declaring, document_for_every_machine,
+            dotfiles_repository, dotnet_tool, dotnet_tool_at, dotnet_version, enacted,
+            environment_variable, hold_a_binary_an_earlier_build_left, hold_a_binary_built_from,
+            hold_cargos_record_of, hold_the_personal_estate_in, hold_the_workspace,
+            linked_under_home, links_converged_in, loaded_for_a_personal_machine,
+            machine_running_what_dart_installs, machine_with_stop_gate_installed,
+            machine_with_the_workspace_cloned, named_repository, neovim, package, planned,
+            publish_release, publish_serena_at_1_7_0, read_from_alice_and_her_employer,
             read_out_of_a_checkout, read_out_of_the_dotfiles_repository, released_binary,
             repository, search_path_entry, search_path_entry_under_home, serena,
-            serena_started_for_an_ide, source_named_in, symlink_from_a_declared_repository,
-            symlink_from_the_dotfiles_repository, uv_tool, uv_tool_at, variable_named,
-            winget_package, winget_package_at, workspace_at, write_configurations,
+            serena_started_for_an_ide, shfmt_behind_what_winget_offers, source_named_in,
+            symlink_from_a_declared_repository, symlink_from_the_dotfiles_repository, uv_tool,
+            uv_tool_at, variable_named, winget_package, winget_package_at, workspace_at,
+            write_configurations,
         },
         fake_machine::{
             CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, FakeMachine,
@@ -127,10 +130,6 @@ fn failures_said(outcome: &ApplyOutcome) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn neovim() -> ApplicationName {
-    ApplicationName::from("Neovim")
 }
 
 #[tokio::test]
@@ -248,8 +247,6 @@ async fn a_build_that_cannot_replace_its_own_running_image_is_held_rather_than_r
     assert_held_alone(&outcome);
 }
 
-const RIPGREP: &str = "BurntSushi/ripgrep";
-
 fn ripgrep_released_at_15_1_0() -> FakeMachine {
     let machine = FakeMachine::default();
     publish_release(&machine, RIPGREP, "v15.1.0");
@@ -332,8 +329,16 @@ async fn a_failing_resource_is_attempted_once_rather_than_again_and_again() {
     let broken = ApplicationName::from("Broken");
     machine.make_installing_fail(&broken);
 
-    applied_declaring(vec![declared_application("Broken")], &machine).await;
+    let outcome = applied_declaring(
+        vec![
+            declared_application("Broken"),
+            declared_application("Discord"),
+        ],
+        &machine,
+    )
+    .await;
 
+    assert!(outcome.work.passes > 1, "{outcome:?}");
     assert_eq!(machine.install_attempts(&broken), 1);
 }
 
@@ -348,8 +353,6 @@ async fn an_installer_that_reports_success_without_installing_is_not_called_conv
     assert_eq!(outcome.convergence(), Convergence::Unconverged);
 }
 
-const SERENA: &str = "serena-agent";
-
 fn serena_agent() -> UvToolName {
     SERENA.to_owned().into()
 }
@@ -360,7 +363,7 @@ fn uv_version(version: &str) -> UvToolVersion {
 
 fn serena_resolving_to_1_7_0() -> FakeMachine {
     let machine = FakeMachine::default();
-    machine.publish_uv_tool(&serena_agent(), &uv_version("1.7.0"));
+    publish_serena_at_1_7_0(&machine);
     machine
 }
 
@@ -609,18 +612,11 @@ async fn a_cargo_package_declared_from_a_folder_holding_another_crate_is_reporte
 }
 
 fn shfmt() -> WingetPackageId {
-    "mvdan.shfmt".into()
+    SHFMT.into()
 }
 
 fn winget_version(version: &str) -> WingetVersion {
     version.into()
-}
-
-fn shfmt_behind_what_winget_offers() -> FakeMachine {
-    let machine = FakeMachine::default();
-    machine.install_winget_package_at(&shfmt(), &winget_version("3.13.1"));
-    machine.offer_winget_upgrade(&shfmt(), &winget_version("3.14.1"));
-    machine
 }
 
 fn winget_exiting(code: u32, said: &str) -> CommandOutput {
@@ -635,7 +631,7 @@ fn winget_exiting(code: u32, said: &str) -> CommandOutput {
 async fn a_winget_package_declaring_no_version_is_upgraded_to_the_newer_version_winget_offers() {
     let machine = shfmt_behind_what_winget_offers();
 
-    let outcome = applied_declaring(vec![winget_package("mvdan.shfmt")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package(SHFMT)], &machine).await;
 
     assert_converged(&outcome);
     assert_eq!(
@@ -649,8 +645,7 @@ async fn a_winget_package_newer_than_the_version_declared_is_moved_back_to_it() 
     let machine = FakeMachine::default();
     machine.install_winget_package_at(&shfmt(), &winget_version("3.14.1"));
 
-    let outcome =
-        applied_declaring(vec![winget_package_at("mvdan.shfmt", "3.13.1")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package_at(SHFMT, "3.13.1")], &machine).await;
 
     assert_converged(&outcome);
     assert_eq!(
@@ -664,8 +659,7 @@ async fn a_winget_package_winget_does_not_hold_is_installed_at_the_version_decla
     let machine = FakeMachine::default();
     machine.offer_winget_upgrade(&shfmt(), &winget_version("3.14.1"));
 
-    let outcome =
-        applied_declaring(vec![winget_package_at("mvdan.shfmt", "3.13.1")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package_at(SHFMT, "3.13.1")], &machine).await;
 
     assert_converged(&outcome);
     assert_eq!(
@@ -689,7 +683,7 @@ async fn a_winget_package_whose_upgrade_cannot_replace_it_while_it_runs_is_held_
         ),
     );
 
-    let outcome = applied_declaring(vec![winget_package("mvdan.shfmt")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package(SHFMT)], &machine).await;
 
     assert_held_alone(&outcome);
     assert_eq!(
@@ -706,7 +700,7 @@ async fn a_winget_package_whose_publisher_upgrades_it_is_held_rather_than_failed
         winget_exiting(1, "The package cannot be upgraded using WinGet\n"),
     );
 
-    let outcome = applied_declaring(vec![winget_package("mvdan.shfmt")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package(SHFMT)], &machine).await;
 
     assert_held_alone(&outcome);
 }
@@ -722,15 +716,9 @@ async fn a_winget_package_whose_upgrade_fails_for_any_other_reason_is_reported_a
         ),
     );
 
-    let outcome = applied_declaring(vec![winget_package("mvdan.shfmt")], &machine).await;
+    let outcome = applied_declaring(vec![winget_package(SHFMT)], &machine).await;
 
     assert_failed_alone(&outcome);
-}
-
-fn machine_running_what_dart_installs() -> FakeMachine {
-    let machine = FakeMachine::default();
-    machine.hold_user_search_path_entry(machine.dart_locations().binaries());
-    machine
 }
 
 #[tokio::test]
@@ -962,12 +950,6 @@ async fn a_crate_whose_binary_is_being_executed_is_installed_over_the_image_move
 
     assert_converged(&outcome);
     assert_eq!(machine.superseded_image_count(), 1);
-}
-
-fn machine_with_stop_gate_installed() -> FakeMachine {
-    let machine = machine_with_the_workspace_cloned(&["stop-gate"]);
-    hold_a_binary_built_from(&machine, "stop-gate", WORKSPACE_REVISION);
-    machine
 }
 
 fn machine_with_a_binary_left_behind() -> FakeMachine {

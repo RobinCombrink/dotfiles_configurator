@@ -19,8 +19,8 @@ use {
         },
         prerequisite::{
             EstateUnread, GhAbsent, PassSignIns, PrerequisiteUnmet, SIGN_IN_DEADLINE, SignIn,
-            SignInCheck, SignInStanding, SignInStandings, SignInUnmet, SigningIn, UnsignedIn,
-            gh_asset_for, gh_repository, gh_within, installed, present,
+            SignInCheck, SignInStanding, SignInStandings, SignInUnmet, SigningIn, UnassessedSignIn,
+            UnsignedIn, gh_asset_for, gh_repository, gh_within, installed, present,
         },
     },
 };
@@ -367,11 +367,17 @@ async fn an_account_that_could_not_be_assessed_is_asked_for_no_sign_in() {
         "{pass:?}"
     );
     assert!(announced.is_empty(), "{announced:?}");
-    let standings = SignInCheck::made_on(&machine).standings().to_string();
-    assert!(
-        standings.contains("sample-account for the personal estate could not be assessed")
-            && standings.contains("gh could not reach GitHub"),
-        "{standings}"
+    assert_eq!(
+        SignInCheck::made_on(&machine).standings(),
+        SignInStandings::Checked {
+            sign_ins: Vec::new(),
+            unassessed: vec![UnassessedSignIn {
+                estate: estate("personal"),
+                account: account("sample-account"),
+                cause: "gh could not be run for sample-account: gh could not reach GitHub"
+                    .to_owned(),
+            }],
+        }
     );
 }
 

@@ -1,7 +1,8 @@
 use {
     crate::{
         declarations::{
-            Reporting, content_held_now, declaring, dotfiles_repository, enacted, named_repository,
+            Reporting, WORKSPACE_REVISION, commit, content_held_now, declaring,
+            dotfiles_repository, enacted, named_repository,
         },
         fake_machine::{CargoCommand, FakeMachine, dotfiles_repository_path},
     },
@@ -16,14 +17,11 @@ use {
         machine::workspace_reading::{MemberReading, WorkspaceReading},
         reporting::RunKind,
     },
-    git_names::Commit,
     std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
     },
 };
-
-const REVISION: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Installed {
@@ -45,7 +43,7 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
     machine.hold_cargo_workspace(
         dotfiles_repository_path(),
         WorkspaceReading {
-            revision: Commit::try_from(REVISION).expect("a full commit"),
+            revision: commit(WORKSPACE_REVISION),
             members: members
                 .iter()
                 .map(|(name, _)| {
@@ -65,7 +63,7 @@ fn machine_holding_the_workspace(members: &[(&str, Installed)]) -> FakeMachine {
     );
     for (name, installed) in members {
         if *installed == Installed::FromWhatTheWorkspaceHoldsNow {
-            machine.hold_cargo_binary(name, format!("{name} {REVISION}\n"));
+            machine.hold_cargo_binary(name, format!("{name} {WORKSPACE_REVISION}\n"));
         }
     }
     machine
@@ -88,7 +86,7 @@ async fn applying_reported_to(
 fn built(members: &[&str]) -> CargoCommand {
     CargoCommand::Built {
         clone_directory: dotfiles_repository_path(),
-        revision: Commit::try_from(REVISION).expect("a full commit"),
+        revision: commit(WORKSPACE_REVISION),
         members: members
             .iter()
             .map(|name| PackageName::try_from(*name).expect("a package name"))
