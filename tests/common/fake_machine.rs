@@ -475,17 +475,11 @@ impl FakeMachine {
     }
 
     pub fn hold_cargo_binary(&self, name: &str, version_output: String) {
-        self.hold_binary(
-            self.cargo_binaries_directory
-                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
-            version_output,
-        );
+        self.hold_binary(self.cargo_binary_path(name), version_output);
     }
 
     pub fn remove_cargo_binary(&self, name: &str) {
-        let path = self
-            .cargo_binaries_directory
-            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        let path = self.cargo_binary_path(name);
         let mut state = self.state.borrow_mut();
         state.paths.remove(&path);
         state.version_output_by_binary_path.remove(&path);
