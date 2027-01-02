@@ -573,23 +573,33 @@ struct KeptAside {
 
 impl KeptAside {
     fn put_back(self) -> Result<()> {
+        self.each_put_back().into_iter().collect()
+    }
+
+    fn restoring(self, failure: anyhow::Error) -> anyhow::Error {
+        self.each_put_back()
+            .into_iter()
+            .fold(failure, |failure, put_back| {
+                failure_after(put_back, failure)
+            })
+    }
+
+    fn each_put_back(self) -> Vec<Result<()>> {
         for placeholder in &self.placeholders {
             let _ = fs::remove_file(placeholder);
         }
-        for (aside, file) in &self.moved {
-            fs::rename(aside, file).with_context(|| {
-                format!(
-                    "Could not move {} back onto {}",
-                    aside.display(),
-                    file.display()
-                )
-            })?;
-        }
-        Ok(())
-    }
-
-    fn discard(self) {
-        let _ = self.put_back();
+        self.moved
+            .iter()
+            .map(|(aside, file)| {
+                fs::rename(aside, file).with_context(|| {
+                    format!(
+                        "Could not move {} back onto {}",
+                        aside.display(),
+                        file.display()
+                    )
+                })
+            })
+            .collect()
     }
 }
 
@@ -618,8 +628,7 @@ fn kept_aside(files: &[PathBuf]) -> Result<KeptAside> {
                 .with_context(|| format!("Could not write a placeholder at {}", file.display()))
         });
         if let Err(failure) = held {
-            kept.discard();
-            return Err(failure);
+            return Err(kept.restoring(failure));
         }
     }
     Ok(kept)
@@ -1495,14 +1504,8 @@ impl WriteMachine for LocalMachine<'_> {
         let command_line = untracking.command_line();
         match self.run(&command_line).await {
             Ok(output) if output.exited.succeeded() => kept.put_back(),
-            Ok(output) => {
-                kept.discard();
-                Err(command_line.failure(&output))
-            }
-            Err(failure) => {
-                kept.discard();
-                Err(failure)
-            }
+            Ok(output) => Err(kept.restoring(command_line.failure(&output))),
+            Err(failure) => Err(kept.restoring(failure)),
         }
     }
 

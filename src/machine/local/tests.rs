@@ -808,7 +808,7 @@ fn an_uninstall_that_failed_leaves_the_binaries_and_nothing_it_wrote_beside_them
     let absent = directory.path().join("session-census.exe");
     let kept = kept_aside(&[binary.clone(), absent.clone()]).unwrap();
 
-    kept.discard();
+    kept.restoring(anyhow!("cargo refused"));
 
     assert_eq!(
         (
@@ -818,6 +818,29 @@ fn an_uninstall_that_failed_leaves_the_binaries_and_nothing_it_wrote_beside_them
         ),
         ("the built image".to_owned(), false, false)
     );
+}
+
+#[test]
+fn a_binary_that_cannot_be_put_back_is_named_beside_the_failed_uninstall_and_the_rest_return() {
+    let directory = tempfile::tempdir().unwrap();
+    let blocked = a_binary_at(directory.path(), "stop-gate.exe", "the built image");
+    let free = a_binary_at(directory.path(), "session-census.exe", "another image");
+    let kept = kept_aside(&[blocked.clone(), free.clone()]).unwrap();
+    fs::remove_file(&blocked).unwrap();
+    a_directory_holding(directory.path(), "stop-gate.exe", "in the way");
+
+    let failure = kept.restoring(anyhow!("cargo refused"));
+
+    let told: Vec<String> = failure.chain().map(ToString::to_string).collect();
+    let [unrestored, uninstall] = told.as_slice() else {
+        panic!("expected the blocked binary and the uninstall, got {told:?}");
+    };
+    assert!(
+        unrestored.contains(&incoming_name(&blocked).display().to_string()),
+        "{unrestored}"
+    );
+    assert_eq!(uninstall, "cargo refused");
+    assert_eq!(fs::read_to_string(&free).unwrap(), "another image");
 }
 
 #[test]
