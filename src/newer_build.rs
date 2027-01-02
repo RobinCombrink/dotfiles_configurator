@@ -8,11 +8,11 @@ use {
         },
         desired_state::DesiredState,
         handover::Handover,
-        machine::{Placement, WriteMachine},
+        machine::{Placement, WriteMachine, release_reading::NoReleaseSeen},
         pinned_source::PinnedSource,
         reporting::RunReport,
     },
-    anyhow::{Result, anyhow, bail},
+    anyhow::{Result, bail},
     configuration::{Labels, Version},
     machine_manifest_document::RepositoriesRoot,
     std::fmt::Display,
@@ -80,9 +80,9 @@ A newer build from {} can read it, and installing it replaces the one running no
 
 async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
     let binary = own_currency();
-    let released = own_release(machine)
-        .await?
-        .ok_or_else(|| anyhow!("{} has published no release", binary.repository))?;
+    let released = own_release(machine).await?.ok_or_else(|| NoReleaseSeen {
+        repository: binary.repository.clone(),
+    })?;
 
     match install_release(&binary, &released, machine).await? {
         Placement::Placed => Ok(()),

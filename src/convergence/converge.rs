@@ -6,7 +6,7 @@ use {
             CargoInstall, DartInstall, DotnetToolUpdate, Downloaded, FvmCommand, MemberInstall,
             Placement, PrivilegeRefusal, Removal, UnmovedProgram, UnmovedPrograms, UvCommand,
             UvObstacle, WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
-            release_reading::{ReleaseAsset, ReleaseReading},
+            release_reading::{NoReleaseSeen, ReleaseAsset, ReleaseReading},
             workspace_reading::MemberReading,
         },
     },
@@ -212,7 +212,7 @@ fn resolved_release_asset<'readings>(
     let released = readings
         .release_of(&repository)
         .map_err(|impediment| anyhow!("{impediment}"))?
-        .ok_or_else(|| anyhow!("{repository} has published no release"))?;
+        .ok_or(NoReleaseSeen { repository })?;
     let matched = released
         .asset_matching(asset)
         .with_context(|| format!("Could not install {}", installer.name))?;
@@ -252,7 +252,8 @@ async fn download_released_binary(
         .release_of(&binary.repository)
         .map_err(|impediment| anyhow!("{impediment}"))
         .and_then(|released| {
-            released.ok_or_else(|| anyhow!("{} has published no release", binary.repository))
+            let repository = binary.repository.clone();
+            released.ok_or_else(|| NoReleaseSeen { repository }.into())
         })
         .with_context(|| format!("Could not install {}", binary.installed_name()))?;
 

@@ -18,6 +18,12 @@ pub struct ReleaseReading {
     pub assets: Vec<ReleaseAsset>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{repository} has no release the account can see")]
+pub struct NoReleaseSeen {
+    pub repository: GitHubRepository,
+}
+
 pub fn without_a_release(
     repository: &GitHubRepository,
     refused_with: Option<StatusCode>,

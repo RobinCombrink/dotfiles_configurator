@@ -15,10 +15,20 @@ fn unanswered() -> octocrab::Error {
 }
 
 #[test]
-fn a_repository_answered_with_404_has_published_no_release() {
+fn a_repository_answered_with_404_has_no_release_to_be_found() {
     let reading = without_a_release(&toolbox(), Some(StatusCode::NOT_FOUND), unanswered());
 
     assert_eq!(reading.unwrap(), None);
+}
+
+#[test]
+fn a_repository_with_no_release_to_be_found_is_told_as_having_none_the_account_can_see() {
+    let repository = toolbox();
+
+    assert_eq!(
+        NoReleaseSeen { repository }.to_string(),
+        "Alice/toolbox has no release the account can see"
+    );
 }
 
 #[test]

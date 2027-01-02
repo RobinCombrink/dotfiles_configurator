@@ -3,9 +3,12 @@ use {
         convergence::Impediment,
         machine::{
             FailedExit, FileReadFailure, ProgramStartFailure, VersionReportFailure,
-            clone_reading::CloneReadFailure, crate_index_reading::CrateIndexReadFailure,
-            dart_reading::DartReadFailure, environment_reading::RegistryReadFailure,
-            fvm_reading::FvmReadFailure, release_reading::ReleaseReadFailure,
+            clone_reading::CloneReadFailure,
+            crate_index_reading::CrateIndexReadFailure,
+            dart_reading::DartReadFailure,
+            environment_reading::RegistryReadFailure,
+            fvm_reading::FvmReadFailure,
+            release_reading::{NoReleaseSeen, ReleaseReadFailure},
             workspace_reading::WorkspaceReadFailure,
         },
     },
@@ -183,9 +186,12 @@ impl Display for UnreadableReason {
                 "{} holds no clone, so its members cannot be read",
                 clone_directory.display()
             ),
-            UnreadableReason::NoRelease { repository } => {
-                write!(formatter, "{repository} has published no release")
-            }
+            UnreadableReason::NoRelease { repository } => Display::fmt(
+                &NoReleaseSeen {
+                    repository: repository.clone(),
+                },
+                formatter,
+            ),
             UnreadableReason::VersionRequestFailed {
                 invocation,
                 failure,
