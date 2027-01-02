@@ -980,7 +980,6 @@ dependencies = [
  "chrono",
  "clock",
  "dunce",
- "estates",
  "github-owner",
  "machine-manifest-document",
  "persisted-file",

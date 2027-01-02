@@ -8,6 +8,8 @@ use std::{ffi::OsStr, path::PathBuf};
 use super::{Attending, POLLED_EVERY, attended_within, gh_command};
 use crate::gh::{Attended, Started};
 
+mod against_programs;
+
 const DEADLINE: Duration = Duration::from_secs(600);
 
 struct Sign {
@@ -104,4 +106,28 @@ fn a_gh_started_clearing_a_variable_is_started_without_it() {
         environment.contains(&(OsStr::new("SAMPLE_MARK"), Some(OsStr::new("1")))),
         "{environment:?}"
     );
+}
+
+#[test]
+fn a_gh_is_started_without_any_token_the_environment_holds() {
+    let started = Started {
+        program: PathBuf::from("gh"),
+        variables: Vec::new(),
+        cleared: Vec::new(),
+    };
+
+    let command = gh_command(&started, &["auth", "status"]);
+
+    let environment: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+    for variable in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ] {
+        assert!(
+            environment.contains(&(OsStr::new(variable), None)),
+            "{variable} in {environment:?}"
+        );
+    }
 }
