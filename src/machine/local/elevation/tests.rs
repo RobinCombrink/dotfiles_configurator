@@ -1,6 +1,9 @@
-#[cfg(target_family = "windows")]
-use windows_sys::Win32::{Foundation::LocalFree, UI::Shell::CommandLineToArgvW};
 use {super::*, crate::reporting::RunKind, std::path::PathBuf};
+#[cfg(target_family = "windows")]
+use {
+    proptest::prelude::*,
+    windows_sys::Win32::{Foundation::LocalFree, UI::Shell::CommandLineToArgvW},
+};
 
 fn batch_of(works: impl IntoIterator<Item = ElevatedWork>) -> ElevatedBatch<()> {
     ElevatedBatch {
@@ -250,29 +253,30 @@ fn the_results_file_on_the_command_line_reaches_the_elevated_side_as_it_was_name
 }
 
 #[cfg(target_family = "windows")]
-#[test]
-fn a_batch_longer_than_a_command_line_accepts_is_refused_rather_than_split() {
-    let batch = batch_of((0..400).map(|position| ElevatedWork::Link {
-        link_path: PathBuf::from(format!(r"C:\Users\Alice\.claude\skills\skill-{position}")),
-        target_path: PathBuf::from(format!(r"C:\Repositories\dotfiles\claude\mods\{position}")),
-    }));
-    let parameters = command_line_parameters(&batch, Path::new(r"C:\Temp\results.json")).unwrap();
+fn a_command_line_is_accepted_at(length: usize) -> bool {
+    let executable = r"C:\configurator.exe";
+    let parameters = "a".repeat(length - executable.len() - " ".len());
+    within_the_longest_command_line(Path::new(executable), &parameters).is_ok()
+}
 
-    assert!(
-        within_the_longest_command_line(Path::new(r"C:\configurator.exe"), &parameters).is_err()
-    );
+#[cfg(target_family = "windows")]
+proptest! {
+    #[test]
+    fn a_batch_is_refused_rather_than_split_once_its_command_line_is_longer_than_windows_accepts(
+        length in 20_usize..61_000,
+    ) {
+        prop_assert_eq!(a_command_line_is_accepted_at(length), length <= 30_426);
+    }
 }
 
 #[cfg(target_family = "windows")]
 #[test]
-fn a_batch_within_what_a_command_line_accepts_is_let_through() {
-    let parameters = command_line_parameters(
-        &a_batch_of_awkward_paths(),
-        Path::new(r"C:\Temp\results.json"),
-    )
-    .unwrap();
+fn a_command_line_as_long_as_windows_accepts_is_let_through() {
+    assert!(a_command_line_is_accepted_at(30_426));
+}
 
-    assert!(
-        within_the_longest_command_line(Path::new(r"C:\configurator.exe"), &parameters).is_ok()
-    );
+#[cfg(target_family = "windows")]
+#[test]
+fn a_command_line_one_character_longer_than_windows_accepts_is_refused() {
+    assert!(!a_command_line_is_accepted_at(30_427));
 }
