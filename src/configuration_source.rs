@@ -287,23 +287,19 @@ pub enum EnvironmentFailure {
 impl Display for EnvironmentFailure {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            EnvironmentFailure::GitHubFetch { path, failure } => {
-                write!(formatter, "Could not read {path}")?;
-                write_causes(formatter, failure)
-            }
-            EnvironmentFailure::LocalRead { path, failure } => {
-                write!(formatter, "Could not read {}", path.display())?;
-                write_causes(formatter, failure)
-            }
+            EnvironmentFailure::GitHubFetch { path, failure } => write!(
+                formatter,
+                "Could not read {path}: {}",
+                github::told_with_causes(failure)
+            ),
+            EnvironmentFailure::LocalRead { path, failure } => write!(
+                formatter,
+                "Could not read {}: {}",
+                path.display(),
+                github::told_with_causes(failure)
+            ),
         }
     }
-}
-
-fn write_causes(
-    formatter: &mut Formatter<'_>,
-    failure: &(dyn std::error::Error + 'static),
-) -> std::fmt::Result {
-    anyhow::Chain::new(failure).try_for_each(|cause| write!(formatter, ": {cause}"))
 }
 
 impl std::error::Error for EnvironmentFailure {}
