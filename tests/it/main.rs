@@ -6,6 +6,7 @@ mod declarations;
 mod fake_machine;
 
 mod apply_lock;
+mod applying;
 mod build_stage;
 #[cfg(target_family = "windows")]
 mod cargo_binaries_first;

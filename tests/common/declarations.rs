@@ -5,16 +5,21 @@
 use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,
+        repositories_root_path,
     },
     cargo_workspace::Fingerprint,
     configuration::{
         Application, ApplicationName, ApplicationSource, ArchiveEntry, AssetPattern,
-        BUILD_GENERATION, BinaryName, CargoPackage, CargoSource, CargoWorkspace, Configuration,
-        ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName, GitHubRepository, Host,
-        Installer, Labels, LinkSource, MachineClass, MachineManifest, Migration, Package,
-        PackageCurrency, PackageName, PresenceCheck, RecordedSource, ReleasedBinary,
-        RenderedManifest, RepositoryName, Resource, Selector, SlotsPerBank, Symlink, Version,
-        VersionWord, WingetPackage, WithinTheRepository,
+        BUILD_GENERATION, BinaryName, CargoPackage, CargoSource, CargoWorkspace, ClaudeMcpServer,
+        Configuration, ConfigurationName, CrateVersion, DartPackage, DartReference, DartSource,
+        DeclaredNotice, DotnetToolPackage, DotnetToolVersion, EnvironmentVariable,
+        EstateDeclaration, EstateName, GitHubRepository, Host, Installer, Labels, LinkSource,
+        MachineClass, MachineManifest, McpScope, McpServerName, Migration, Package,
+        PackageCurrency, PackageName, PathInRepository, PresenceCheck, RecordedSource,
+        Registration, ReleasedBinary, RenderedManifest, RepositoryName, Resource,
+        SearchPathDirectory, SearchPathEntry, Selector, SlotsPerBank, Symlink, UvToolPackage,
+        UvToolVersion, Variable, VariableName, VariableValue, Version, VersionWord, WingetPackage,
+        WithinTheRepository,
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
@@ -393,8 +398,203 @@ pub fn winget_package(id: &str) -> Resource {
     }))
 }
 
+pub fn winget_package_at(id: &str, version: &str) -> Resource {
+    Resource::Package(Package::Winget(WingetPackage {
+        id: id.into(),
+        version: PackageCurrency::Exactly(version.into()),
+    }))
+}
+
+pub fn uv_tool(name: &str) -> Resource {
+    uv_tool_kept_at(name, PackageCurrency::Latest)
+}
+
+pub fn uv_tool_at(name: &str, version: &str) -> Resource {
+    uv_tool_kept_at(
+        name,
+        PackageCurrency::Exactly(UvToolVersion::from(version.to_owned())),
+    )
+}
+
+fn uv_tool_kept_at(name: &str, version: PackageCurrency<UvToolVersion>) -> Resource {
+    Resource::Package(Package::UvTool(UvToolPackage {
+        name: name.to_owned().into(),
+        python: None,
+        version,
+    }))
+}
+
+pub fn dotnet_tool(id: &str) -> Resource {
+    dotnet_tool_kept_at(id, PackageCurrency::Latest)
+}
+
+pub fn dotnet_tool_at(id: &str, version: &str) -> Resource {
+    dotnet_tool_kept_at(id, PackageCurrency::Exactly(dotnet_version(version)))
+}
+
+fn dotnet_tool_kept_at(id: &str, version: PackageCurrency<DotnetToolVersion>) -> Resource {
+    Resource::Package(Package::DotnetTool(DotnetToolPackage {
+        id: id.to_owned().into(),
+        version,
+    }))
+}
+
+pub fn dotnet_version(version: &str) -> DotnetToolVersion {
+    DotnetToolVersion::try_from(version).expect("a version")
+}
+
+pub fn cargo_package_at(crate_name: &str, version: &str) -> Resource {
+    Resource::Package(Package::Cargo(CargoPackage {
+        crate_name: package(crate_name),
+        source: CargoSource::Registry {
+            version: PackageCurrency::Exactly(crate_version(version)),
+        },
+    }))
+}
+
+pub fn crate_version(version: &str) -> CrateVersion {
+    CrateVersion::try_from(version).expect("a version")
+}
+
+pub fn coderabbit_findings() -> DartPackage {
+    DartPackage {
+        name: "coderabbit_findings".to_owned().into(),
+        source: DartSource::Git {
+            url: "https://github.com/Alice/dotfiles.git".to_owned().into(),
+            path: "tools/coderabbit-findings".to_owned().into(),
+            reference: DartReference::from("main"),
+        },
+    }
+}
+
+pub fn serena() -> ClaudeMcpServer {
+    ClaudeMcpServer {
+        name: McpServerName::from("serena"),
+        scope: McpScope::User,
+        command: "serena".to_owned(),
+        args: vec!["start-mcp-server".to_owned()],
+        environment: BTreeMap::from([("MCP_LOG_LEVEL".to_owned(), "info".to_owned())]),
+    }
+}
+
+pub fn serena_started_for_an_ide() -> ClaudeMcpServer {
+    ClaudeMcpServer {
+        args: ["start-mcp-server", "--context", "ide"]
+            .map(str::to_owned)
+            .to_vec(),
+        ..serena()
+    }
+}
+
+pub fn claude_registration(server: ClaudeMcpServer) -> Resource {
+    Resource::Registration(Registration::ClaudeMcpServer(server))
+}
+
+pub fn variable_named(name: &str) -> VariableName {
+    VariableName::try_from(name).expect("a name a configuration may set")
+}
+
+pub fn environment_variable(name: &str, value: &str) -> Resource {
+    Resource::EnvironmentVariable(EnvironmentVariable::Variable(Variable {
+        name: variable_named(name),
+        value: VariableValue::from(value),
+    }))
+}
+
+pub fn search_path_entry(directory: SearchPathDirectory) -> Resource {
+    Resource::EnvironmentVariable(EnvironmentVariable::SearchPathEntry(SearchPathEntry {
+        directory,
+    }))
+}
+
+pub fn search_path_entry_under_home(path: &str) -> Resource {
+    search_path_entry(SearchPathDirectory::Home {
+        path: PathBuf::from(path),
+    })
+}
+
+pub fn repository(owner_and_name: &str) -> Resource {
+    Resource::Repository(named_repository(owner_and_name).into())
+}
+
+pub fn symlink_from_a_declared_repository(
+    owner_and_name: &str,
+    path: &str,
+    link_path: &str,
+) -> Resource {
+    Resource::Symlink(Symlink {
+        source: LinkSource::DeclaredRepository(PathInRepository {
+            repository: named_repository(owner_and_name),
+            path: WithinTheRepository::try_from(PathBuf::from(path))
+                .expect("a path within the repository"),
+        }),
+        link_path: PathBuf::from(link_path),
+    })
+}
+
+pub fn clone_directory_of(owner_and_name: &str) -> PathBuf {
+    let repository = named_repository(owner_and_name);
+    let estate = match repository.owner.as_declared() {
+        "Employer" | "Vendor" => "work",
+        _ => "personal",
+    };
+    repositories_root_path()
+        .join(estate)
+        .join(repository.repository.as_ref())
+}
+
+pub const WORKSPACE_REVISION: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
+pub const EARLIER_WORKSPACE_REVISION: &str = "1b9e0c1d2f3a4b5c6d7e8f90a1b2c3d4e5f60718";
+pub const UNKNOWN_REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
+pub const HELD_NOW: &str = "what the workspace holds now";
+pub const HELD_BEFORE: &str = "what the workspace held before";
+
+pub fn building_the_dotfiles_workspace(resources: Vec<Resource>) -> DesiredState {
+    declaring(resources, vec![CargoWorkspace::from(dotfiles_repository())])
+}
+
+pub fn hold_the_workspace(machine: &FakeMachine, crate_names: &[&str]) {
+    let members: Vec<(&str, &str)> = crate_names.iter().map(|name| (*name, HELD_NOW)).collect();
+    machine.hold_cargo_workspace(
+        dotfiles_repository_path(),
+        workspace_at(WORKSPACE_REVISION, &members),
+    );
+}
+
+pub fn machine_with_the_workspace_cloned(crate_names: &[&str]) -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.clone_dotfiles_repository();
+    hold_the_workspace(&machine, crate_names);
+    machine
+}
+
+pub fn hold_a_binary_built_from(machine: &FakeMachine, binary: &str, revision: &str) {
+    machine.hold_cargo_binary(binary, format!("{binary} {revision}\n"));
+}
+
+pub fn hold_a_binary_an_earlier_build_left(machine: &FakeMachine, binary: &str) {
+    machine.hold_commit_in_clone(
+        dotfiles_repository_path(),
+        commit(EARLIER_WORKSPACE_REVISION),
+    );
+    hold_a_binary_built_from(machine, binary, EARLIER_WORKSPACE_REVISION);
+}
+
+pub fn hold_cargos_record_of(
+    machine: &FakeMachine,
+    crate_name: &str,
+    installed_from: &GitHubRepository,
+) {
+    machine.hold_install_record(
+        &package(crate_name),
+        installed_from,
+        &commit(WORKSPACE_REVISION),
+        &[BinaryName::try_from(crate_name).expect("a binary name")],
+    );
+}
+
 pub fn content_held_now() -> Fingerprint {
-    content_named("what the workspace holds now")
+    content_named(HELD_NOW)
 }
 
 pub fn content_named(content: &str) -> Fingerprint {
