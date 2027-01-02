@@ -1,5 +1,5 @@
 ---
-status: accepted, with two readable-ownership exceptions — the binary a workspace member stops declaring, which [ADR 0046](0046-each-binary-is-its-own-record-of-the-commit-it-was-built-from.md) records, and a dangling link beside a declared one, whose target lies beneath an applied configuration's repository and which no entry declares
+status: accepted, with three readable-ownership exceptions — the binary a workspace member stops declaring, which [ADR 0046](0046-each-binary-is-its-own-record-of-the-commit-it-was-built-from.md) records, a dangling link beside a declared one, whose target lies beneath an applied configuration's repository and which no entry declares, and a link into the source directory of directory links whose target holds no marker, which [ADR 0063](0063-the-links-to-a-directorys-marked-folders-are-resolved-from-it.md) records
 ---
 
 # Convergence is additive

@@ -12,7 +12,10 @@ use {
         WithinTheRepository,
     },
     dotfiles_configurator::{
-        convergence::{ChangeSet, Impediment, marked_folders::MarkedFolders},
+        convergence::{
+            ChangeSet, Impediment, UndecidedRemoval, Withdrawal,
+            marked_folders::{MarkedFolders, Standing},
+        },
         desired_state::{ChangeSetResource, ConflictingClaims},
         machine::local::LocalMachine,
         reporting::RunKind,
@@ -259,6 +262,156 @@ async fn a_source_directory_the_repository_does_not_hold_blocks_its_links_and_ke
     assert_eq!(change_set.withdrawals, []);
 }
 
+async fn withdrawn_from(machine: &FakeMachine, beside: Vec<Resource>) -> Vec<Withdrawal> {
+    let resources = [vec![mods_linked_into_skills()], beside].concat();
+    planned(&declaring(resources, Vec::new()), machine)
+        .await
+        .withdrawals
+}
+
+#[tokio::test]
+async fn a_link_to_a_folder_that_lost_its_marker_is_removed_and_one_to_a_folder_that_kept_it_stays()
+{
+    let machine = FakeMachine::default();
+    hold_mod(&machine, "tracker");
+    hold_folder(&machine, "retired");
+    machine.holds_path(&mods().join("retired").join("node_modules"));
+    hold_link_to(&machine, "tracker");
+    hold_link_to(&machine, "retired");
+
+    let withdrawn = withdrawn_from(&machine, Vec::new()).await;
+    enacted(
+        &declaring(vec![mods_linked_into_skills()], Vec::new()),
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
+
+    assert_eq!(
+        withdrawn,
+        [Withdrawal::UnlinkUnmarked {
+            link_path: skills().join("retired"),
+            target: mods().join("retired"),
+            marker: PathBuf::from(MARKER),
+        }]
+    );
+    assert_eq!(
+        ["tracker", "retired"].map(|name| machine.link_at(&skills().join(name))),
+        [Some(mods().join("tracker")), None]
+    );
+}
+
+#[tokio::test]
+async fn the_link_to_the_last_folder_is_removed_once_that_folder_is_gone() {
+    let machine = FakeMachine::default();
+    machine.holds_path(&mods());
+    hold_link_to(&machine, "tracker");
+
+    assert_eq!(
+        withdrawn_from(&machine, Vec::new()).await,
+        [Withdrawal::Unlink {
+            link_path: skills().join("tracker"),
+            target: mods().join("tracker"),
+            repository: dotfiles_repository_path(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_link_whose_target_lies_outside_the_source_directory_is_left_alone() {
+    let machine = FakeMachine::default();
+    hold_mod(&machine, "tracker");
+    machine.add_link(
+        skills().join("gone-elsewhere"),
+        dotfiles_repository_path().join("claude").join("gone"),
+    );
+    machine.add_link(skills().join("whole"), mods());
+    machine.holds_path(&skills().join("her-own-skill"));
+
+    assert_eq!(withdrawn_from(&machine, Vec::new()).await, []);
+}
+
+#[tokio::test]
+async fn a_link_to_a_folder_whose_marker_could_not_be_read_is_kept() {
+    let machine = FakeMachine::default();
+    hold_folder(&machine, "tracker");
+    let beside_the_marker = mods().join("tracker").join(".claude-plugin");
+    machine.holds_path(&beside_the_marker);
+    hold_link_to(&machine, "tracker");
+
+    let judged = withdrawn_from(&machine, Vec::new()).await.len();
+    machine.make_directory_unreadable(beside_the_marker);
+    let unjudged = withdrawn_from(&machine, Vec::new()).await;
+
+    assert_eq!((judged, unjudged), (1, Vec::new()));
+}
+
+#[tokio::test]
+async fn a_dead_link_to_a_folder_is_kept_beside_a_declared_link_while_the_folders_cannot_be_listed()
+{
+    let machine = FakeMachine::default();
+    machine.holds_path(&dotfiles_repository_path().join("plugin"));
+    machine.holds_path(&mods());
+    hold_link_to(&machine, "tracker");
+    let beside = || vec![link("plugin", ".claude/skills/dotfiles")];
+
+    let listed = withdrawn_from(&machine, beside()).await.len();
+    machine.make_directory_unreadable(mods());
+    let unlisted = withdrawn_from(&machine, beside()).await;
+
+    assert_eq!((listed, unlisted), (1, Vec::new()));
+}
+
+#[tokio::test]
+async fn a_folders_link_that_leads_somewhere_gone_is_repointed_and_never_removed() {
+    let machine = FakeMachine::default();
+    hold_mod(&machine, "tracker");
+    machine.holds_path(&dotfiles_repository_path().join("plugin"));
+    machine.add_link(
+        skills().join("tracker"),
+        dotfiles_repository_path().join("old-mods").join("tracker"),
+    );
+
+    let change_set = planned(
+        &declaring(
+            vec![
+                mods_linked_into_skills(),
+                link("plugin", ".claude/skills/dotfiles"),
+            ],
+            Vec::new(),
+        ),
+        &machine,
+    )
+    .await;
+
+    assert_eq!(change_set.withdrawals, []);
+    assert!(
+        to_change(&change_set).contains(&".claude/skills/tracker".to_owned()),
+        "{change_set}"
+    );
+}
+
+#[tokio::test]
+async fn a_link_directory_that_cannot_be_listed_is_named_once_as_leaving_its_links_undecided() {
+    let machine = FakeMachine::default();
+    hold_mod(&machine, "tracker");
+    machine.holds_path(&dotfiles_repository_path().join("plugin"));
+    machine.make_directory_unreadable(skills());
+
+    for beside in [Vec::new(), vec![link("plugin", ".claude/skills/dotfiles")]] {
+        let resources = [vec![mods_linked_into_skills()], beside].concat();
+        let change_set = planned(&declaring(resources, Vec::new()), &machine).await;
+
+        assert!(
+            matches!(
+                change_set.undecided.as_slice(),
+                [UndecidedRemoval::LinksUnread(failure)] if failure.path == skills()
+            ),
+            "{change_set}"
+        );
+    }
+}
+
 #[test]
 fn only_a_folder_holding_the_marker_is_found_among_what_a_real_directory_holds() {
     let directory = tempfile::tempdir().expect("a directory");
@@ -276,12 +429,30 @@ fn only_a_folder_holding_the_marker_is_found_among_what_a_real_directory_holds()
     )
     .expect("a machine");
 
-    let found = MarkedFolders {
-        source_directory,
+    let folders = MarkedFolders {
+        source_directory: source_directory.clone(),
         marker: PathBuf::from(MARKER),
-    }
-    .names(&machine)
-    .expect("a directory that can be listed");
+    };
+    let standings = ["tracker", "half", "tests", "README.md", "gone"].map(|name| {
+        folders
+            .standing_of(&source_directory.join(name), &machine)
+            .expect("a target that can be judged")
+    });
 
-    assert_eq!(found, BTreeSet::from([PathBuf::from("tracker")]));
+    assert_eq!(
+        folders
+            .names(&machine)
+            .expect("a directory that can be listed"),
+        BTreeSet::from([PathBuf::from("tracker")])
+    );
+    assert_eq!(
+        standings,
+        [
+            Standing::Marked,
+            Standing::Unmarked,
+            Standing::Unmarked,
+            Standing::NotAFolder,
+            Standing::Gone,
+        ]
+    );
 }

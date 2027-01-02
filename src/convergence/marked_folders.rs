@@ -1,11 +1,16 @@
 use {
     crate::{
-        desired_state::ResolvedResource,
+        convergence::{
+            SourceReadings,
+            attribution::Decided,
+            withdrawal::{UndecidedRemoval, Withdrawal, undeclared_links},
+        },
+        desired_state::{DesiredState, ResolvedResource},
         machine::{FileReadFailure, ReadMachine},
     },
     configuration::Resource,
     std::{
-        collections::BTreeSet,
+        collections::{BTreeMap, BTreeSet},
         io::{self, ErrorKind},
         path::{Path, PathBuf},
     },
@@ -78,6 +83,104 @@ impl MarkedFolders {
             false => Standing::Unmarked,
         })
     }
+
+    fn hold(&self, target: &Path) -> bool {
+        target != self.source_directory && target.starts_with(&self.source_directory)
+    }
+
+    fn judge(&self, link_directory: &Path, unlink: &Withdrawal) -> bool {
+        match unlink {
+            Withdrawal::Unlink {
+                link_path, target, ..
+            }
+            | Withdrawal::UnlinkUnmarked {
+                link_path, target, ..
+            } => link_path.parent() == Some(link_directory) && self.hold(target),
+            Withdrawal::Remove { .. } | Withdrawal::Untrack { .. } => false,
+        }
+    }
+
+    fn unlink_of(
+        &self,
+        link_path: PathBuf,
+        target: PathBuf,
+        files_root: &Path,
+        machine: &impl ReadMachine,
+    ) -> Result<Option<Withdrawal>, FileReadFailure> {
+        if !self.hold(&target) {
+            return Ok(None);
+        }
+        Ok(match self.standing_of(&target, machine)? {
+            Standing::Gone => Some(Withdrawal::Unlink {
+                link_path,
+                target,
+                repository: files_root.to_path_buf(),
+            }),
+            Standing::Unmarked => Some(Withdrawal::UnlinkUnmarked {
+                link_path,
+                target,
+                marker: self.marker.clone(),
+            }),
+            Standing::Marked | Standing::NotAFolder => None,
+        })
+    }
+}
+
+// ADR 0063
+pub fn judged_by_marker(
+    mut decided: Decided,
+    desired_state: &DesiredState,
+    every_link: &[PathBuf],
+    readings: &SourceReadings,
+    machine: &impl ReadMachine,
+) -> Decided {
+    let mut unread: BTreeMap<PathBuf, FileReadFailure> = BTreeMap::new();
+    for resource in &desired_state.resources {
+        let Resource::DirectoryLinks(links) = resource.declared() else {
+            continue;
+        };
+        let (Some(folders), Some(files_root)) =
+            (MarkedFolders::linked_by(resource), resource.files_root())
+        else {
+            continue;
+        };
+        let link_directory = machine.resolve_against_home(&links.link_directory);
+
+        decided
+            .withdrawals
+            .retain(|unlink| !folders.judge(&link_directory, unlink));
+        if readings.folders_linked_by(resource).is_err() {
+            continue;
+        }
+        let undeclared = undeclared_links(&BTreeSet::from([link_directory]), every_link, machine);
+        unread.extend(by_path(undeclared.unread));
+        for (link_path, target) in undeclared.links {
+            match folders.unlink_of(link_path, target, files_root, machine) {
+                Ok(unlink) => decided.withdrawals.extend(unlink),
+                Err(failure) => unread.extend(by_path([failure])),
+            }
+        }
+    }
+
+    for undecided in &decided.undecided {
+        if let UndecidedRemoval::LinksUnread(failure) = undecided {
+            unread.remove(&failure.path);
+        }
+    }
+    decided
+        .undecided
+        .extend(unread.into_values().map(UndecidedRemoval::LinksUnread));
+    decided.withdrawals.sort();
+    decided.withdrawals.dedup();
+    decided
+}
+
+fn by_path(
+    failures: impl IntoIterator<Item = FileReadFailure>,
+) -> impl Iterator<Item = (PathBuf, FileReadFailure)> {
+    failures
+        .into_iter()
+        .map(|failure| (failure.path.clone(), failure))
 }
 
 fn listed(

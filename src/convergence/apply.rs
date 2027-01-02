@@ -752,7 +752,9 @@ async fn attempt(
             .filter(|withdrawal| !attempted_withdrawals.contains(withdrawal))
             .filter(|withdrawal| match withdrawal {
                 Withdrawal::Remove { workspace, .. } => !was_deepened(workspace.directory()),
-                Withdrawal::Untrack { .. } | Withdrawal::Unlink { .. } => true,
+                Withdrawal::Untrack { .. }
+                | Withdrawal::Unlink { .. }
+                | Withdrawal::UnlinkUnmarked { .. } => true,
             })
             .collect()
     };

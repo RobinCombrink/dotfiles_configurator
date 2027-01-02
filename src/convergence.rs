@@ -505,7 +505,12 @@ pub async fn plan(
         undecided,
     } = superseded_images(machine)
         .and(planned_withdrawals(desired_state, &readings, machine))
-        .and(planned_unlinks(desired_state, machine));
+        .and(planned_unlinks(
+            desired_state,
+            &resources,
+            &readings,
+            machine,
+        ));
     notices.extend(left_behind);
 
     Ok((
@@ -594,15 +599,25 @@ fn planned_withdrawals(
 // ADR 0005
 fn planned_unlinks(
     desired_state: &DesiredState,
+    resolved: &[ChangeSetResource],
+    readings: &SourceReadings,
     machine: &impl crate::machine::ReadMachine,
 ) -> Decided {
+    let link_path_of = |resource: &ResolvedResource| match resource.declared() {
+        Resource::Symlink(symlink) => {
+            symlink_location(symlink, resource, machine).map(|(link_path, _)| link_path)
+        }
+        _ => None,
+    };
     let declared_links: Vec<PathBuf> = desired_state
         .resources
         .iter()
-        .filter_map(|resource| match resource.declared() {
-            Resource::Symlink(symlink) => {
-                symlink_location(symlink, resource, machine).map(|(link_path, _)| link_path)
-            }
+        .filter_map(link_path_of)
+        .collect();
+    let every_link: Vec<PathBuf> = resolved
+        .iter()
+        .filter_map(|resource| match resource {
+            ChangeSetResource::Declared(resource) => link_path_of(resource),
             _ => None,
         })
         .collect();
@@ -629,12 +644,8 @@ fn planned_unlinks(
         .filter_map(|link_path| link_path.parent().map(PathBuf::from))
         .collect();
 
-    dangling_links(
-        &beside_declared_links,
-        &declared_links,
-        &repositories,
-        machine,
-    )
+    let dangling = dangling_links(&beside_declared_links, &every_link, &repositories, machine);
+    marked_folders::judged_by_marker(dangling, desired_state, &every_link, readings, machine)
 }
 
 impl Display for ChangeSet {

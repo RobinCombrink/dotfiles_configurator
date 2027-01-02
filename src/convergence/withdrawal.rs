@@ -97,13 +97,19 @@ pub enum Withdrawal {
         target: PathBuf,
         repository: PathBuf,
     },
+    // ADR 0063
+    UnlinkUnmarked {
+        link_path: PathBuf,
+        target: PathBuf,
+        marker: PathBuf,
+    },
 }
 
 impl Withdrawal {
     pub fn lane(&self) -> Lane {
         match self {
             Withdrawal::Remove { .. } | Withdrawal::Untrack { .. } => Lane::Cargo,
-            Withdrawal::Unlink { .. } => Lane::Instant,
+            Withdrawal::Unlink { .. } | Withdrawal::UnlinkUnmarked { .. } => Lane::Instant,
         }
     }
 
@@ -114,7 +120,7 @@ impl Withdrawal {
                 self.lane(),
                 format!("cargo's record of {}", record.crate_name),
             ),
-            Withdrawal::Unlink { link_path, .. } => {
+            Withdrawal::Unlink { link_path, .. } | Withdrawal::UnlinkUnmarked { link_path, .. } => {
                 Entry::removal(self.lane(), link_path.display())
             }
         }
@@ -137,7 +143,9 @@ impl Withdrawal {
                     })
                     .await
             }
-            Withdrawal::Unlink { link_path, .. } => machine.remove_link(link_path),
+            Withdrawal::Unlink { link_path, .. } | Withdrawal::UnlinkUnmarked { link_path, .. } => {
+                machine.remove_link(link_path)
+            }
         }
     }
 }
@@ -170,6 +178,17 @@ impl Display for Withdrawal {
                 link_path.display(),
                 target.display(),
                 repository.display()
+            ),
+            Withdrawal::UnlinkUnmarked {
+                link_path,
+                target,
+                marker,
+            } => write!(
+                formatter,
+                "the link {}, which nothing declares and whose target {} holds no {}",
+                link_path.display(),
+                target.display(),
+                marker.display()
             ),
         }
     }

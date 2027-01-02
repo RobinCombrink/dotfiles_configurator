@@ -33,14 +33,15 @@ and a resource declaring every marked folder is what makes its absence from the 
 than a guess. Withdrawing the resource itself ends the tool's interest in its links.
 
 A marker that could not be read is not a marker that is absent, so a link whose target could not be
-judged is kept. A link into the source directory is judged by this rule alone, and never by the one
+judged is kept and reported as undecided, as is a link directory that could not be listed. A link into the source directory is judged by this rule alone, and never by the one
 that removes a dangling link beside a declared one, so nothing is removed while the source directory
 cannot be read.
 
 ## A source directory that cannot be read
 
-Where the source directory, or one folder's marker, cannot be read, the resource is blocked and the
-rest of the run goes on. Where the dotfiles repository is not cloned yet it is blocked on the clone,
+Where the repository holds no source directory, or the directory or one folder's marker cannot be
+read, the resource is blocked and the rest of the run goes on. A missing directory is not an empty
+one: read as empty, a mistyped path would remove every link. Where the dotfiles repository is not cloned yet it is blocked on the clone,
 and its links follow in the same apply.
 
 ADR 0007 refuses the whole run over a workspace it cannot read. There an unknown membership also
