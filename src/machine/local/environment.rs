@@ -13,6 +13,7 @@ use {
         local::wide::wide,
     },
     anyhow::Context,
+    configuration::names::SEARCH_PATH_NAME,
     std::{ffi::OsStr, path::PathBuf, ptr, sync::Arc},
     windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type, Value},
     windows_sys::Win32::{
@@ -24,13 +25,7 @@ use {
 };
 
 #[cfg(target_family = "windows")]
-const USER_ENVIRONMENT: &str = "Environment";
-
-#[cfg(target_family = "windows")]
-const MACHINE_ENVIRONMENT: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
-
-#[cfg(target_family = "windows")]
-const SEARCH_PATH: &str = "Path";
+const ENVIRONMENT_SETTINGS_AREA: &str = "Environment";
 
 #[cfg(target_family = "windows")]
 pub(super) const VALUE_NOT_FOUND: i32 = 0x8007_0002u32 as i32; // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
@@ -56,7 +51,7 @@ pub fn read_machine_search_path() -> Result<MachineSearchPath, RegistryReadFailu
 #[cfg(target_family = "windows")]
 pub fn put_first_on_machine_search_path(directory: &Path) -> Result<()> {
     let fronted = LOCAL_MACHINE
-        .create(MACHINE_ENVIRONMENT)
+        .create(RegistryKey::MachineEnvironment.subkey())
         .and_then(|key| fronted_in(&key, directory))
         .map_err(|failure| std::io::Error::from_raw_os_error(os_error_within(failure.code().0)))
         .with_context(|| {
@@ -90,7 +85,7 @@ fn os_error_within(result: i32) -> i32 {
 
 #[cfg(target_family = "windows")]
 fn fronted_in(key: &Key, directory: &Path) -> windows_registry::Result<Fronted> {
-    let (kind, raw) = match key.get_value(SEARCH_PATH) {
+    let (kind, raw) = match key.get_value(SEARCH_PATH_NAME) {
         Ok(value) => (value.ty(), String::try_from(value)?),
         Err(error) if error.code().0 == VALUE_NOT_FOUND => (Type::ExpandString, String::new()),
         Err(error) => return Err(error),
@@ -102,7 +97,7 @@ fn fronted_in(key: &Key, directory: &Path) -> windows_registry::Result<Fronted> 
     }
     let mut written = Value::from(fronted.as_str());
     written.set_ty(kind);
-    key.set_value(SEARCH_PATH, &written)?;
+    key.set_value(SEARCH_PATH_NAME, &written)?;
     Ok(Fronted::Written)
 }
 
@@ -145,7 +140,7 @@ fn set_as((kind, text): (Type, String)) -> SetVariable {
 #[cfg(target_family = "windows")]
 pub fn put_on_search_path(directory: &Path) -> Result<()> {
     let key = CURRENT_USER
-        .create(USER_ENVIRONMENT)
+        .create(RegistryKey::UserEnvironment.subkey())
         .context("Could not open the user's environment key to write")?;
     carried_in(&key, directory)
         .with_context(|| format!("Could not put {} on the search path", directory.display()))?;
@@ -156,20 +151,20 @@ pub fn put_on_search_path(directory: &Path) -> Result<()> {
 
 #[cfg(target_family = "windows")]
 fn carried_in(key: &Key, directory: &Path) -> windows_registry::Result<()> {
-    let (kind, raw) = match stored(key, SEARCH_PATH)? {
+    let (kind, raw) = match stored(key, SEARCH_PATH_NAME)? {
         Some(value) => (value.ty(), String::try_from(value)?),
         None => (Type::ExpandString, String::new()),
     };
 
     let mut written = Value::from(carrying(&raw, directory).as_str());
     written.set_ty(kind);
-    key.set_value(SEARCH_PATH, &written)
+    key.set_value(SEARCH_PATH_NAME, &written)
 }
 
 #[cfg(target_family = "windows")]
 pub fn set_variable(name: &VariableName, value: &VariableValue) -> Result<()> {
     let key = CURRENT_USER
-        .create(USER_ENVIRONMENT)
+        .create(RegistryKey::UserEnvironment.subkey())
         .context("Could not open the user's environment key to write")?;
     set_in(&key, name, value).with_context(|| format!("Could not set {name}"))?;
 
@@ -187,11 +182,11 @@ fn set_in(key: &Key, name: &VariableName, value: &VariableValue) -> windows_regi
 
 #[cfg(target_family = "windows")]
 fn opened(key: RegistryKey) -> Result<Key, RegistryReadFailure> {
-    let (hive, path) = match key {
-        RegistryKey::UserEnvironment => (CURRENT_USER, USER_ENVIRONMENT),
-        RegistryKey::MachineEnvironment => (LOCAL_MACHINE, MACHINE_ENVIRONMENT),
+    let hive = match key {
+        RegistryKey::UserEnvironment => CURRENT_USER,
+        RegistryKey::MachineEnvironment => LOCAL_MACHINE,
     };
-    hive.open(path)
+    hive.open(key.subkey())
         .map_err(|error| RegistryReadFailure::KeyUnopened {
             key,
             error: Arc::new(error),
@@ -281,26 +276,22 @@ fn expanded(entry: &str) -> String {
 
 #[cfg(target_family = "windows")]
 fn broadcast_environment_change() {
-    let key = wide(OsStr::new(USER_ENVIRONMENT));
+    let area = wide(OsStr::new(ENVIRONMENT_SETTINGS_AREA));
 
-    // SAFETY: key is NUL-terminated and outlives the call, which the timeout bounds. The
+    // SAFETY: area is NUL-terminated and outlives the call, which the timeout bounds. The
     // result is not read, so a null pointer is passed for it.
     unsafe {
         SendMessageTimeoutW(
             HWND_BROADCAST,
             WM_SETTINGCHANGE,
             0,
-            key.as_ptr() as isize,
+            area.as_ptr() as isize,
             SMTO_ABORTIFHUNG,
             BROADCAST_TIMEOUT,
             ptr::null_mut(),
         );
     }
 }
-
-#[cfg(target_family = "unix")]
-const REFUSAL: &str =
-    "An environment variable is held in the Windows registry, and this machine has none";
 
 #[cfg(target_family = "unix")]
 pub fn read_search_path() -> Result<SearchPathReading, RegistryReadFailure> {
@@ -319,12 +310,12 @@ pub fn read_variable(_name: &VariableName) -> Result<Option<SetVariable>, Regist
 
 #[cfg(target_family = "unix")]
 pub fn put_on_search_path(_directory: &Path) -> Result<()> {
-    anyhow::bail!("{REFUSAL}")
+    Err(RegistryReadFailure::NoRegistry.into())
 }
 
 #[cfg(target_family = "unix")]
 pub fn set_variable(_name: &VariableName, _value: &VariableValue) -> Result<()> {
-    anyhow::bail!("{REFUSAL}")
+    Err(RegistryReadFailure::NoRegistry.into())
 }
 
 #[cfg(all(test, target_family = "windows"))]

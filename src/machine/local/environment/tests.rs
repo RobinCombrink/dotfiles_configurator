@@ -44,12 +44,12 @@ impl ThrowawayKey {
         let throwaway = Self::of(test);
         let mut value = Value::from(text);
         value.set_ty(kind);
-        throwaway.key.set_value(SEARCH_PATH, &value).unwrap();
+        throwaway.key.set_value(SEARCH_PATH_NAME, &value).unwrap();
         throwaway
     }
 
     fn search_path(&self) -> (Type, String) {
-        let value = self.key.get_value(SEARCH_PATH).unwrap();
+        let value = self.key.get_value(SEARCH_PATH_NAME).unwrap();
         (value.ty(), String::try_from(value).unwrap())
     }
 }

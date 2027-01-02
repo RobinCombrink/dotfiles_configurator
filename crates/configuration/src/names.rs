@@ -513,7 +513,7 @@ pub struct VariableName(String);
 
 compared_without_case!(VariableName);
 
-const SEARCH_PATH_NAME: &str = "Path";
+pub const SEARCH_PATH_NAME: &str = "Path";
 
 impl TryFrom<String> for VariableName {
     type Error = String;

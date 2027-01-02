@@ -1,6 +1,6 @@
 #[cfg(target_family = "windows")]
 use {
-    configuration::VariableName,
+    configuration::{VariableName, names::SEARCH_PATH_NAME},
     std::{fmt::Display, sync::Arc},
 };
 use {
@@ -53,14 +53,28 @@ pub enum RegistryKey {
 }
 
 #[cfg(target_family = "windows")]
+impl RegistryKey {
+    pub fn subkey(self) -> &'static str {
+        match self {
+            RegistryKey::UserEnvironment => "Environment",
+            RegistryKey::MachineEnvironment => {
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+            }
+        }
+    }
+
+    fn hive_name(self) -> &'static str {
+        match self {
+            RegistryKey::UserEnvironment => "HKEY_CURRENT_USER",
+            RegistryKey::MachineEnvironment => "HKEY_LOCAL_MACHINE",
+        }
+    }
+}
+
+#[cfg(target_family = "windows")]
 impl Display for RegistryKey {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            RegistryKey::UserEnvironment => r"HKEY_CURRENT_USER\Environment",
-            RegistryKey::MachineEnvironment => {
-                r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
-            }
-        })
+        write!(formatter, r"{}\{}", self.hive_name(), self.subkey())
     }
 }
 
@@ -75,7 +89,7 @@ pub enum RegistryValueName {
 impl Display for RegistryValueName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RegistryValueName::SearchPath => formatter.write_str("Path"),
+            RegistryValueName::SearchPath => formatter.write_str(SEARCH_PATH_NAME),
             RegistryValueName::Variable(name) => Display::fmt(name, formatter),
         }
     }
