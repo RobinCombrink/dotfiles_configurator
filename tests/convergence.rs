@@ -20,7 +20,8 @@ use {
     },
     cucumber::{World, given, then, when},
     declarations::{
-        CapturedScreen, content_named, dotfiles_repository, manifest_for, named_repository, plan,
+        CapturedScreen, application_checked_by, application_found_by_its_name_on_the_path,
+        content_named, dotfiles_repository, manifest_for, named_repository, plan,
         read_from_alice_and_her_employer, read_out_of_a_checkout,
         read_out_of_the_dotfiles_repository, rendered, reporting_its_version_in_the_second_word,
     },
@@ -30,9 +31,8 @@ use {
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::{Asking, Confirm, Confirmation, Operator},
         convergence::{
-            ApplyOutcome, ChangeSet, DriftReason, Finding, HeldReason, Impediment,
-            UnreadableReason,
-            apply::{Enactment, FailureReason, apply},
+            ApplyOutcome, ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
+            apply::{Enactment, apply},
             assess::{ServerDifference, WantedVersion},
             member_currency::{BinaryDrift, CopyDrift, SearchPathFinding},
             source_reading::ReadFailure,
@@ -41,8 +41,7 @@ use {
         desired_state::{ChangeSetResource, DesiredState},
         ending::Convergence,
         machine::{
-            CommandOutput, ElevatedWork, Exited, FailedExit, OsError, ReadInvocation, ReadMachine,
-            WriteMachine,
+            CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
             environment_reading::SetVariable,
             release_reading::{ReleaseAsset, ReleaseReading},
@@ -57,8 +56,8 @@ use {
     estates::ReadAnswer,
     fake_machine::{
         CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, Checkout, FakeMachine,
-        LauncherCopy, PRIVILEGE_NOT_HELD, TipStanding, dotfiles_repository_path, filesystem_root,
-        repositories_root, repositories_root_path,
+        LauncherCopy, TipStanding, dotfiles_repository_path, filesystem_root, repositories_root,
+        repositories_root_path,
     },
     git_names::Commit,
     machine_manifest_document::SlotsPerBank,
@@ -352,26 +351,6 @@ impl Confirm for Answering {
             Answer::Alice(confirmation) => *confirmation,
         }
     }
-}
-
-fn application_found_by_its_name_on_the_path(name: &str) -> Application {
-    application_checked_by(
-        name,
-        PresenceCheck::CommandOnPath {
-            command: name.to_owned(),
-        },
-    )
-}
-
-fn application_checked_by(name: &str, presence_check: PresenceCheck) -> Application {
-    Application::Installer(Installer {
-        name: ApplicationName::from(name),
-        source: ApplicationSource::Uri {
-            uri: Url::parse("https://example.invalid/installer.exe").unwrap(),
-            installer_file_name: format!("{name}.exe"),
-        },
-        presence_check,
-    })
 }
 
 fn application_installed_from_a_release_of(name: &str, owner_and_name: &str) -> Application {
@@ -2404,72 +2383,6 @@ fn an_earlier_run_superseded_the_configurator(world: &mut MachineWorld) {
 #[then(expr = "{int} resource(s) is/are reported as held")]
 fn resources_reported_as_held(world: &mut MachineWorld, expected: usize) {
     assert_eq!(world.outcome().work.held.len(), expected);
-}
-
-#[given(expr = "Alice's machine refuses links for want of a privilege")]
-fn machine_refuses_links(world: &mut MachineWorld) {
-    world.machine.refuse_links_for_want_of_a_privilege();
-}
-
-#[given(regex = r"^the installer for (.+) demands elevation on Alice's machine$")]
-fn installer_demands_elevation(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .make_installer_demand_elevation(&ApplicationName::from(name.as_str()));
-}
-
-#[given(expr = "Alice allows elevation when asked")]
-fn alice_allows_elevation(world: &mut MachineWorld) {
-    world.machine.allow_elevation();
-}
-
-#[given(expr = "Alice declines elevation when asked")]
-fn alice_declines_elevation(world: &mut MachineWorld) {
-    world.machine.decline_elevation();
-}
-
-#[given(expr = "Alice's apply is already elevated")]
-fn apply_is_already_elevated(world: &mut MachineWorld) {
-    world.machine.start_the_apply_elevated();
-}
-
-#[then(expr = "Alice was asked for elevation {int} time(s)")]
-fn alice_was_asked_for_elevation(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.machine.elevation_prompts(), expected);
-}
-
-#[then(expr = "Alice's run fails the link {string} with the privilege it was refused")]
-fn the_run_fails_a_link_refused_a_privilege(world: &mut MachineWorld, name: String) {
-    let refused: Vec<OsError> = world
-        .outcome()
-        .work
-        .failed
-        .iter()
-        .filter(|failure| failure.resource.name() == name)
-        .filter_map(|failure| match &failure.reason {
-            FailureReason::Refused(refusal) => match refusal.work() {
-                ElevatedWork::Link { .. } => Some(refusal.os_error()),
-                _ => None,
-            },
-            FailureReason::Error(_) => None,
-        })
-        .collect();
-
-    assert_eq!(refused, vec![PRIVILEGE_NOT_HELD]);
-}
-
-#[then(expr = "Alice's run holds {string} because elevation was declined")]
-fn the_run_holds_an_entry_for_declined_elevation(world: &mut MachineWorld, name: String) {
-    let reasons: Vec<&HeldReason> = world
-        .outcome()
-        .work
-        .held
-        .iter()
-        .filter(|held| held.resource.name() == name)
-        .map(|held| &held.reason)
-        .collect();
-
-    assert_eq!(reasons, vec![&HeldReason::ElevationDeclined]);
 }
 
 #[then(expr = "{int} binary/binaries is/are superseded on Alice's machine")]

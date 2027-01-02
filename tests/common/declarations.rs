@@ -8,11 +8,12 @@ use {
     },
     cargo_workspace::Fingerprint,
     configuration::{
-        ArchiveEntry, AssetPattern, BUILD_GENERATION, BinaryName, CargoPackage, CargoSource,
-        CargoWorkspace, Configuration, ConfigurationName, DeclaredNotice, EstateDeclaration,
-        EstateName, GitHubRepository, Host, Labels, MachineClass, MachineManifest, Package,
-        PackageCurrency, PackageName, RecordedSource, ReleasedBinary, RenderedManifest,
-        RepositoryName, Resource, Selector, SlotsPerBank, VersionWord, WingetPackage,
+        Application, ApplicationName, ApplicationSource, ArchiveEntry, AssetPattern,
+        BUILD_GENERATION, BinaryName, CargoPackage, CargoSource, CargoWorkspace, Configuration,
+        ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName, GitHubRepository, Host,
+        Installer, Labels, LinkSource, MachineClass, MachineManifest, Package, PackageCurrency,
+        PackageName, PresenceCheck, RecordedSource, ReleasedBinary, RenderedManifest,
+        RepositoryName, Resource, Selector, SlotsPerBank, Symlink, VersionWord, WingetPackage,
         WithinTheRepository,
     },
     dotfiles_configurator::{
@@ -23,6 +24,7 @@ use {
         currency::SelfReplacement,
         desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
         machine::{
+            ReadMachine,
             local::git::{Credential, GitConfiguration},
             workspace_reading::{MemberReading, WorkspaceReading},
         },
@@ -36,10 +38,11 @@ use {
         hash::{DefaultHasher, Hash, Hasher},
         io::{self, Write},
         num::NonZeroUsize,
-        path::Path,
+        path::{Path, PathBuf},
         sync::{Arc, Mutex},
     },
     tempfile::TempDir,
+    url::Url,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -262,6 +265,41 @@ pub fn reporting_its_version_in_the_second_word(
         version_arguments: vec!["--version".to_owned()],
         version_word: VersionWord::from(NonZeroUsize::new(2).expect("a word position")),
     }
+}
+
+pub fn application_found_by_its_name_on_the_path(name: &str) -> Application {
+    application_checked_by(
+        name,
+        PresenceCheck::CommandOnPath {
+            command: name.to_owned(),
+        },
+    )
+}
+
+pub fn application_checked_by(name: &str, presence_check: PresenceCheck) -> Application {
+    Application::Installer(Installer {
+        name: ApplicationName::from(name),
+        source: ApplicationSource::Uri {
+            uri: Url::parse("https://example.invalid/installer.exe").expect("an address"),
+            installer_file_name: format!("{name}.exe"),
+        },
+        presence_check,
+    })
+}
+
+pub fn declared_application(name: &str) -> Resource {
+    Resource::Application(application_found_by_its_name_on_the_path(name))
+}
+
+pub fn symlink_from_the_dotfiles_repository(source_path: &str, link_path: &str) -> Resource {
+    Resource::Symlink(Symlink {
+        source: LinkSource::DotfilesRepository(PathBuf::from(source_path)),
+        link_path: PathBuf::from(link_path),
+    })
+}
+
+pub fn linked_under_home(machine: &FakeMachine, link_path: &str) -> Option<PathBuf> {
+    machine.link_at(&machine.resolve_against_home(Path::new(link_path)))
 }
 
 pub fn cargo_package(crate_name: &str) -> Resource {

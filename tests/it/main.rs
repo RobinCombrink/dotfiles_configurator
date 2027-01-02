@@ -16,6 +16,7 @@ mod dangling_links;
 mod dart_installation;
 mod dart_mirrors;
 mod declared_clone;
+mod elevating;
 mod fetched_workspaces;
 mod flutter_sdk;
 mod fresh_clone;
