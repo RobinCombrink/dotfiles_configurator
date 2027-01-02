@@ -12,11 +12,7 @@ use {
     anyhow::Result,
     configuration::{BinaryName, CrateVersion, GitHubRepository, PackageName, path_folding},
     git_names::Commit,
-    std::{
-        collections::BTreeSet,
-        fmt::Display,
-        path::{Path, PathBuf},
-    },
+    std::{collections::BTreeSet, fmt::Display, path::PathBuf},
     url::Url,
 };
 
@@ -215,35 +211,53 @@ impl Display for UndecidedRemoval {
     }
 }
 
-pub fn dangling_links<'link>(
-    declared_links: impl IntoIterator<Item = &'link Path>,
-    repositories: &BTreeSet<PathBuf>,
+#[derive(Debug, Default)]
+pub struct UndeclaredLinks {
+    pub links: Vec<(PathBuf, PathBuf)>,
+    pub unread: Vec<FileReadFailure>,
+}
+
+pub fn undeclared_links(
+    directories: &BTreeSet<PathBuf>,
+    declared_links: &[PathBuf],
     machine: &impl ReadMachine,
-) -> Decided {
-    let declared_links: Vec<&Path> = declared_links.into_iter().collect();
+) -> UndeclaredLinks {
     let declared: BTreeSet<String> = declared_links
         .iter()
         .map(|link_path| path_folding::comparable(link_path))
         .collect();
-    let directories: BTreeSet<&Path> = declared_links
-        .iter()
-        .filter_map(|link_path| link_path.parent())
-        .collect();
 
     let mut beside = Vec::new();
-    let mut undecided = Vec::new();
+    let mut unread = Vec::new();
     for directory in directories {
         match machine.directory_entries(directory) {
             Ok(entries) => beside.extend(entries),
-            Err(failure) => undecided.push(UndecidedRemoval::LinksUnread(failure)),
+            Err(failure) => unread.push(failure),
         }
     }
 
-    let mut withdrawals: Vec<Withdrawal> = beside
+    let links = beside
         .into_iter()
         .filter(|candidate| !declared.contains(&path_folding::comparable(candidate)))
         .filter_map(|link_path| {
-            let target = machine.link_target(&link_path)?;
+            machine
+                .link_target(&link_path)
+                .map(|target| (link_path, target))
+        })
+        .collect();
+    UndeclaredLinks { links, unread }
+}
+
+pub fn dangling_links(
+    directories: &BTreeSet<PathBuf>,
+    declared_links: &[PathBuf],
+    repositories: &BTreeSet<PathBuf>,
+    machine: &impl ReadMachine,
+) -> Decided {
+    let UndeclaredLinks { links, unread } = undeclared_links(directories, declared_links, machine);
+    let mut withdrawals: Vec<Withdrawal> = links
+        .into_iter()
+        .filter_map(|(link_path, target)| {
             let repository = repositories
                 .iter()
                 .find(|repository| target.starts_with(repository))?
@@ -262,7 +276,10 @@ pub fn dangling_links<'link>(
     withdrawals.dedup();
     Decided {
         withdrawals,
-        undecided,
+        undecided: unread
+            .into_iter()
+            .map(UndecidedRemoval::LinksUnread)
+            .collect(),
         ..Decided::default()
     }
 }

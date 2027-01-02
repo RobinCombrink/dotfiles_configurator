@@ -623,8 +623,14 @@ fn planned_unlinks(
         .chain(linked_into)
         .collect();
 
+    let beside_declared_links: BTreeSet<PathBuf> = declared_links
+        .iter()
+        .filter_map(|link_path| link_path.parent().map(PathBuf::from))
+        .collect();
+
     dangling_links(
-        declared_links.iter().map(PathBuf::as_path),
+        &beside_declared_links,
+        &declared_links,
         &repositories,
         machine,
     )

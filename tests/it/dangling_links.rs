@@ -4,10 +4,7 @@ use {
     },
     dotfiles_configurator::convergence::{UndecidedRemoval, Withdrawal, dangling_links},
     proptest::prelude::*,
-    std::{
-        collections::BTreeSet,
-        path::{Path, PathBuf},
-    },
+    std::{collections::BTreeSet, path::PathBuf},
 };
 
 const DIRECTORIES: usize = 3;
@@ -106,6 +103,20 @@ fn holds_a_declared_link(laid: &[Laid], directory: usize) -> bool {
         .any(|other| other.entry.declared && other.entry.directory == directory)
 }
 
+fn declared_among(laid: &[Laid]) -> Vec<PathBuf> {
+    laid.iter()
+        .filter(|laid| laid.entry.declared)
+        .map(|laid| laid.link_path.clone())
+        .collect()
+}
+
+fn directories_of(links: &[PathBuf]) -> BTreeSet<PathBuf> {
+    links
+        .iter()
+        .filter_map(|link_path| link_path.parent().map(PathBuf::from))
+        .collect()
+}
+
 proptest! {
     #[test]
     fn a_link_is_withdrawn_exactly_when_beside_a_declared_one_dangling_into_a_declared_repository_and_undeclared(
@@ -114,15 +125,12 @@ proptest! {
     ) {
         let machine = FakeMachine::default();
         let laid = lay_out(&entries, &unreadable, &machine);
-        let declared_links: Vec<&Path> = laid
-            .iter()
-            .filter(|laid| laid.entry.declared)
-            .map(|laid| laid.link_path.as_path())
-            .collect();
+        let declared_links = declared_among(&laid);
+        let directories = directories_of(&declared_links);
         let repositories = BTreeSet::from([dotfiles_repository_path()]);
 
         let withdrawn: BTreeSet<Withdrawal> =
-            dangling_links(declared_links, &repositories, &machine)
+            dangling_links(&directories, &declared_links, &repositories, &machine)
                 .withdrawals
                 .into_iter()
                 .collect();
@@ -154,14 +162,11 @@ proptest! {
     ) {
         let machine = FakeMachine::default();
         let laid = lay_out(&entries, &unreadable, &machine);
-        let declared_links: Vec<&Path> = laid
-            .iter()
-            .filter(|laid| laid.entry.declared)
-            .map(|laid| laid.link_path.as_path())
-            .collect();
+        let declared_links = declared_among(&laid);
 
         let decided = dangling_links(
-            declared_links,
+            &directories_of(&declared_links),
+            &declared_links,
             &BTreeSet::from([dotfiles_repository_path()]),
             &machine,
         );
