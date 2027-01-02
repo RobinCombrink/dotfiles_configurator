@@ -148,19 +148,34 @@ fn a_depth_past_the_deepest_git_counts_to_asks_for_the_whole_history() {
     assert_eq!(asked_for(just_short), Shallow::DepthAtRemote(just_short));
 }
 
-#[test]
-fn a_clone_that_fails_leaves_no_folder_of_its_own_and_says_each_cause_once() {
-    let root = tempfile::tempdir().expect("a directory for the clone");
-
-    let failure = cloned(
-        &file_url_of(&root.path().join("no-such-origin")),
-        &root.path().join("personal").join("notes"),
+fn a_clone_of_no_origin_beneath(root: &Path) -> CloneFailure {
+    cloned(
+        &file_url_of(&root.join("no-such-origin")),
+        &root.join("personal").join("notes"),
         CloneHistory::Whole,
         &no_git_configuration(),
     )
-    .expect_err("there is no origin");
+    .expect_err("there is no origin")
+}
 
-    assert_says_each_cause_once(&failure);
+fn a_clone_beneath_a_file(file: &Path) -> CloneFailure {
+    fs::write(file, "as Alice has it\n").expect("the directory is writable");
+
+    cloned(
+        "file:///no-such-origin",
+        &file.join("notes"),
+        CloneHistory::Whole,
+        &no_git_configuration(),
+    )
+    .expect_err("a file is in the way")
+}
+
+#[test]
+fn a_clone_that_fails_leaves_none_of_the_folders_it_made() {
+    let root = tempfile::tempdir().expect("a directory for the clone");
+
+    a_clone_of_no_origin_beneath(root.path());
+
     let left = fs::read_dir(root.path())
         .expect("the root is there")
         .count();
@@ -256,24 +271,16 @@ fn a_clone_whose_repository_cannot_be_created_leaves_an_empty_folder_that_was_th
 }
 
 #[test]
-fn a_clone_whose_folder_cannot_be_made_says_each_cause_once_and_leaves_what_is_in_the_way() {
+fn a_clone_whose_folder_cannot_be_made_leaves_what_is_in_the_way() {
     let root = tempfile::tempdir().expect("a directory for the clone");
     let in_the_way = root.path().join("alices.txt");
-    fs::write(&in_the_way, "as Alice has it\n").expect("the directory is writable");
 
-    let failure = cloned(
-        "file:///no-such-origin",
-        &in_the_way.join("notes"),
-        CloneHistory::Whole,
-        &no_git_configuration(),
-    )
-    .expect_err("a file is in the way");
+    let failure = a_clone_beneath_a_file(&in_the_way);
 
     assert!(
         matches!(failure, CloneFailure::FolderUncreated(_)),
         "{failure:?}"
     );
-    assert_says_each_cause_once(&failure);
     assert_eq!(
         fs::read_to_string(&in_the_way).expect("the file"),
         "as Alice has it\n"
@@ -281,10 +288,13 @@ fn a_clone_whose_folder_cannot_be_made_says_each_cause_once_and_leaves_what_is_i
 }
 
 #[test]
-fn a_clone_not_wholly_written_says_each_cause_once() {
+fn a_clone_that_fails_says_each_cause_once() {
     let denied = || io::Error::other("the disk said no");
+    let root = tempfile::tempdir().expect("a directory for the clones");
 
     for failure in [
+        a_clone_of_no_origin_beneath(root.path()),
+        a_clone_beneath_a_file(&root.path().join("alices.txt")),
         CloneFailure::OriginUnwritten(denied()),
         CloneFailure::PartlyCheckedOut {
             unwritten: 2,

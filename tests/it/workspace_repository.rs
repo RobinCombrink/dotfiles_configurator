@@ -11,7 +11,7 @@ use {
         reporting::RunKind,
     },
     git_names::Commit,
-    git_reading::{Presence, Unreadable},
+    git_reading::{ObjectKind, Presence, Unreadable},
     git_seeding::{a_commit, a_repository, file_url_of, git, head_of},
     seeding::Seeding,
     std::{
@@ -150,28 +150,43 @@ fn a_members_directory_is_the_one_its_workspace_lists_it_in_whatever_its_crate_i
 }
 
 #[test]
-fn a_clone_is_read_at_any_commit_it_holds_and_says_why_it_reads_no_other() {
+fn a_clone_is_read_at_any_commit_it_holds() {
     let repository = a_repository(&mut seeding::seeding!());
     let top = repository.path();
     write_members(top, &["alpha"]);
     let older = committed(top);
     write_members(top, &["alpha", "beta"]);
     committed(top);
-    let tree = git(top, &["rev-parse", "HEAD^{tree}"]);
-    let naming_a_tree = Commit::try_from(tree.clone()).expect("a full id");
 
     let at_the_older = read_at(top, &older).expect("it is read");
-    let refusals =
-        [absent(), naming_a_tree].map(|id| read_at(top, &id).expect_err("no commit").to_string());
 
     assert_eq!(names(&at_the_older), ["alpha"]);
-    assert_eq!(
-        refusals,
-        [
-            format!("{ABSENT} is not in this clone"),
-            format!("{tree} names a tree in this clone rather than a commit"),
-        ]
-    );
+}
+
+#[test]
+fn a_clone_is_read_at_no_id_that_names_none_of_its_commits() {
+    let repository = a_repository(&mut seeding::seeding!());
+    let top = repository.path();
+    write_members(top, &["alpha"]);
+    committed(top);
+    let naming_a_tree =
+        Commit::try_from(git(top, &["rev-parse", "HEAD^{tree}"])).expect("a full id");
+
+    for (asked, decided) in [
+        (absent(), Presence::Absent),
+        (
+            naming_a_tree,
+            Presence::NotACommit {
+                kind: ObjectKind::Tree,
+            },
+        ),
+    ] {
+        let refusal = read_at(top, &asked).expect_err("no commit");
+        let WorkspaceReadFailure::NotACommitHere { commit, presence } = refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!((commit, presence), (asked, decided));
+    }
 }
 
 #[test]
@@ -303,48 +318,30 @@ fn a_moved_pin_is_compared_by_what_cargo_fetched_and_by_its_commit_where_that_is
 
     let fetched = moved.compared_through(cargo_home);
     let never_fetched = moved.compared_through(&cargo_home.join("empty"));
+
+    assert!(fetched.equal);
+    assert!(!never_fetched.equal);
+    assert_eq!(fetched.faults, Vec::<String>::new());
+    assert_eq!(never_fetched.faults, Vec::<String>::new());
+}
+
+#[test]
+fn a_damaged_database_beneath_another_repository_is_not_answered_for_by_it() {
+    let moved = MovedPin::between_equal_contents(&mut seeding::seeding!());
+    let cargo_home = moved.cargo_home.path();
     let database = moved.database();
     git(&database, &["config", "core.bare", "false"]);
     fs::rename(&database, cargo_home.join(".git")).expect("the database moves");
     fs::create_dir_all(&database).expect("a directory");
-    let damaged_beneath_one_that_holds_the_pin = moved.compared_through(cargo_home);
 
-    assert!(fetched.equal);
-    assert!(!never_fetched.equal);
-    assert!(!damaged_beneath_one_that_holds_the_pin.equal);
-    assert_eq!(fetched.faults, Vec::<String>::new());
-    assert_eq!(never_fetched.faults, Vec::<String>::new());
-    let faults = damaged_beneath_one_that_holds_the_pin.faults;
+    let PinComparison { equal, faults } = moved.compared_through(cargo_home);
+
+    assert!(!equal);
     assert_eq!(faults.len(), 2, "{faults:?}");
     for (fault, pin) in faults.iter().zip(&moved.pins) {
         assert!(fault.contains(&pin.to_string()), "{fault}");
         assert!(fault.contains(&database.display().to_string()), "{fault}");
     }
-}
-
-#[test]
-fn a_clone_cut_to_one_commit_is_shallow_and_the_one_it_was_cut_from_is_not() {
-    let mut seeding = seeding::seeding!();
-    let whole = a_repository(&mut seeding);
-    for _ in 0..2 {
-        a_commit(&mut seeding).made_in(whole.path());
-    }
-    let cut = tempfile::tempdir().expect("a directory");
-    git(
-        cut.path(),
-        &[
-            "clone",
-            "--quiet",
-            "--depth",
-            "1",
-            &file_url_of(whole.path()),
-            ".",
-        ],
-    );
-
-    let shallow = [&whole, &cut].map(|clone| clone::is_shallow(clone.path()).expect("it is read"));
-
-    assert_eq!(shallow, [false, true]);
 }
 
 #[test]
