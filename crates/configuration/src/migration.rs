@@ -94,6 +94,10 @@ impl Migration {
         &self.path
     }
 
+    pub fn migrated_from(&self) -> Generation {
+        self.from
+    }
+
     pub fn contents(&self) -> &str {
         &self.rewritten
     }

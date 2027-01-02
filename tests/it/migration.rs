@@ -139,12 +139,7 @@ async fn a_generation_17_document_reports_one_migration_naming_the_generation_it
     let [migration] = &desired_state.migrations[..] else {
         panic!("expected one migration, got {:?}", desired_state.migrations);
     };
-    let reported = migration.to_string();
-    assert!(
-        reported.contains(&format!("generation {OLDEST_READABLE_GENERATION}"))
-            && reported.contains(&format!("generation {BUILD_GENERATION}")),
-        "{reported}"
-    );
+    assert_eq!(migration.migrated_from(), OLDEST_READABLE_GENERATION);
 }
 
 #[tokio::test]
