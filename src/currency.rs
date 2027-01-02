@@ -45,7 +45,7 @@ pub fn own_currency() -> ReleasedBinary {
         asset: AssetPattern::Exact(RELEASE_ASSET.to_owned()),
         entry: ArchiveEntry::try_from(RELEASED_BINARY.to_owned())
             .expect("this crate's own binary names a file"),
-        version_arguments: vec!["--version".to_owned()],
+        version_arguments: ReleasedBinary::default_version_arguments(),
         version_word: VersionWord::from(
             NonZeroUsize::new(VERSION_WORD).expect("a word position counts from one"),
         ),

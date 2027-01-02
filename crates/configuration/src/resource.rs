@@ -378,16 +378,16 @@ pub struct ReleasedBinary {
     pub repository: GitHubRepository,
     pub asset: AssetPattern,
     pub entry: ArchiveEntry,
-    #[serde(default = "default_version_arguments")]
+    #[serde(default = "ReleasedBinary::default_version_arguments")]
     pub version_arguments: Vec<String>,
     pub version_word: VersionWord,
 }
 
-fn default_version_arguments() -> Vec<String> {
-    vec!["--version".to_owned()]
-}
-
 impl ReleasedBinary {
+    pub fn default_version_arguments() -> Vec<String> {
+        vec!["--version".to_owned()]
+    }
+
     pub fn installed_name(&self) -> BinaryName {
         self.entry.installed_name()
     }
