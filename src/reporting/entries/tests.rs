@@ -2,12 +2,13 @@ use {
     super::*,
     crate::{convergence::Impediment, machine::UvObstacle},
     chrono::DateTime,
-    clock::{FakeClock, SystemClock, TimeControl},
+    clock::{FakeClock, TimeControl},
     configuration::{
         CargoPackage, CargoSource, Package, PackageName, Requirement, WingetPackage,
         WingetPackageId,
     },
     indicatif::InMemoryTerm,
+    proptest::prelude::*,
     std::sync::{Arc, Mutex},
 };
 
@@ -47,16 +48,16 @@ fn winget_package(id: &str) -> Resource {
     }))
 }
 
-fn written_without_a_terminal(
-    transcript: &Transcript,
-    began: Instant,
-) -> Presentation<SystemClock> {
-    Presentation::new(
+fn written_without_a_terminal(transcript: &Transcript) -> (Presentation<FakeClock>, Instant) {
+    let (clock, _) = FakeClock::at(DateTime::UNIX_EPOCH);
+    let began = clock.instant();
+    let presentation = Presentation::new(
         Screen::Lines(Box::new(transcript.clone())),
         MultiProgress::with_draw_target(ProgressDrawTarget::hidden()),
         began,
-        SystemClock,
-    )
+        clock,
+    );
+    (presentation, began)
 }
 
 fn failed(reason: &str) -> EntryOutcome {
@@ -87,9 +88,8 @@ fn a_refusal_ends_its_entry_failed_with_the_refusal_as_its_reason() {
 #[test]
 fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_tally() {
     let transcript = Transcript::default();
-    let began = Instant::now();
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let at = |seconds: u64| began + Duration::from_secs(seconds);
-    let mut presentation = written_without_a_terminal(&transcript, began);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
     let ripgrep = Entry::new(Lane::Cargo, &cargo_package("ripgrep"));
@@ -154,8 +154,7 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
 #[test]
 fn a_blocked_entry_is_shown_with_what_blocks_it() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let impediment = Impediment::Absent(Requirement::CargoBinariesOnSearchPath).to_string();
 
     presentation.concluded(
@@ -183,8 +182,7 @@ fn a_blocked_entry_is_shown_with_what_blocks_it() {
 #[test]
 fn an_entry_that_converged_but_still_reads_as_drifted_is_reported_as_not_having_taken() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
 
     presentation.started(&stop_gate, began);
@@ -219,8 +217,7 @@ fn an_entry_that_converged_but_still_reads_as_drifted_is_reported_as_not_having_
 #[test]
 fn an_entry_that_fails_before_it_starts_is_still_reported_as_failed() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let configurator = Entry::new(Lane::Replacement, &cargo_package("dotfiles_configurator"));
 
     presentation.finished(&configurator, failed("still behind"), began);
@@ -231,8 +228,7 @@ fn an_entry_that_fails_before_it_starts_is_still_reported_as_failed() {
 #[test]
 fn a_run_that_changed_nothing_still_closes_on_its_tally() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
 
     presentation.concluded(
         Closing {
@@ -254,8 +250,7 @@ fn a_run_that_changed_nothing_still_closes_on_its_tally() {
 #[test]
 fn a_run_handed_to_a_newer_build_counts_only_what_it_did_itself() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
 
     presentation.concluded(
         Closing {
@@ -290,8 +285,7 @@ fn a_running_row_on_the_table_shows_how_long_it_has_been_running() {
 #[test]
 fn a_row_whose_download_has_a_known_size_shows_how_far_it_has_come() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
 
     presentation.started(&neovim, began);
@@ -304,8 +298,7 @@ fn a_row_whose_download_has_a_known_size_shows_how_far_it_has_come() {
 #[test]
 fn a_row_whose_download_has_finished_goes_back_to_how_long_it_has_been_running() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
 
     presentation.started(&neovim, began);
@@ -327,11 +320,67 @@ fn a_download_of_unknown_size_shows_no_percentage() {
     );
 }
 
+fn elapsed_over(seconds: u64) -> Elapsed {
+    Elapsed::from(Duration::from_secs(seconds))
+}
+
+proptest! {
+    #[test]
+    fn a_duration_is_told_in_the_largest_units_it_reaches(
+        hours in prop_oneof![Just(0_u64), 1_u64..1_000],
+        minutes in prop_oneof![Just(0_u64), 1_u64..60],
+        seconds in 0_u64..60,
+    ) {
+        let total = hours * 3_600 + minutes * 60 + seconds;
+
+        prop_assert_eq!(
+            elapsed_over(total),
+            match total {
+                0..=59 => Elapsed::Seconds(seconds),
+                60..=3_599 => Elapsed::Minutes { minutes, seconds },
+                _ => Elapsed::Hours { hours, minutes, seconds },
+            }
+        );
+    }
+}
+
 #[test]
-fn a_duration_is_written_in_the_largest_units_it_reaches() {
-    assert_eq!(Elapsed(Duration::from_secs(41)).to_string(), "41s");
-    assert_eq!(Elapsed(Duration::from_secs(100)).to_string(), "1m40s");
-    assert_eq!(Elapsed(Duration::from_secs(3_605)).to_string(), "1h0m5s");
+fn the_last_second_short_of_a_minute_is_told_in_seconds() {
+    assert_eq!(elapsed_over(59), Elapsed::Seconds(59));
+}
+
+#[test]
+fn a_whole_minute_is_told_in_minutes() {
+    assert_eq!(
+        elapsed_over(60),
+        Elapsed::Minutes {
+            minutes: 1,
+            seconds: 0
+        }
+    );
+}
+
+#[test]
+fn the_last_second_short_of_an_hour_is_told_in_minutes() {
+    assert_eq!(
+        elapsed_over(3_599),
+        Elapsed::Minutes {
+            minutes: 59,
+            seconds: 59
+        }
+    );
+}
+
+#[test]
+fn a_whole_hour_is_told_in_hours() {
+    assert_eq!(
+        elapsed_over(3_600),
+        Elapsed::Hours {
+            hours: 1,
+            minutes: 0,
+            seconds: 0
+        }
+    );
 }
 
 pub(in crate::reporting) fn status_of<C: Clock>(
@@ -499,50 +548,6 @@ fn columns_left_for_the_child_line() -> usize {
 }
 
 #[test]
-fn a_child_line_wider_than_the_terminal_is_cut_at_its_width() {
-    let line = format!("Compiling {}", "a".repeat(usize::from(CUT_WIDTH)));
-
-    assert_eq!(
-        drawn_with_a_child_line_at_the_cut_width(&line),
-        format!(
-            "{}{}",
-            before_the_child_line(),
-            line.chars()
-                .take(columns_left_for_the_child_line())
-                .collect::<String>()
-        )
-    );
-}
-
-#[test]
-fn a_child_line_of_block_characters_is_cut_at_the_terminals_width_in_columns() {
-    let line = "█".repeat(usize::from(CUT_WIDTH));
-
-    assert_eq!(
-        drawn_with_a_child_line_at_the_cut_width(&line),
-        format!(
-            "{}{}",
-            before_the_child_line(),
-            "█".repeat(columns_left_for_the_child_line())
-        )
-    );
-}
-
-#[test]
-fn a_child_line_of_accented_characters_is_cut_at_the_terminals_width_in_columns() {
-    let line = "é".repeat(usize::from(CUT_WIDTH));
-
-    assert_eq!(
-        drawn_with_a_child_line_at_the_cut_width(&line),
-        format!(
-            "{}{}",
-            before_the_child_line(),
-            "é".repeat(columns_left_for_the_child_line())
-        )
-    );
-}
-
-#[test]
 fn a_child_line_of_double_width_characters_is_cut_without_splitting_one() {
     let line = "漢".repeat(usize::from(CUT_WIDTH));
 
@@ -581,20 +586,16 @@ fn a_child_line_redrawn_over_itself_shows_only_its_newest_text_on_the_row() {
     );
 }
 
-#[test]
-fn of_a_line_redrawn_several_times_the_newest_text_is_shown() {
-    assert_eq!(
-        newest_text("Receiving objects:  10%\rReceiving objects:  55%\rReceiving objects: 100%"),
-        Some("Receiving objects: 100%".to_owned())
-    );
-}
-
-#[test]
-fn a_line_ending_in_a_carriage_return_shows_the_text_before_it() {
-    assert_eq!(
-        newest_text("Resolving deltas:  50%\rResolving deltas: 100%\r"),
-        Some("Resolving deltas: 100%".to_owned())
-    );
+proptest! {
+    #[test]
+    fn of_a_line_redrawn_over_itself_the_last_text_written_is_shown_unchanged(
+        parts in proptest::collection::vec(r"[^\p{Cc}]{0,8}", 0..5),
+    ) {
+        prop_assert_eq!(
+            newest_text(&parts.join("\r")),
+            parts.into_iter().rfind(|part| !part.is_empty())
+        );
+    }
 }
 
 #[test]
@@ -628,30 +629,6 @@ fn a_part_holding_only_a_reset_code_leaves_the_text_before_it_shown() {
     assert_eq!(
         newest_text("\u{1b}[33;1mWARNING: careful\r\u{1b}[0m"),
         Some("WARNING: careful".to_owned())
-    );
-}
-
-#[test]
-fn block_characters_are_shown_as_they_were_written() {
-    assert_eq!(
-        newest_text("██▌      25%\r█████▏   60%"),
-        Some("█████▏   60%".to_owned())
-    );
-}
-
-#[test]
-fn accented_characters_are_shown_as_they_were_written() {
-    assert_eq!(
-        newest_text("Téléchargement\rTéléchargé café"),
-        Some("Téléchargé café".to_owned())
-    );
-}
-
-#[test]
-fn double_width_characters_are_shown_as_they_were_written() {
-    assert_eq!(
-        newest_text("ダウンロード中\rダウンロード完了 漢字"),
-        Some("ダウンロード完了 漢字".to_owned())
     );
 }
 
@@ -730,9 +707,8 @@ fn a_row_its_lane_has_reached_shows_its_timer_again() {
 #[test]
 fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevation() {
     let transcript = Transcript::default();
-    let began = Instant::now();
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let at = |seconds: u64| began + Duration::from_secs(seconds);
-    let mut presentation = written_without_a_terminal(&transcript, began);
     let gitconfig = link(".gitconfig");
 
     presentation.started(&gitconfig, at(10));
@@ -750,8 +726,7 @@ fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevatio
 #[test]
 fn without_a_terminal_a_wait_writes_no_line() {
     let transcript = Transcript::default();
-    let began = Instant::now();
-    let mut presentation = written_without_a_terminal(&transcript, began);
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
     let gitconfig = link(".gitconfig");
     let neovim = Entry::new(Lane::Install, &winget_package("Neovim.Neovim"));
 

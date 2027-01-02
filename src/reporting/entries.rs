@@ -153,7 +153,7 @@ impl EntryStatus {
     fn as_a_line(self, verb: Verb) -> String {
         match self {
             EntryStatus::Running { .. } => verb.present.to_owned(),
-            EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed(took)),
+            EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed::from(took)),
             EntryStatus::WaitingForElevation => "waiting for elevation".to_owned(),
             EntryStatus::WaitingForItsLane => "waiting for its lane".to_owned(),
             EntryStatus::Failed => "failed".to_owned(),
@@ -180,11 +180,11 @@ impl EntryStatus {
                         verb,
                         percent: None,
                     }),
-            } => format!("{verb}… {}", Elapsed(elapsed)),
+            } => format!("{verb}… {}", Elapsed::from(elapsed)),
             EntryStatus::Running {
                 elapsed,
                 advance: None,
-            } => format!("{}… {}", verb.present, Elapsed(elapsed)),
+            } => format!("{}… {}", verb.present, Elapsed::from(elapsed)),
             not_running @ (EntryStatus::Converged { .. }
             | EntryStatus::WaitingForElevation
             | EntryStatus::WaitingForItsLane
@@ -266,16 +266,46 @@ pub struct StillStanding {
     pub did_not_take: Vec<(Entry, String)>,
 }
 
-struct Elapsed(Duration);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Elapsed {
+    Seconds(u64),
+    Minutes {
+        minutes: u64,
+        seconds: u64,
+    },
+    Hours {
+        hours: u64,
+        minutes: u64,
+        seconds: u64,
+    },
+}
+
+impl From<Duration> for Elapsed {
+    fn from(duration: Duration) -> Self {
+        let seconds = duration.as_secs();
+        let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+        match (hours, minutes) {
+            (0, 0) => Elapsed::Seconds(seconds),
+            (0, _) => Elapsed::Minutes { minutes, seconds },
+            _ => Elapsed::Hours {
+                hours,
+                minutes,
+                seconds,
+            },
+        }
+    }
+}
 
 impl Display for Elapsed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let seconds = self.0.as_secs();
-        let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-        match (hours, minutes) {
-            (0, 0) => write!(formatter, "{seconds}s"),
-            (0, _) => write!(formatter, "{minutes}m{seconds}s"),
-            _ => write!(formatter, "{hours}h{minutes}m{seconds}s"),
+        match self {
+            Elapsed::Seconds(seconds) => write!(formatter, "{seconds}s"),
+            Elapsed::Minutes { minutes, seconds } => write!(formatter, "{minutes}m{seconds}s"),
+            Elapsed::Hours {
+                hours,
+                minutes,
+                seconds,
+            } => write!(formatter, "{hours}h{minutes}m{seconds}s"),
         }
     }
 }
@@ -490,7 +520,7 @@ impl Display for Tally<'_> {
             self.closing.removed,
             self.closing.migrated.len(),
             self.closing.passes,
-            Elapsed(self.duration)
+            Elapsed::from(self.duration)
         )
     }
 }
