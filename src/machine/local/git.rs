@@ -283,7 +283,7 @@ fn emptied(directory: &Path) {
         let path = entry.path();
         let _ = match entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             true => fs::remove_dir_all(path),
-            false => fs::remove_file(path),
+            false => fs::remove_file(&path).or_else(|_| fs::remove_dir(&path)),
         };
     }
 }

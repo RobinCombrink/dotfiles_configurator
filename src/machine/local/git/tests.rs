@@ -1,5 +1,6 @@
 use {
     super::*,
+    crate::machine::local::tests::link_to_a_directory,
     git_reading::{RepositoryFault, Why},
     gix::protocol::transport::{
         Protocol, Service,
@@ -28,7 +29,7 @@ fn upstream() -> RefName {
 }
 
 #[test]
-fn a_branch_is_tracked_only_where_its_upstream_is_held_and_a_fault_is_passed_on() {
+fn a_branch_is_tracked_only_where_its_upstream_is_held() {
     let commit = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"
         .try_into()
         .expect("a full commit");
@@ -40,14 +41,9 @@ fn a_branch_is_tracked_only_where_its_upstream_is_held_and_a_fault_is_passed_on(
     let untracked = Tracking::Untracked(Why::NoUpstream {
         branch: branch("main"),
     });
-    let unreadable = Unreadable::Repository {
-        holding: "notes".into(),
-        fault: RepositoryFault::OwnedByAnotherUser,
-    };
 
     let told = [Some(tracked), Some(untracked), None]
         .map(|tracking| TrackedBranch::told_by(Ok(tracking)).expect("it was read"));
-    let fault = TrackedBranch::told_by(Err(unreadable.clone())).expect_err("it was not read");
 
     assert_eq!(
         told,
@@ -60,7 +56,45 @@ fn a_branch_is_tracked_only_where_its_upstream_is_held_and_a_fault_is_passed_on(
             None,
         ]
     );
-    assert_eq!(fault.to_string(), unreadable.to_string());
+}
+
+#[test]
+fn a_clone_whose_tracking_cannot_be_read_passes_its_fault_on() {
+    let fault = TrackedBranch::told_by(Err(Unreadable::Repository {
+        holding: "notes".into(),
+        fault: RepositoryFault::OwnedByAnotherUser,
+    }))
+    .expect_err("it was not read");
+
+    let Unreadable::Repository {
+        holding,
+        fault: RepositoryFault::OwnedByAnotherUser,
+    } = fault
+    else {
+        panic!("{fault:?}");
+    };
+    assert_eq!(holding, Path::new("notes"));
+}
+
+#[test]
+fn a_folder_a_failed_clone_made_is_removed_whole_without_following_its_links() {
+    let root = tempfile::tempdir().expect("a directory");
+    let outside = root.path().join("outside");
+    fs::create_dir(&outside).expect("a directory");
+    fs::write(outside.join("kept.txt"), "kept").expect("a file");
+    let clone_directory = root.path().join("clones").join("notes");
+    let before = Before::of(&clone_directory);
+    fs::create_dir_all(clone_directory.join(".git")).expect("a half-made clone");
+    link_to_a_directory(&clone_directory.join("linked"), &outside);
+    link_to_a_directory(&clone_directory.join(".git").join("linked"), &outside);
+
+    before.restored(&clone_directory);
+
+    assert!(!root.path().join("clones").exists());
+    assert_eq!(
+        fs::read_to_string(outside.join("kept.txt")).expect("the file outside"),
+        "kept"
+    );
 }
 
 fn line_endings_under(configuration: &str) -> Vec<String> {
