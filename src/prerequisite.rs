@@ -74,20 +74,20 @@ pub fn prerequisites_within(home: &Path) -> PathBuf {
 /// assert!(gh_asset_for("macos", "aarch64").unwrap().matches("gh_2.89.0_macOS_arm64.zip"));
 /// assert!(gh_asset_for("freebsd", "x86_64").is_none());
 /// ```
-pub fn gh_asset_for(os: &str, arch: &str) -> Option<AssetPattern> {
-    let (platform, archive) = match os {
+pub fn gh_asset_for(operating_system: &str, architecture: &str) -> Option<AssetPattern> {
+    let (platform, archive) = match operating_system {
         "linux" => ("linux", "tar.gz"),
         "windows" => ("windows", "zip"),
         "macos" => ("macOS", "zip"),
         _ => return None,
     };
-    let architecture = match arch {
+    let architecture_as_gh_spells_it = match architecture {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
         _ => return None,
     };
     Some(AssetPattern::EndsWith(format!(
-        "_{platform}_{architecture}.{archive}"
+        "_{platform}_{architecture_as_gh_spells_it}.{archive}"
     )))
 }
 
@@ -353,8 +353,11 @@ pub enum PrerequisiteUnmet {
     ReleaseUnread(ReleaseReadFailure),
     #[error("gh has published no release")]
     NothingPublished,
-    #[error("gh publishes no release for {os} on {arch}")]
-    NoPlatformRelease { os: String, arch: String },
+    #[error("gh publishes no release for {operating_system} on {architecture}")]
+    NoPlatformRelease {
+        operating_system: String,
+        architecture: String,
+    },
     #[error("gh's latest release cannot be installed here: {0}")]
     NoAsset(NoMatchingAsset),
     #[error("gh could not be installed at {}: {cause:#}", .gh.display())]
@@ -383,10 +386,12 @@ pub async fn installed(machine: &impl WriteMachine) -> Result<(), PrerequisiteUn
 }
 
 async fn install_gh(machine: &impl WriteMachine, gh: &Path) -> Result<(), PrerequisiteUnmet> {
-    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
-    let pattern = gh_asset_for(os, arch).ok_or_else(|| PrerequisiteUnmet::NoPlatformRelease {
-        os: os.to_owned(),
-        arch: arch.to_owned(),
+    let (operating_system, architecture) = (std::env::consts::OS, std::env::consts::ARCH);
+    let pattern = gh_asset_for(operating_system, architecture).ok_or_else(|| {
+        PrerequisiteUnmet::NoPlatformRelease {
+            operating_system: operating_system.to_owned(),
+            architecture: architecture.to_owned(),
+        }
     })?;
     let release = machine
         .latest_release_anonymously(&gh_repository())
