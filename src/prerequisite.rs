@@ -14,15 +14,18 @@ use {
         confirmation::Asking,
         convergence::{ChangeSet, UnreadableReason},
         ending::Convergence,
-        machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
+        machine::{
+            ReadMachine, WriteMachine,
+            release_reading::{NoMatchingAsset, ReleaseReadFailure},
+        },
     },
     configuration::{AssetPattern, BinaryName, GitHubRepository, RepositoryName},
 };
 
+const GH: &str = "gh";
 const GH_OWNER: &str = "cli";
 const GH_REPOSITORY: &str = "cli";
 const BINARIES_DIRECTORY: &str = "bin";
-const GH: &str = "gh";
 
 pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
@@ -352,8 +355,8 @@ pub enum PrerequisiteUnmet {
     NothingPublished,
     #[error("gh publishes no release for {os} on {arch}")]
     NoPlatformRelease { os: String, arch: String },
-    #[error("gh's latest release holds no {0}")]
-    NoAsset(AssetPattern),
+    #[error("gh's latest release cannot be installed here: {0}")]
+    NoAsset(NoMatchingAsset),
     #[error("gh could not be installed at {}: {cause:#}", .gh.display())]
     NotInstalled { gh: PathBuf, cause: anyhow::Error },
 }
@@ -391,10 +394,8 @@ async fn install_gh(machine: &impl WriteMachine, gh: &Path) -> Result<(), Prereq
         .map_err(PrerequisiteUnmet::ReleaseUnread)?
         .ok_or(PrerequisiteUnmet::NothingPublished)?;
     let asset = release
-        .assets
-        .iter()
-        .find(|asset| pattern.matches(&asset.name))
-        .ok_or(PrerequisiteUnmet::NoAsset(pattern.clone()))?;
+        .asset_matching(&pattern)
+        .map_err(PrerequisiteUnmet::NoAsset)?;
     machine
         .install_gh(asset, gh)
         .await

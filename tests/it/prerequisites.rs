@@ -209,6 +209,26 @@ async fn a_gh_that_has_published_nothing_is_refused() {
 }
 
 #[tokio::test]
+async fn a_gh_release_holding_nothing_for_this_platform_is_refused_with_what_it_does_hold() {
+    let machine = FakeMachine::default();
+    let release = ReleaseReading {
+        version: Version::try_from("2.89.0").expect("a version"),
+        assets: vec![ReleaseAsset {
+            name: "gh_2.89.0_checksums.txt".to_owned(),
+            download_url: Url::parse("https://example.invalid/checksums").expect("a url"),
+        }],
+    };
+    machine.publish_release(gh_repository(), release.clone());
+
+    let refusal = installed(&machine).await.expect_err("no matching asset");
+
+    let PrerequisiteUnmet::NoAsset(unmatched) = refusal else {
+        panic!("a release without gh's asset was refused as {refusal}");
+    };
+    assert_eq!(unmatched.release, release);
+}
+
+#[tokio::test]
 async fn a_gh_whose_download_is_cut_off_is_refused_naming_where_it_was_going() {
     let machine = FakeMachine::default();
     publishing_gh(&machine);
