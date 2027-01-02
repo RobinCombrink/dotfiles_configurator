@@ -878,33 +878,31 @@ impl DesiredState {
         for configuration in &configurations {
             let source = configuration.name();
             for resource in configuration.resources() {
-                match resource.identity(home_directory) {
-                    None => resources.push(resource),
-                    Some(identity) => match claimed.get(&identity) {
-                        None => {
-                            claimed.insert(
-                                identity,
-                                Claim {
-                                    by: source.clone(),
-                                    resource: resource.clone(),
-                                },
-                            );
-                            resources.push(resource);
-                        }
-                        Some(claim) if claim.resource.resolves_alike(&resource, home_directory) => {
-                        }
-                        Some(claim) => {
-                            return Err(Irreconcilable::ConflictingClaims {
-                                identity,
-                                first: Box::new(claim.clone()),
-                                second: Box::new(Claim {
-                                    by: source.clone(),
-                                    resource,
-                                }),
-                            });
-                        }
-                    },
+                let Some(identity) = resource.identity(home_directory) else {
+                    resources.push(resource);
+                    continue;
+                };
+                if let Some(claim) = claimed.get(&identity) {
+                    if claim.resource.resolves_alike(&resource, home_directory) {
+                        continue;
+                    }
+                    return Err(Irreconcilable::ConflictingClaims {
+                        identity,
+                        first: Box::new(claim.clone()),
+                        second: Box::new(Claim {
+                            by: source.clone(),
+                            resource,
+                        }),
+                    });
                 }
+                claimed.insert(
+                    identity,
+                    Claim {
+                        by: source.clone(),
+                        resource: resource.clone(),
+                    },
+                );
+                resources.push(resource);
             }
 
             for workspace in configuration.workspaces() {
