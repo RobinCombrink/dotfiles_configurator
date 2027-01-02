@@ -1,6 +1,7 @@
 use {
     super::*,
     crate::ending::{ApplyEnding, Convergence, Successor},
+    configuration::{Host, Labels, MachineClass},
     std::{fs, path::Path},
     tempfile::TempDir,
 };
@@ -85,6 +86,36 @@ async fn a_failure_is_written_to_the_log_of_the_run_that_failed() {
     };
     assert!(name.starts_with("plan"), "{name}");
     assert!(log.contains("no such source"), "{log}");
+}
+
+#[tokio::test]
+async fn a_run_writes_the_labels_it_resolved_to_its_log() {
+    let directory = TempDir::new().unwrap();
+    let surroundings = surroundings_in(directory.path());
+    let named = Labels {
+        class: MachineClass::Work,
+        host: Host::Cloud,
+    };
+
+    status_of(
+        Plan(RunArguments {
+            labels: Some(named),
+            sources: Vec::new(),
+        }),
+        &surroundings,
+    )
+    .await;
+
+    let logs = logs_of(&surroundings);
+    let [(_, log)] = logs.as_slice() else {
+        panic!("one run opens one log: {logs:?}");
+    };
+    assert!(
+        log.lines().any(|line| {
+            line.contains(&named.class.to_string()) && line.contains(&named.host.to_string())
+        }),
+        "{log}"
+    );
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
 use {
-    super::{Subcommand, Surroundings},
+    super::{Subcommand, Surroundings, resolved_run},
     crate::{
         apply_lock::{ApplyLock, Untaken},
         arguments::{ApplyArguments, successor_arguments},
@@ -11,7 +11,7 @@ use {
         machine::{ReadMachine, local::LocalMachine},
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::pinned_applying,
-        planned_run::{PlannedRun, ReplaysTheRecordedRun},
+        planned_run::ReplaysTheRecordedRun,
         prerequisite::{self, SignInCheck, SigningIn},
         reporting::{RunKind, RunReport},
     },
@@ -51,11 +51,7 @@ impl Subcommand for Apply {
             surroundings.home_directory.clone(),
             surroundings.tool_directory.clone(),
         )?;
-        let applied = PlannedRun::resolved::<Self>(
-            arguments.run.labels,
-            arguments.run.sources.clone(),
-            &machine,
-        )?;
+        let applied = resolved_run::<Self>(arguments.run.clone(), &machine, report)?;
         #[cfg(target_family = "windows")]
         machine.note_the_privileges_it_holds();
         if let Err(unmet) = prerequisite::installed(&machine).await {

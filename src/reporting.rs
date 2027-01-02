@@ -1,4 +1,5 @@
 use {
+    crate::currency::this_build,
     anyhow::{Context, Result},
     chrono::Local,
     clock::SystemClock,
@@ -154,7 +155,7 @@ impl RunReport {
 
         let (path, file) = create_log(directory, kind)?;
         let report = Self::new(LogFile { path, file }, screen);
-        report.note(&format!("{kind} started"));
+        report.note(&format!("{kind} started by build {}", this_build()));
         Ok(report)
     }
 

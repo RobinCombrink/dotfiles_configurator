@@ -1,5 +1,5 @@
 use {
-    super::{Subcommand, Surroundings},
+    super::{Subcommand, Surroundings, resolved_run},
     crate::{
         arguments::RunArguments,
         configuration_source::load_desired_state,
@@ -7,7 +7,7 @@ use {
         ending::Convergence,
         machine::local::LocalMachine,
         pinned_source::{PlannedSources, pinned_planning},
-        planned_run::{PlannedRun, ReplaysTheRecordedRun},
+        planned_run::ReplaysTheRecordedRun,
         prerequisite::{self, SignInCheck},
         reporting::{RunKind, RunReport},
     },
@@ -31,7 +31,7 @@ impl Subcommand for Plan {
             surroundings.home_directory.clone(),
             surroundings.tool_directory.clone(),
         )?;
-        let planned = PlannedRun::resolved::<Self>(arguments.labels, arguments.sources, &machine)?;
+        let planned = resolved_run::<Self>(arguments, &machine, report)?;
         if let Err(absent) = prerequisite::present(&machine) {
             println!("  {absent}\n");
             return Ok(Convergence::Unconverged);

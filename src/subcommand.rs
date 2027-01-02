@@ -1,7 +1,9 @@
 use {
     crate::{
-        arguments::Task,
+        arguments::{RunArguments, Task},
         ending::Ending,
+        machine::ReadMachine,
+        planned_run::{PlannedRun, ReplaysTheRecordedRun, UnrecordedRun},
         reporting::{RunKind, RunReport},
         repositories_root::repositories_root,
         tool_directory_within,
@@ -69,6 +71,19 @@ pub async fn status_of<S: Subcommand>(subcommand: S, surroundings: &Surroundings
             failed_with(&error)
         }
     }
+}
+
+fn resolved_run<Run: ReplaysTheRecordedRun>(
+    RunArguments { labels, sources }: RunArguments,
+    machine: &impl ReadMachine,
+    report: &RunReport,
+) -> Result<PlannedRun, UnrecordedRun> {
+    let planned = PlannedRun::resolved::<Run>(labels, sources, machine)?;
+    report.note(&format!(
+        "run for a {} machine on a {} host",
+        planned.labels.class, planned.labels.host
+    ));
+    Ok(planned)
 }
 
 pub fn failed_with(error: &anyhow::Error) -> i32 {

@@ -55,6 +55,21 @@ fn each_run_writes_its_own_log_rather_than_appending_to_the_previous_one() {
 }
 
 #[test]
+fn every_kind_of_run_names_the_build_that_wrote_its_log_in_the_opening_line() {
+    let directory = tempfile::tempdir().unwrap();
+
+    let opening_lines = [RunKind::Plan, RunKind::Apply, RunKind::Elevated].map(|kind| {
+        let report = quiet_report(directory.path(), kind);
+        let written = fs::read_to_string(report.log_path()).unwrap();
+        written.lines().next().unwrap().to_owned()
+    });
+
+    for line in opening_lines {
+        assert!(line.ends_with(env!("CARGO_PKG_VERSION")), "{line}");
+    }
+}
+
+#[test]
 fn opening_more_runs_than_are_retained_discards_the_oldest_logs() {
     let directory = tempfile::tempdir().unwrap();
 
