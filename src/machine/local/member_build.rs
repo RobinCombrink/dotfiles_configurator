@@ -4,7 +4,10 @@ use {
             CommandLine, CommandOutput, MemberInstall, Placement, Tool, UnmovedPrograms,
             WorkspaceBuild, WorkspaceSource,
             build_reading::{BuiltBinaries, BuiltMember, WorkspaceBuilt},
-            local::{StandardOutput, capture, placed_from, placed_onto, stream_command_line},
+            local::{
+                StandardOutput, capture, git_arguments, placed_from, placed_onto,
+                stream_command_line,
+            },
         },
         reporting::RunReport,
     },
@@ -221,11 +224,7 @@ async fn run_cargo(
 }
 
 fn git(directory: &Path, arguments: &[&str], report: &RunReport) -> Result<CommandOutput> {
-    let arguments: Vec<String> = ["-C".to_owned(), directory.display().to_string()]
-        .into_iter()
-        .chain(arguments.iter().map(|argument| (*argument).to_owned()))
-        .collect();
-    let command_line = CommandLine::of(Tool::Git.program(), arguments);
+    let command_line = CommandLine::of(Tool::Git.program(), git_arguments(directory, arguments));
     let output = capture(
         Path::new(command_line.program),
         &command_line.arguments,

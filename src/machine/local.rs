@@ -870,6 +870,13 @@ fn sweep(superseded_images: &[Result<PathBuf, FileReadFailure>], report: &RunRep
     }
 }
 
+fn git_arguments(directory: &Path, arguments: &[&str]) -> Vec<String> {
+    ["-C".to_owned(), directory.display().to_string()]
+        .into_iter()
+        .chain(arguments.iter().map(|argument| (*argument).to_owned()))
+        .collect()
+}
+
 fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
     persisted_file::read_if_present(path).map_err(|error| FileReadFailure::of(path, error))
 }
@@ -1193,13 +1200,9 @@ impl ReadMachine for LocalMachine<'_> {
             package,
             mirrors,
             &|directory, arguments| {
-                let arguments: Vec<String> = ["-C".to_owned(), directory.display().to_string()]
-                    .into_iter()
-                    .chain(arguments.iter().map(|argument| (*argument).to_owned()))
-                    .collect();
                 capture_with(
                     Path::new(Tool::Git.program()),
-                    &arguments,
+                    &git_arguments(directory, arguments),
                     &without_terminal_prompts(),
                     self.report,
                 )
