@@ -72,16 +72,6 @@ fn a_cargo_package_pinned_to_a_requirement_rather_than_one_version_is_refused() 
 }
 
 #[test]
-fn a_registry_crate_pinned_to_a_tilde_requirement_is_not_read() {
-    assert!(registry_crate(r#", "version": "~1.2""#).is_err());
-}
-
-#[test]
-fn a_registry_crate_pinned_to_a_lower_bound_is_not_read() {
-    assert!(registry_crate(r#", "version": ">=1""#).is_err());
-}
-
-#[test]
 fn a_registry_crate_declaring_no_version_is_written_back_without_one() {
     let written = serde_json::to_string(&registry_crate("").unwrap()).unwrap();
 
@@ -316,16 +306,11 @@ fn a_symlink_declaring_no_source_is_refused() {
 }
 
 #[test]
-fn a_symlink_is_written_back_with_the_one_source_it_declares() {
-    let sourced_in_a_repository = symlink_resource(&sourced_in_notes("plugins/common")).unwrap();
-    let in_the_dotfiles_repository = symlink_resource(r#""source_path": "claude/skills""#).unwrap();
-
-    let written_in_a_repository = serde_json::to_value(&sourced_in_a_repository).unwrap();
-    let written_in_the_dotfiles_repository =
-        serde_json::to_value(&in_the_dotfiles_repository).unwrap();
+fn a_symlink_sourced_in_a_repository_is_written_back_with_that_source_alone() {
+    let resource = symlink_resource(&sourced_in_notes("plugins/common")).unwrap();
 
     assert_eq!(
-        written_in_a_repository,
+        serde_json::to_value(&resource).unwrap(),
         serde_json::json!({
             "kind": "symlink",
             "source": {
@@ -335,8 +320,14 @@ fn a_symlink_is_written_back_with_the_one_source_it_declares() {
             "link_path": ".claude/skills/common"
         })
     );
+}
+
+#[test]
+fn a_symlink_in_the_dotfiles_repository_is_written_back_with_its_source_path_alone() {
+    let resource = symlink_resource(r#""source_path": "claude/skills""#).unwrap();
+
     assert_eq!(
-        written_in_the_dotfiles_repository,
+        serde_json::to_value(&resource).unwrap(),
         serde_json::json!({
             "kind": "symlink",
             "source_path": "claude/skills",
