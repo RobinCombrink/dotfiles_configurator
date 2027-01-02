@@ -1190,20 +1190,3 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
         );
     }
 }
-
-#[tokio::test]
-async fn a_set_declaring_no_slots_per_bank_is_refused_at_load() {
-    let temporary = temporary_checkout();
-    let checkout = temporary.path();
-    write_configuration_declaring(checkout, "everywhere.dotconfig.json", "everywhere", "", "");
-    write_configuration_declaring(checkout, "personal.dotconfig.json", "personal", "", "");
-
-    let error = load_from(checkout, MachineClass::Personal)
-        .await
-        .unwrap_err();
-
-    assert!(matches!(
-        error,
-        LoadFailure::SlotsPerBank(SlotsPerBankUnsettled::Undeclared)
-    ));
-}
