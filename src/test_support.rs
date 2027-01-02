@@ -1,7 +1,7 @@
 use {
     crate::desired_state::{DesiredState, ResolvedResource},
     octocrab::Octocrab,
-    std::{path::Path, sync::Arc},
+    std::sync::Arc,
     tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -17,11 +17,7 @@ pub(crate) fn other_than_what_every_change_set_carries(
     desired_state
         .resources
         .iter()
-        .filter(|resource| {
-            resource
-                .identity(Path::new(HOME_DIRECTORY))
-                .is_none_or(|identity| !desired_state.undeclared.contains(&identity))
-        })
+        .filter(|resource| !resource.is_the_runs())
         .collect()
 }
 

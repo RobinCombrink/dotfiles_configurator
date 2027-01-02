@@ -2,7 +2,7 @@ use {
     super::*,
     crate::test_support::{HOME_DIRECTORY, other_than_what_every_change_set_carries},
     configuration::{
-        BUILD_GENERATION, EstateDeclaration, Host, Labels, MachineClass, MachineManifest,
+        BUILD_GENERATION, EstateDeclaration, Host, Labels, LinkPath, MachineClass, MachineManifest,
         RepositoryName, SlotsPerBank, Unreadable, VariableName,
     },
     estates::{Account, Reach},
@@ -142,13 +142,13 @@ fn a_configuration_read_from_a_repository_contributes_that_repository_as_a_clone
 fn every_change_set_carries_the_machine_manifest() {
     let desired_state = a_readable_set(EMPTY).unwrap();
 
-    assert!(
-        desired_state
-            .undeclared
-            .contains(&Identity::MachineManifest),
-        "{:?}",
-        desired_state.undeclared
-    );
+    let carried: Vec<Identity> = desired_state
+        .resources
+        .iter()
+        .filter(|resource| resource.is_the_runs())
+        .filter_map(|resource| resource.identity(Path::new(HOME_DIRECTORY)))
+        .collect();
+    assert!(carried.contains(&Identity::MachineManifest), "{carried:?}");
 }
 
 #[test]
@@ -445,9 +445,15 @@ fn configurations_of_one_source_declaring_and_not_declaring_an_estate_claim_alik
             .resources
             .iter()
             .filter(|resource| resource.kind() == ResourceKind::Symlink)
-            .count()
+            .filter_map(|resource| resource.identity(Path::new(HOME_DIRECTORY)))
+            .collect::<Vec<_>>()
     };
-    let alone = merged(vec![personal()]).unwrap();
+    let link_at = |link_path: &str| {
+        Identity::Symlink(LinkPath::under_home(
+            Path::new(HOME_DIRECTORY),
+            Path::new(link_path),
+        ))
+    };
 
     let desired_state = merged(vec![
         read_from_the_dotfiles_repository("everywhere", SYMLINK),
@@ -463,7 +469,13 @@ fn configurations_of_one_source_declaring_and_not_declaring_an_estate_claim_alik
                 .join("dotfiles")
         )]
     );
-    assert_eq!(symlinks(&desired_state), symlinks(&alone));
+    assert_eq!(
+        symlinks(&desired_state),
+        [
+            link_at(".gitconfig"),
+            link_at(".dotconfig/estates/personal")
+        ]
+    );
 }
 
 #[test]
@@ -958,15 +970,23 @@ fn a_set_holding_only_a_configuration_for_this_class_loads() {
 #[test]
 fn the_programs_own_resources_take_the_runs_origin_holding_no_files_and_placing_no_clone() {
     let desired_state = merged(vec![read_from_the_dotfiles_repository("personal", EMPTY)]).unwrap();
-    let declared = other_than_what_every_change_set_carries(&desired_state);
 
-    let own: Vec<&ResolvedResource> = desired_state
-        .resources
-        .iter()
-        .filter(|resource| !declared.contains(resource))
-        .collect();
+    let own = [
+        Identity::InstalledBinary(currency::own_currency().installed_name()),
+        Identity::SearchPathEntry(SearchPathDirectory::ToolBinaries),
+        Identity::SearchPathEntry(SearchPathDirectory::Prerequisites),
+        Identity::MachineManifest,
+    ]
+    .map(|identity| {
+        desired_state
+            .resources
+            .iter()
+            .find(|resource| {
+                resource.identity(Path::new(HOME_DIRECTORY)).as_ref() == Some(&identity)
+            })
+            .unwrap_or_else(|| panic!("the change set carries {identity}"))
+    });
 
-    assert_eq!(own.len(), 4, "{own:?}");
     assert!(
         own.iter().all(|resource| resource.is_the_runs()
             && resource.files_root().is_none()

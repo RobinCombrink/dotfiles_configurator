@@ -822,7 +822,6 @@ pub struct DesiredState {
     pub notices: Vec<ResolvedNotice>,
     pub migrations: Vec<Migration>,
     pub announcements: Vec<Notice>,
-    pub undeclared: Vec<Identity>,
 }
 
 impl DesiredState {
@@ -869,7 +868,6 @@ impl DesiredState {
         ));
 
         let mut resources: Vec<ResolvedResource> = Vec::new();
-        let mut undeclared: Vec<Identity> = Vec::new();
         for carried in [
             own_currency,
             own_binaries_are_reachable,
@@ -878,13 +876,12 @@ impl DesiredState {
         ] {
             if let Some(identity) = carried.identity(home_directory) {
                 claimed.insert(
-                    identity.clone(),
+                    identity,
                     Claim {
                         by: ConfigurationName::from(THIS_BUILD),
                         resource: carried.clone(),
                     },
                 );
-                undeclared.push(identity);
             }
             resources.push(carried);
         }
@@ -944,7 +941,6 @@ impl DesiredState {
             notices,
             migrations: Vec::new(),
             announcements: Vec::new(),
-            undeclared,
         })
     }
 }
