@@ -306,10 +306,13 @@ fn an_estate_folder_rooted_outside_the_repository_is_refused_when_the_configurat
 
 #[test]
 fn an_estate_file_within_the_repository_is_named_with_forward_slashes_whatever_the_platform() {
-    let folder = WithinTheRepository::try_from(Path::new("estates").join("personal")).unwrap();
+    let declaration = EstateDeclaration {
+        name: estate("personal"),
+        folder: WithinTheRepository::try_from(Path::new("estates").join("personal")).unwrap(),
+    };
 
     assert_eq!(
-        folder.join(ESTATE_FILE).to_string(),
+        declaration.file_within_the_repository().to_string(),
         "estates/personal/estate.json"
     );
 }

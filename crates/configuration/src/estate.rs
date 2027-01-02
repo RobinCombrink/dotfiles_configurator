@@ -33,6 +33,7 @@ pub struct EstateDeclaration {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "PathBuf", into = "String")]
+#[repr(transparent)]
 pub struct WithinTheRepository(PathBuf);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,10 +103,6 @@ impl WithinTheRepository {
     pub fn as_path(&self) -> &Path {
         &self.0
     }
-
-    pub fn join(&self, segment: &str) -> Self {
-        Self(self.0.join(segment))
-    }
 }
 
 impl EstateDeclaration {
@@ -123,7 +120,7 @@ impl EstateDeclaration {
     }
 
     pub fn file_within_the_repository(&self) -> WithinTheRepository {
-        self.folder.join(ESTATE_FILE)
+        WithinTheRepository(self.folder.0.join(ESTATE_FILE))
     }
 }
 
