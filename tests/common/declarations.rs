@@ -11,10 +11,10 @@ use {
         Application, ApplicationName, ApplicationSource, ArchiveEntry, AssetPattern,
         BUILD_GENERATION, BinaryName, CargoPackage, CargoSource, CargoWorkspace, Configuration,
         ConfigurationName, DeclaredNotice, EstateDeclaration, EstateName, GitHubRepository, Host,
-        Installer, Labels, LinkSource, MachineClass, MachineManifest, Package, PackageCurrency,
-        PackageName, PresenceCheck, RecordedSource, ReleasedBinary, RenderedManifest,
-        RepositoryName, Resource, Selector, SlotsPerBank, Symlink, Version, VersionWord,
-        WingetPackage, WithinTheRepository,
+        Installer, Labels, LinkSource, MachineClass, MachineManifest, Migration, Package,
+        PackageCurrency, PackageName, PresenceCheck, RecordedSource, ReleasedBinary,
+        RenderedManifest, RepositoryName, Resource, Selector, SlotsPerBank, Symlink, Version,
+        VersionWord, WingetPackage, WithinTheRepository,
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
@@ -271,6 +271,63 @@ pub fn reporting_its_version_in_the_second_word(
         version_arguments: vec!["--version".to_owned()],
         version_word: VersionWord::from(NonZeroUsize::new(2).expect("a word position")),
     }
+}
+
+pub const A_NEWER_CONFIGURATOR: &str = "10.0.0";
+
+pub fn migrated_configuration_path() -> PathBuf {
+    dotfiles_repository_path()
+        .join("config")
+        .join("everywhere.dotconfig.json")
+}
+
+pub fn a_configuration_a_generation_behind() -> Migration {
+    let configuration = Configuration {
+        version: BUILD_GENERATION,
+        applies_to: Selector::default(),
+        estate: None,
+        slots_per_bank: None,
+        workspaces: Vec::new(),
+        resources: Vec::new(),
+        notices: Vec::new(),
+    };
+
+    Migration::of(
+        &migrated_configuration_path(),
+        String::new(),
+        &configuration,
+        BUILD_GENERATION.stepped_by(-1),
+    )
+    .expect("a configuration that can be written back")
+}
+
+pub fn write_configurations(
+    beneath: &Path,
+    documents: &[String],
+    stray_file_names: &[String],
+    inside_a_checkout: bool,
+) -> PathBuf {
+    let checkout = tempfile::tempdir_in(beneath)
+        .expect("a directory to write a checkout into")
+        .keep();
+    let directory = checkout.join("config");
+    fs::create_dir_all(&directory).expect("a directory for the configurations");
+    if inside_a_checkout {
+        fs::create_dir_all(checkout.join(".git")).expect("a checkout");
+    }
+
+    for (position, contents) in documents.iter().enumerate() {
+        fs::write(
+            directory.join(format!("{position:02}.dotconfig.json")),
+            contents,
+        )
+        .expect("a configuration written");
+    }
+    for file_name in stray_file_names {
+        fs::write(directory.join(file_name), "not a configuration").expect("a file written");
+    }
+
+    directory
 }
 
 pub fn released_binary(entry: &str, owner_and_name: &str) -> Resource {

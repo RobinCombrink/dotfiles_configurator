@@ -12,6 +12,7 @@ mod cargo_binaries_first;
 mod change_set;
 mod clone_fetching;
 mod closing_notices;
+mod confirming;
 mod dangling_links;
 mod dart_installation;
 mod dart_mirrors;

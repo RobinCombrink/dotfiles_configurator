@@ -8,28 +8,29 @@ mod fake_machine;
 use {
     configuration::{
         Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
-        BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, Configuration,
-        ConfigurationName, CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice,
-        DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, EstateName, GitHubRepository,
-        Host, Installer, Labels, LinkSource, MachineClass, MachineManifest, McpScope,
-        McpServerName, Migration, Notice, OLDEST_READABLE_GENERATION, Package, PackageCurrency,
-        PackageName, PathInRepository, PresenceCheck, PythonInterpreter, RecordedSource,
-        Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry,
-        Selector, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
-        VariableName, VariableValue, Version, WingetVersion, WithinTheRepository,
+        BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, ConfigurationName,
+        CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice, DotnetToolPackage,
+        DotnetToolVersion, EnvironmentVariable, EstateName, GitHubRepository, Host, Installer,
+        Labels, LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Notice,
+        OLDEST_READABLE_GENERATION, Package, PackageCurrency, PackageName, PathInRepository,
+        PresenceCheck, PythonInterpreter, RecordedSource, Registration, RepositoryClone,
+        Requirement, Resource, SearchPathDirectory, SearchPathEntry, Shell, Symlink, Tool,
+        UnreportedVersion, UvToolPackage, UvToolVersion, Variable, VariableName, VariableValue,
+        Version, WingetVersion, WithinTheRepository,
     },
     cucumber::{World, given, then, when},
     declarations::{
-        CapturedScreen, application_checked_by, application_found_by_its_name_on_the_path,
-        content_named, dotfiles_repository, manifest_for, named_repository, plan, publish_release,
+        A_NEWER_CONFIGURATOR, CapturedScreen, application_checked_by,
+        application_found_by_its_name_on_the_path, content_named, dotfiles_repository,
+        manifest_for, migrated_configuration_path, named_repository, plan, publish_release,
         read_from_alice_and_her_employer, read_out_of_a_checkout,
-        read_out_of_the_dotfiles_repository, released_binary, rendered,
+        read_out_of_the_dotfiles_repository, released_binary, rendered, write_configurations,
     },
     dotfiles_configurator::prerequisite::{SignInCheck, SigningIn},
     dotfiles_configurator::{
         apply_lock::ApplyLock,
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
-        confirmation::{Asking, Confirm, Confirmation, Operator},
+        confirmation::Operator,
         convergence::{
             ApplyOutcome, ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
             apply::{Enactment, apply},
@@ -46,7 +47,6 @@ use {
             environment_reading::SetVariable,
             workspace_reading::{MemberReading, WorkspaceReading},
         },
-        newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::{PinnedSource, PlannedSources, SourcesUnpinned, pinned_planning},
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
         reporting::{RunKind, RunReport},
@@ -62,7 +62,6 @@ use {
     machine_manifest_document::SlotsPerBank,
     reqwest::StatusCode,
     std::{
-        cell::Cell,
         collections::{BTreeMap, BTreeSet},
         fs,
         num::NonZeroU32,
@@ -101,14 +100,11 @@ struct MachineWorld {
     second_change_set: Option<ChangeSet>,
     enactment: Option<Enactment>,
     abandoned: Option<String>,
-    answering: Answering,
     self_replacement: SelfReplacement,
-    migrations: Vec<Migration>,
     announcements: Vec<Notice>,
     fingerprint_before: Option<String>,
     loading_error: Option<String>,
     loaded: Option<DesiredState>,
-    loaded_after_updating: Option<anyhow::Result<Loaded>>,
     named_sources: Vec<ConfigurationSource>,
     planned_run: Option<PlannedRun>,
     log_directory: TempDir,
@@ -149,14 +145,11 @@ impl MachineWorld {
             second_change_set: None,
             enactment: None,
             abandoned: None,
-            answering: Answering::default(),
             self_replacement: SelfReplacement::Available,
-            migrations: Vec::new(),
             announcements: Vec::new(),
             fingerprint_before: None,
             loading_error: None,
             loaded: None,
-            loaded_after_updating: None,
             named_sources: Vec::new(),
             planned_run: None,
             log_directory: tempfile::tempdir().expect("a directory to write run logs into"),
@@ -187,7 +180,7 @@ impl MachineWorld {
             self.workspaces.clone(),
             self.notices.clone(),
         )
-        .also_reporting(self.migrations.clone(), self.announcements.clone())
+        .also_reporting(Vec::new(), self.announcements.clone())
     }
 
     fn linked_paths(&self) -> Vec<String> {
@@ -286,59 +279,10 @@ impl MachineWorld {
         }
     }
 
-    fn was_declined(&self) -> bool {
-        match self.enactment() {
-            Enactment::Enacted(_) | Enactment::ReplacedItself { .. } => false,
-            Enactment::Declined(_) => true,
-        }
-    }
-
     fn handed_over(&self) -> bool {
         match self.enactment() {
             Enactment::ReplacedItself { .. } => true,
             Enactment::Enacted(_) | Enactment::Declined(_) => false,
-        }
-    }
-}
-
-#[derive(Debug)]
-struct Answering {
-    answer: Answer,
-    questions_put: Cell<usize>,
-}
-
-#[derive(Debug)]
-enum Answer {
-    InAdvance(Operator),
-    Alice(Confirmation),
-}
-
-impl Default for Answering {
-    fn default() -> Self {
-        Answering::of(Answer::Alice(Confirmation::Proceed))
-    }
-}
-
-impl Answering {
-    fn of(answer: Answer) -> Self {
-        Self {
-            answer,
-            questions_put: Cell::new(0),
-        }
-    }
-
-    fn declining() -> Self {
-        Answering::of(Answer::Alice(Confirmation::Declined))
-    }
-}
-
-impl Confirm for Answering {
-    fn confirmation(&self, question: &str) -> Confirmation {
-        self.questions_put.set(self.questions_put.get() + 1);
-
-        match &self.answer {
-            Answer::InAdvance(operator) => operator.confirmation(question),
-            Answer::Alice(confirmation) => *confirmation,
         }
     }
 }
@@ -464,8 +408,6 @@ fn binary_reports(world: &mut MachineWorld, name: String, expected: String) {
 
     assert!(printed.contains(&expected), "{name} reports {printed:?}");
 }
-
-const A_NEWER_CONFIGURATOR: &str = "10.0.0";
 
 #[given(expr = "a newer configurator than this machine holds has been released")]
 fn a_newer_configurator_is_released(world: &mut MachineWorld) {
@@ -2447,7 +2389,7 @@ async fn alice_applies_once(world: &mut MachineWorld) {
             &world.desired_state(),
             &world.machine,
             &report,
-            &world.answering,
+            &Operator::AnsweredInAdvance,
             &SigningIn::none(),
             &world.self_replacement,
         )
@@ -2475,7 +2417,7 @@ async fn alice_applies_until_a_repository_cannot_be_read(world: &mut MachineWorl
         &world.desired_state(),
         &world.machine,
         &report,
-        &world.answering,
+        &Operator::AnsweredInAdvance,
         &SigningIn::none(),
         &world.self_replacement,
     )
@@ -2537,7 +2479,7 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
         desired_state,
         &world.machine,
         &report,
-        &world.answering,
+        &Operator::AnsweredInAdvance,
         &SigningIn::none(),
         &world.self_replacement,
     )
@@ -2545,63 +2487,6 @@ async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut Mac
     .unwrap();
     world.enactment = Some(enactment);
     world.report = Some(report);
-}
-
-#[when(expr = "Alice applies, reading her configurations before anything else")]
-async fn alice_applies_reading_her_configurations_first(world: &mut MachineWorld) {
-    world.fingerprint_before = Some(world.machine.fingerprint());
-    let sources = write_the_configurations_alice_names(world);
-    let sources = pinned(&sources, &world.machine)
-        .await
-        .expect("sources Alice can read");
-
-    let report = world.open_a_report(RunKind::Apply);
-    world.loaded_after_updating = Some(
-        load_after_updating_if_it_must(
-            &world.self_replacement,
-            &sources,
-            on_a_workstation(MachineClass::Personal),
-            &world.machine,
-            &repositories_root(),
-            &report,
-            &world.answering,
-        )
-        .await,
-    );
-    world.report = Some(report);
-}
-
-#[then(expr = "the run declined the newer build")]
-fn the_run_declined_the_newer_build(world: &mut MachineWorld) {
-    assert!(
-        matches!(
-            world.loaded_after_updating,
-            Some(Ok(Loaded::DeclinedTheNewerBuild))
-        ),
-        "{:?}",
-        world.loaded_after_updating
-    );
-}
-
-#[then(expr = "the run obtained the newer build")]
-fn the_run_obtained_the_newer_build(world: &mut MachineWorld) {
-    assert!(
-        matches!(
-            world.loaded_after_updating,
-            Some(Ok(Loaded::ObtainedANewerBuild(_)))
-        ),
-        "{:?}",
-        world.loaded_after_updating
-    );
-}
-
-#[then(expr = "the run failed before reading her configurations")]
-fn the_run_failed_before_reading(world: &mut MachineWorld) {
-    assert!(
-        matches!(world.loaded_after_updating, Some(Err(_))),
-        "{:?}",
-        world.loaded_after_updating
-    );
 }
 
 #[when(expr = "Alice plans her configurations for a personal machine")]
@@ -2802,35 +2687,6 @@ fn declaring_slots_where_none_do(documents: &[String], others: &[String]) -> Vec
             _ => written.clone(),
         })
         .collect()
-}
-
-fn write_configurations(
-    beneath: &Path,
-    documents: &[String],
-    stray_file_names: &[String],
-    inside_a_checkout: bool,
-) -> PathBuf {
-    let checkout = tempfile::tempdir_in(beneath)
-        .expect("a directory to write a checkout into")
-        .keep();
-    let directory = checkout.join("config");
-    fs::create_dir_all(&directory).unwrap();
-    if inside_a_checkout {
-        fs::create_dir_all(checkout.join(".git")).unwrap();
-    }
-
-    for (position, contents) in documents.iter().enumerate() {
-        fs::write(
-            directory.join(format!("{position:02}.dotconfig.json")),
-            contents,
-        )
-        .unwrap();
-    }
-    for file_name in stray_file_names {
-        fs::write(directory.join(file_name), "not a configuration").unwrap();
-    }
-
-    directory
 }
 
 #[then(expr = "the log of Alice's run names {string}")]
@@ -3819,49 +3675,6 @@ fn directory_inside_a_clone_is_on_alices_search_path(
     assert!(search_path.contains(&directory), "{search_path:?}");
 }
 
-#[given(expr = "Alice declines the change set")]
-fn alice_declines(world: &mut MachineWorld) {
-    world.answering = Answering::declining();
-}
-
-#[given(expr = "Alice has answered in advance")]
-fn alice_answered_in_advance(world: &mut MachineWorld) {
-    world.answering = Answering::of(Answer::InAdvance(
-        Operator::of(true, Asking::Impossible).expect("a run answered in advance is never refused"),
-    ));
-}
-
-fn a_configuration_a_generation_behind() -> Migration {
-    let configuration = Configuration {
-        version: BUILD_GENERATION,
-        applies_to: Selector::default(),
-        estate: None,
-        slots_per_bank: None,
-        workspaces: Vec::new(),
-        resources: Vec::new(),
-        notices: Vec::new(),
-    };
-
-    Migration::of(
-        &migrated_configuration_path(),
-        String::new(),
-        &configuration,
-        BUILD_GENERATION.stepped_by(-1),
-    )
-    .expect("a configuration that can be written back")
-}
-
-fn migrated_configuration_path() -> PathBuf {
-    dotfiles_repository_path()
-        .join("config")
-        .join("everywhere.dotconfig.json")
-}
-
-#[given(expr = "Alice's configuration is waiting to be rewritten a generation forward")]
-fn a_configuration_is_waiting_to_be_rewritten(world: &mut MachineWorld) {
-    world.migrations.push(a_configuration_a_generation_behind());
-}
-
 #[given(expr = "Alice's configuration is a generation back in a source that cannot be written")]
 fn a_configuration_a_generation_back_cannot_be_rewritten(world: &mut MachineWorld) {
     world.announcements.push(Notice::SourceCannotBeRewritten {
@@ -3870,50 +3683,9 @@ fn a_configuration_a_generation_back_cannot_be_rewritten(world: &mut MachineWorl
     });
 }
 
-#[then(expr = "Alice's configuration was rewritten")]
-fn the_configuration_was_rewritten(world: &mut MachineWorld) {
-    assert!(world.machine.path_exists(&migrated_configuration_path()));
-}
-
 #[then(expr = "Alice's configuration was not rewritten")]
 fn the_configuration_was_not_rewritten(world: &mut MachineWorld) {
     assert!(!world.machine.path_exists(&migrated_configuration_path()));
-}
-
-#[then(expr = "the run is reported as having done nothing")]
-fn the_run_did_nothing(world: &mut MachineWorld) {
-    assert!(world.was_declined());
-}
-
-#[then(expr = "the run asked once")]
-fn the_run_asked_once(world: &mut MachineWorld) {
-    assert_eq!(world.answering.questions_put.get(), 1);
-}
-
-#[then(expr = "the run asked nothing")]
-fn the_run_asked_nothing(world: &mut MachineWorld) {
-    assert_eq!(world.answering.questions_put.get(), 0);
-}
-
-#[then(expr = "Alice was shown {string} before it was converged")]
-fn alice_was_shown_before_converging(world: &mut MachineWorld, resource: String) {
-    let path = world
-        .report
-        .as_ref()
-        .expect("the scenario has not run yet")
-        .log_path();
-    let written = fs::read_to_string(&path).unwrap();
-
-    let shown = written
-        .find(&format!("change  {resource}"))
-        .unwrap_or_else(|| {
-            panic!("the change set naming {resource:?} was never shown:\n{written}")
-        });
-    let converged = written
-        .find(&format!("converged {resource}"))
-        .unwrap_or_else(|| panic!("{resource:?} was never converged:\n{written}"));
-
-    assert!(shown < converged, "{written}");
 }
 
 // 2026-10-24: Windows gives the main thread a 1 MiB stack, and a debug build's scenarios ran within
