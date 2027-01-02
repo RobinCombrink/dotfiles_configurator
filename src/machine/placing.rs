@@ -32,7 +32,7 @@ impl CargoInstall {
             }
 
             let Some(destination) = Self::refused_destination(&output) else {
-                let failure = self.command_line().failure(&output);
+                let failure = output.failure_of(&self.command_line());
                 return Err(displaced.restoring(images, failure));
             };
             let superseded = match images.displace(&destination) {

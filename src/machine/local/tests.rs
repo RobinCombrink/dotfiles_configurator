@@ -1249,7 +1249,7 @@ async fn the_refusal_of_a_streamed_child_names_the_code_it_exited_with() {
 
     let refusal = format!(
         "{:#}",
-        CommandLine::of(Tool::Cargo.program(), arguments).failure(&output)
+        output.failure_of(&CommandLine::of(Tool::Cargo.program(), arguments))
     );
     assert!(refusal.contains("exited with 3"), "{refusal}");
 }
@@ -1264,7 +1264,7 @@ fn the_refusal_of_a_captured_child_names_the_code_it_exited_with() {
 
     let refusal = format!(
         "{:#}",
-        CommandLine::of(Tool::Git.program(), arguments).failure(&output)
+        output.failure_of(&CommandLine::of(Tool::Git.program(), arguments))
     );
     assert!(refusal.contains("exited with 3"), "{refusal}");
 }

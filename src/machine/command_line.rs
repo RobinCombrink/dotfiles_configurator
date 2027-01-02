@@ -1,6 +1,4 @@
 use {
-    crate::machine::CommandOutput,
-    anyhow::anyhow,
     configuration::{Shell, ShellCommand},
     std::fmt::Display,
 };
@@ -26,15 +24,6 @@ impl CommandLine {
             environment,
             ..self
         }
-    }
-
-    pub fn failure(&self, output: &CommandOutput) -> anyhow::Error {
-        anyhow!(
-            "{self} failed, {}:\n{}\n{}",
-            output.exited,
-            output.standard_output.trim(),
-            output.standard_error.trim()
-        )
     }
 }
 

@@ -27,7 +27,7 @@ pub trait PackageCommand {
         }
 
         match self.refusal(output) {
-            None => Err(self.command_line().failure(output)),
+            None => Err(output.failure_of(&self.command_line())),
             Some(Refusal::Stopped(obstacle)) => Ok(Placement::Stopped(obstacle)),
             Some(Refusal::StoppedUnlessAlreadyCopied { copy, obstacle }) => {
                 match already_holds_the_copy(&copy)? {

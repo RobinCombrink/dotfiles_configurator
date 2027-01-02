@@ -11,7 +11,7 @@ use {
         release_reading::{ReleaseReadFailure, ReleaseReading},
         workspace_reading::{TrackedWorkspace, WorkspaceReadFailure},
     },
-    anyhow::Result,
+    anyhow::{Result, anyhow},
     cargo_workspace::Fingerprint,
     configuration::{
         Answer, ClaudeMcpServer, CrateVersion, DartPackage, GitHubRepository, PackageName,
@@ -109,6 +109,17 @@ pub struct CommandOutput {
     pub exited: Exited,
     pub standard_output: String,
     pub standard_error: String,
+}
+
+impl CommandOutput {
+    pub fn failure_of(&self, command: &impl Display) -> anyhow::Error {
+        anyhow!(
+            "{command} failed, {}:\n{}\n{}",
+            self.exited,
+            self.standard_output.trim(),
+            self.standard_error.trim()
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

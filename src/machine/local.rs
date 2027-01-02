@@ -130,7 +130,7 @@ impl<'report> LocalMachine<'report> {
         let output = self.run(command_line).await?;
         match output.exited.succeeded() {
             true => Ok(()),
-            false => Err(command_line.failure(&output)),
+            false => Err(output.failure_of(command_line)),
         }
     }
 
@@ -747,13 +747,7 @@ async fn run_installer_at(installer_path: &Path, report: &RunReport) -> Result<(
 
     match output.exited.succeeded() {
         true => Ok(()),
-        false => bail!(
-            "{} failed, {}:\n{}\n{}",
-            installer_path.display(),
-            output.exited,
-            output.standard_output.trim(),
-            output.standard_error.trim()
-        ),
+        false => Err(output.failure_of(&installer_path.display())),
     }
 }
 
@@ -1546,7 +1540,7 @@ impl WriteMachine for LocalMachine<'_> {
         let command_line = untracking.command_line();
         match self.run(&command_line).await {
             Ok(output) if output.exited.succeeded() => kept.put_back(),
-            Ok(output) => Err(kept.restoring(command_line.failure(&output))),
+            Ok(output) => Err(kept.restoring(output.failure_of(&command_line))),
             Err(failure) => Err(kept.restoring(failure)),
         }
     }
@@ -1583,7 +1577,7 @@ impl WriteMachine for LocalMachine<'_> {
     async fn remove_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<Removal> {
         let command_line = claude_mcp::removing(server);
         let output = self.run(&command_line).await?;
-        Removal::read(&output).ok_or_else(|| command_line.failure(&output))
+        Removal::read(&output).ok_or_else(|| output.failure_of(&command_line))
     }
 
     async fn add_claude_mcp_server(&self, server: &ClaudeMcpServer) -> Result<()> {

@@ -96,7 +96,7 @@ async fn install_from_the_worktree(
             &install.staged_binaries_directory(build_cache),
             cargo_binaries_directory,
         ),
-        false => Err(command_line.failure(&output)),
+        false => Err(output.failure_of(&command_line)),
     });
     let _ = fs::remove_dir_all(&staging);
     built
@@ -218,7 +218,7 @@ async fn run_cargo(
         members,
         unfinished: match output.exited.succeeded() {
             true => None,
-            false => Some(command_line.failure(&output)),
+            false => Some(output.failure_of(&command_line)),
         },
     })
 }
@@ -233,6 +233,6 @@ fn git(directory: &Path, arguments: &[&str], report: &RunReport) -> Result<Comma
 
     match output.exited.succeeded() {
         true => Ok(output),
-        false => Err(command_line.failure(&output)),
+        false => Err(output.failure_of(&command_line)),
     }
 }
