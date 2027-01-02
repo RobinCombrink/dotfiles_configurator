@@ -127,6 +127,23 @@ impl Withdrawal {
             }
         }
     }
+
+    async fn enact(&self, machine: &impl WriteMachine) -> Result<()> {
+        match self {
+            Withdrawal::Remove { binary, .. } => {
+                machine.remove_binary(&machine.cargo_binaries_directory().join(binary.file_name()))
+            }
+            Withdrawal::Untrack { record, .. } => {
+                machine
+                    .untrack_cargo_record(&RecordUntracking {
+                        specification: record.specification(),
+                        binary_files: record.binary_files.clone(),
+                    })
+                    .await
+            }
+            Withdrawal::Unlink { link_path, .. } => machine.remove_link(link_path),
+        }
+    }
 }
 
 impl Display for Withdrawal {
@@ -273,7 +290,7 @@ pub async fn withdraw(
     for withdrawal in withdrawals {
         let entry = withdrawal.entry();
         let removed = report
-            .converging(&entry, Box::pin(remove(withdrawal, machine)))
+            .converging(&entry, Box::pin(withdrawal.enact(machine)))
             .await;
 
         match removed {
@@ -291,23 +308,6 @@ pub async fn withdraw(
         withdrawn.attempted.insert(withdrawal.clone());
     }
     withdrawn
-}
-
-async fn remove(withdrawal: &Withdrawal, machine: &impl WriteMachine) -> Result<()> {
-    match withdrawal {
-        Withdrawal::Remove { binary, .. } => {
-            machine.remove_binary(&machine.cargo_binaries_directory().join(binary.file_name()))
-        }
-        Withdrawal::Untrack { record, .. } => {
-            machine
-                .untrack_cargo_record(&RecordUntracking {
-                    specification: record.specification(),
-                    binary_files: record.binary_files.clone(),
-                })
-                .await
-        }
-        Withdrawal::Unlink { link_path, .. } => machine.remove_link(link_path),
-    }
 }
 
 #[cfg(test)]
