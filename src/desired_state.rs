@@ -7,7 +7,7 @@ use {
         Application, ApplicationSource, BuildProfile, CargoWorkspace, Configuration,
         ConfigurationName, DeclaredNotice, EnvironmentVariable, GitHubRepository, Host, Identity,
         LinkSource, Migration, Notice, PackageName, Registration, RenderedManifest, Requirement,
-        Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Tool,
+        Resource, ResourceKind, SearchPathDirectory, SearchPathEntry, Selector, Symlink, Tool,
         WorkspaceRepository,
     },
     estates::{Directory, DirectoryRefused, Estates, Read, ReadAnswer, Subject},
@@ -337,6 +337,14 @@ impl ResolvedResource {
         )
     }
 
+    // ADR 0063
+    pub fn linking(&self, symlink: Symlink) -> Self {
+        Self {
+            value: Resource::Symlink(symlink),
+            origin: self.origin.clone(),
+        }
+    }
+
     // ADR 0019
     pub fn replaces_the_running_build(&self) -> bool {
         match &self.value {
@@ -348,6 +356,7 @@ impl ResolvedResource {
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_)
             | Resource::Command(_) => false,
         }
@@ -384,6 +393,7 @@ impl ResolvedResource {
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_)
             | Resource::Command(_) => return None,
         };
@@ -438,6 +448,9 @@ impl ResolvedResource {
                         clone_directory,
                     }),
             },
+            Resource::DirectoryLinks(_) => self
+                .configuration_origin()
+                .and_then(|origin| origin.files_root.requirement()),
             Resource::Repository(_)
             | Resource::Application(_)
             | Resource::Package(_)
@@ -583,6 +596,7 @@ impl ChangeSetResource {
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_)
             | Resource::Command(_) => false,
         }
@@ -634,8 +648,8 @@ impl Display for ResourceClaim {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "Resolving the declared workspaces made conflicting claims on {identity}. No machine could \
-     satisfy both:\n  {first}\n  {second}"
+    "Resolving the declared workspaces and directory links made conflicting claims on {identity}. \
+     No machine could satisfy both:\n  {first}\n  {second}"
 )]
 pub struct ConflictingClaims {
     pub identity: Identity,

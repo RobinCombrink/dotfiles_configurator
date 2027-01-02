@@ -467,9 +467,9 @@ impl From<&Resource> for Invocation {
 }
 
 /// What a pass has already accounted for, so that a later pass leaves it alone. A resource that
-/// claims an identity is keyed by it; one that claims none — a command, and only a command — is
-/// keyed by the work it performs, so that two configurations declaring the same work converge it
-/// once.
+/// claims an identity is keyed by it; one that claims none — a command, or directory links not yet
+/// resolved — is keyed by what it declares, so that two configurations declaring the same one
+/// converge it once.
 ///
 /// ```
 /// # use {

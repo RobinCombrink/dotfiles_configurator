@@ -138,7 +138,8 @@ impl Resource {
             Resource::Registration(Registration::MachineManifest(_)) => {
                 Some(Identity::MachineManifest)
             }
-            Resource::Command(_) => None,
+            // ADR 0063
+            Resource::DirectoryLinks(_) | Resource::Command(_) => None,
         }
     }
 }

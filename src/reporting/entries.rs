@@ -119,7 +119,9 @@ impl Verb {
                 ("installing", "installed")
             }
             Subject::Resource(ResourceKind::EnvironmentVariable) => ("setting", "set"),
-            Subject::Resource(ResourceKind::Symlink) => ("linking", "linked"),
+            Subject::Resource(ResourceKind::Symlink | ResourceKind::DirectoryLinks) => {
+                ("linking", "linked")
+            }
             Subject::Resource(ResourceKind::Registration) => ("registering", "registered"),
             Subject::Resource(ResourceKind::Command) => ("running", "ran"),
             Subject::WorkspaceBuild { .. } => ("building", "built"),

@@ -6,6 +6,7 @@ use {
             Assessment, DriftReason, Finding, Impediment, ReadSource, SourceReading,
             UnreadableReason,
             cargo_listing::{InstalledFrom, installed_crates},
+            marked_folders::MarkedFolders,
             member_currency::{OwnCopies, OwnCopy, judged, own_copies_of, resolution_of},
             search_path_directory, symlink_location,
         },
@@ -55,6 +56,7 @@ pub struct SourceReadings {
     newest_flutter: SourceReading<FlutterVersion>,
     workspaces: BTreeMap<PathBuf, SourceReading<Option<WorkspaceReading>>>,
     own_copies: BTreeMap<PathBuf, OwnCopies>,
+    marked_folders: BTreeMap<MarkedFolders, SourceReading<BTreeSet<PathBuf>>>,
     releases: BTreeMap<GitHubRepository, SourceReading<Option<ReleaseReading>>>,
     newest_crates: BTreeMap<PackageName, SourceReading<CrateVersion>>,
     dart_mirrors: SourceReading<DartMirrors>,
@@ -120,6 +122,7 @@ impl SourceReadings {
                 | Resource::Repository(_)
                 | Resource::EnvironmentVariable(EnvironmentVariable::Variable(_))
                 | Resource::Symlink(_)
+                | Resource::DirectoryLinks(_)
                 | Resource::Registration(_)
                 | Resource::Command(_) => {}
             }
@@ -176,6 +179,21 @@ impl SourceReadings {
         }
         search_path_is_needed |= !desired_state.workspaces.is_empty();
 
+        let marked_folders = desired_state
+            .resources
+            .iter()
+            .filter_map(MarkedFolders::linked_by)
+            .map(|folders| {
+                let reading = match folders.names(machine) {
+                    Ok(names) => SourceReading::Read(names),
+                    Err(failure) => {
+                        SourceReading::Unreadable(UnreadableReason::read_failed(failure))
+                    }
+                };
+                (folders, reading)
+            })
+            .collect();
+
         Self {
             winget_packages: read_listing(
                 winget_is_needed,
@@ -216,6 +234,7 @@ impl SourceReadings {
             ),
             workspaces,
             own_copies,
+            marked_folders,
             releases,
             newest_crates,
             dart_mirrors: match dart_is_needed && machine.tool_is_present(Tool::Dart) {
@@ -406,6 +425,22 @@ impl SourceReadings {
                     clone_directory: clone_directory.to_path_buf(),
                 },
             )),
+        }
+    }
+
+    // ADR 0063
+    pub fn folders_linked_by(
+        &self,
+        resource: &ResolvedResource,
+    ) -> Result<&BTreeSet<PathBuf>, Impediment> {
+        let Some(folders) = MarkedFolders::linked_by(resource) else {
+            return Err(Impediment::ActualStateUnreadable(
+                UnreadableReason::PlacedByNoConfiguration,
+            ));
+        };
+        match self.marked_folders.get(&folders) {
+            Some(reading) => reading.read(),
+            None => Err(ReadSource::MarkedFolders(folders.source_directory).was_not_read()),
         }
     }
 
@@ -678,6 +713,10 @@ fn assess_declared(
             assess_search_path_entry(entry, resource, machine, readings)
         }
         Resource::Symlink(symlink) => assess_symlink(symlink, resource, machine),
+        Resource::DirectoryLinks(_) => match readings.folders_linked_by(resource) {
+            Ok(_) => Assessment::Converged,
+            Err(impediment) => Assessment::Unassessable(impediment),
+        },
         Resource::Registration(Registration::ClaudeMcpServer(server)) => {
             assess_claude_mcp_server(server, machine)
         }

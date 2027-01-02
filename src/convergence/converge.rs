@@ -118,6 +118,9 @@ pub async fn converge(
         Resource::Symlink(symlink) => {
             return converge_symlink(symlink, resource, machine).map(Placement::widened);
         }
+        Resource::DirectoryLinks(_) => {
+            bail!("{resource} changes nothing itself: each link it resolves to is its own change")
+        }
         Resource::Registration(Registration::MachineManifest(manifest)) => {
             let path = MachineManifest::path_within(machine.home_directory());
             machine
@@ -158,6 +161,7 @@ impl<'resource> Download<'resource> {
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_)
             | Resource::Command(_) => None,
         }

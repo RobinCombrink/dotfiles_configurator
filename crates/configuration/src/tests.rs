@@ -124,10 +124,8 @@ fn a_configuration_declaring_no_machines_it_is_for_is_refused() {
 }
 
 fn at_generation(stated: &str) -> Result<Reading, Unreadable> {
-    let mut document =
-        a_configuration_of_every_shape(Generation::try_from(stated).expect("a generation"));
-    document["workspaces"] =
-        serde_json::json!([{ "repository": { "owner": "Alice", "repository": "notes" } }]);
+    let mut document = a_configuration_of_every_shape(OLDEST_READABLE_GENERATION);
+    document["version"] = serde_json::json!(stated);
     parse_configuration(
         &document.to_string(),
         &ConfigurationName::from("personal.dotconfig.json"),
@@ -135,58 +133,25 @@ fn at_generation(stated: &str) -> Result<Reading, Unreadable> {
 }
 
 #[test]
-fn a_generation_16_document_still_reads_and_a_generation_15_one_does_not() {
-    let outgoing = at_generation("16").expect("a generation-16 document");
-    let refusal = at_generation("15").expect_err("a generation-15 document");
+fn a_generation_17_document_still_reads_and_a_generation_16_one_does_not() {
+    let outgoing = at_generation("17").expect("a generation-17 document");
+    let refusal = at_generation("16").expect_err("a generation-16 document");
 
     assert_eq!(
         outgoing.configuration,
-        at_generation("17")
-            .expect("a generation-17 document")
+        at_generation("18")
+            .expect("a generation-18 document")
             .configuration
     );
-    assert_eq!(outgoing.configuration.version.to_string(), "17");
-    assert_eq!(
-        outgoing.configuration.workspaces,
-        vec![CargoWorkspace::from(alices_notes())]
-    );
+    assert_eq!(outgoing.configuration.version.to_string(), "18");
     let Unreadable::TooOld {
         oldest_readable, ..
     } = &refusal
     else {
         panic!("expected the refusal to call the document too old, got: {refusal}");
     };
-    assert_eq!(oldest_readable.to_string(), "16");
-    assert!(refusal.to_string().contains("generation 16"), "{refusal}");
-}
-
-#[test]
-fn what_generation_17_added_to_a_workspace_is_refused_in_a_generation_16_document() {
-    for (workspace, added) in [
-        (
-            r#"{ "repository": "configuration_source" }"#,
-            "\"configuration_source\"",
-        ),
-        (
-            r#"{ "repository": { "owner": "Alice", "repository": "notes" }, "profile": "cloud" }"#,
-            "`profile`",
-        ),
-    ] {
-        let refusal = parse_configuration(
-            &configuration_json(
-                &OLDEST_READABLE_GENERATION.to_string(),
-                &format!(r#""workspaces": [{workspace}]"#),
-            ),
-            &ConfigurationName::from("personal.dotconfig.json"),
-        )
-        .expect_err("a document holding what its generation never had");
-
-        let told = format!("{refusal:#}");
-        assert!(
-            told.contains("workspaces[0]") && told.contains(added),
-            "{told}"
-        );
-    }
+    assert_eq!(oldest_readable.to_string(), "17");
+    assert!(refusal.to_string().contains("generation 17"), "{refusal}");
 }
 
 #[test]
@@ -201,19 +166,15 @@ fn a_configuration_of_this_generation_naming_an_account_is_refused_naming_the_ke
 
 fn a_configuration_of_every_shape(generation: Generation) -> serde_json::Value {
     let notes = serde_json::json!({ "owner": "Alice", "repository": "notes" });
-    let workspaces = match generation == BUILD_GENERATION {
-        true => serde_json::json!([
-            { "repository": notes },
-            { "repository": "configuration_source", "profile": "cloud" },
-        ]),
-        false => serde_json::json!([{ "repository": notes }]),
-    };
     let on_the_path = serde_json::json!({ "check": "command_on_path", "command": "wsl" });
-    serde_json::json!({
+    let mut document = serde_json::json!({
         "version": generation.to_string(),
         "applies_to": { "class": "personal" },
         "estate": { "name": "personal", "folder": "estates/personal" },
-        "workspaces": workspaces,
+        "workspaces": [
+            { "repository": notes },
+            { "repository": "configuration_source", "profile": "cloud" },
+        ],
         "resources": [
             { "kind": "repository", "owner": "Alice", "repository": "notes", "depth": 1 },
             { "kind": "application", "shape": "installer", "name": "Docker Desktop",
@@ -254,7 +215,17 @@ fn a_configuration_of_every_shape(generation: Generation) -> serde_json::Value {
             { "kind": "command", "shell": "bash", "args": ["wsl --install"],
               "presence_check": on_the_path },
         ],
-    })
+    });
+    if generation == BUILD_GENERATION {
+        document["resources"]
+            .as_array_mut()
+            .expect("the resources written above")
+            .push(serde_json::json!({
+                "kind": "directory_links", "source_directory": "claude/mods",
+                "link_directory": ".claude/skills", "marker": ".claude-plugin/plugin.json"
+            }));
+    }
+    document
 }
 
 fn objects_within(value: &serde_json::Value, pointer: String, found: &mut Vec<String>) {
@@ -500,6 +471,7 @@ fn a_uv_tool_naming_no_interpreter_leaves_the_choice_of_one_to_uv() {
 fn kinds_converge_in_the_order_that_keeps_applications_ahead_of_symlinks() {
     let mut kinds = vec![
         ResourceKind::Command,
+        ResourceKind::DirectoryLinks,
         ResourceKind::Symlink,
         ResourceKind::Application,
         ResourceKind::Repository,
@@ -518,6 +490,7 @@ fn kinds_converge_in_the_order_that_keeps_applications_ahead_of_symlinks() {
             ResourceKind::Package,
             ResourceKind::EnvironmentVariable,
             ResourceKind::Symlink,
+            ResourceKind::DirectoryLinks,
             ResourceKind::Registration,
             ResourceKind::Command,
         ]

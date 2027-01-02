@@ -96,7 +96,7 @@ fn rewrite_all(migrations: &[Migration]) {
 
 #[tokio::test]
 async fn a_document_edited_after_it_was_read_keeps_the_edit_and_the_refusal_names_it() {
-    let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
+    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
     let path = checkout.join("config").join("personal.dotconfig.json");
@@ -114,8 +114,8 @@ async fn a_document_edited_after_it_was_read_keeps_the_edit_and_the_refusal_name
 }
 
 #[tokio::test]
-async fn a_generation_16_document_is_rewritten_as_the_generation_17_document_beside_it() {
-    let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
+async fn a_generation_17_document_is_rewritten_as_the_generation_18_document_beside_it() {
+    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
 
@@ -124,13 +124,13 @@ async fn a_generation_16_document_is_rewritten_as_the_generation_17_document_bes
 
     assert_eq!(
         personal_document(checkout),
-        fixture("generation_17.dotconfig.json")
+        fixture("generation_18.dotconfig.json")
     );
 }
 
 #[tokio::test]
-async fn a_generation_16_document_reports_one_migration_naming_the_generation_it_came_from() {
-    let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
+async fn a_generation_17_document_reports_one_migration_naming_the_generation_it_came_from() {
+    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
 
@@ -149,7 +149,7 @@ async fn a_generation_16_document_reports_one_migration_naming_the_generation_it
 
 #[tokio::test]
 async fn planning_reports_a_pending_migration_and_leaves_the_document_as_it_was() {
-    let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
+    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
     let before = personal_document(checkout);
@@ -169,7 +169,7 @@ async fn planning_reports_a_pending_migration_and_leaves_the_document_as_it_was(
 
 #[tokio::test]
 async fn a_configuration_already_at_this_generation_is_rewritten_by_nothing() {
-    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
+    let documents = a_readable_set(fixture("generation_18.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
 
@@ -180,7 +180,7 @@ async fn a_configuration_already_at_this_generation_is_rewritten_by_nothing() {
 
 #[tokio::test]
 async fn a_document_rewritten_once_is_read_as_the_same_desired_state_and_migrated_no_further() {
-    let documents = a_readable_set(fixture("generation_16.dotconfig.json"));
+    let documents = a_readable_set(fixture("generation_17.dotconfig.json"));
     let temporary = a_checkout_holding(&documents);
     let checkout = temporary.path();
 

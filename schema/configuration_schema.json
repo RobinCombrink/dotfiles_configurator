@@ -847,6 +847,35 @@
           ]
         },
         {
+          "description": "One link for each folder of a directory in the dotfiles repository that holds a marker, each made in one directory on the machine under the folder's own name. Which folders those are is read from the directory on every run.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "directory_links"
+            },
+            "link_directory": {
+              "description": "Path of the directory the links are made in, resolved against the home directory unless it is absolute.",
+              "type": "string"
+            },
+            "marker": {
+              "description": "Path within a folder that the folder must hold to be linked. A folder without it is not linked, and a link to one is removed.",
+              "type": "string"
+            },
+            "source_directory": {
+              "description": "Path within the dotfiles repository of the directory whose folders are linked, never climbing out of it through `..`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "source_directory",
+            "link_directory",
+            "marker"
+          ]
+        },
+        {
           "description": "A record this machine holds in another tool's configuration.",
           "type": "object",
           "properties": {

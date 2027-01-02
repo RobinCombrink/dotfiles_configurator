@@ -1,6 +1,6 @@
 use {
     crate::{
-        estate::WithinTheRepository,
+        estate::{OutsideTheRepository, WithinTheRepository},
         names::{
             ApplicationName, BinaryName, CrateVersion, DartPackageName, DotnetToolId,
             DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
@@ -41,6 +41,7 @@ pub enum Resource {
     Package(Package),
     EnvironmentVariable(EnvironmentVariable),
     Symlink(Symlink),
+    DirectoryLinks(DirectoryLinks),
     Registration(Registration),
     Command(Command),
 }
@@ -53,6 +54,7 @@ impl Display for ResourceKind {
             ResourceKind::Package => "package",
             ResourceKind::EnvironmentVariable => "environment variable",
             ResourceKind::Symlink => "symlink",
+            ResourceKind::DirectoryLinks => "directory links",
             ResourceKind::Registration => "registration",
             ResourceKind::Command => "command",
         };
@@ -73,6 +75,7 @@ impl Resource {
             Resource::Application(_)
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_)
             | Resource::Command(_) => None,
         }
@@ -99,6 +102,7 @@ impl Resource {
                 entry.directory.to_string()
             }
             Resource::Symlink(symlink) => symlink.link_path.display().to_string(),
+            Resource::DirectoryLinks(links) => links.link_directory.display().to_string(),
             Resource::Registration(Registration::ClaudeMcpServer(server)) => {
                 server.name.to_string()
             }
@@ -117,6 +121,7 @@ impl Resource {
             | Resource::Package(_)
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_) => true,
         }
     }
@@ -142,6 +147,7 @@ impl Resource {
             }
             Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(Registration::MachineManifest(_)) => Vec::new(),
             Resource::Registration(Registration::ClaudeMcpServer(_)) => {
                 vec![Requirement::Tool(Tool::Claude)]
@@ -170,6 +176,7 @@ impl Display for Resource {
                 symlink.link_path.display(),
                 symlink.source
             ),
+            Resource::DirectoryLinks(links) => write!(formatter, "directory links {links}"),
             Resource::Registration(registration) => {
                 write!(formatter, "registration {registration}")
             }
@@ -1074,6 +1081,107 @@ impl JsonSchema for Symlink {
                 { "required": ["source"] },
             ],
         })
+    }
+}
+
+// ADR 0063
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[schemars(
+    description = "One link for each folder of a directory in the dotfiles repository that holds \
+                   a marker, each made in one directory on the machine under the folder's own \
+                   name. Which folders those are is read from the directory on every run."
+)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryLinks {
+    #[schemars(
+        with = "String",
+        description = "Path within the dotfiles repository of the directory whose folders are \
+                       linked, never climbing out of it through `..`."
+    )]
+    pub source_directory: WithinTheRepository,
+    #[schemars(
+        description = "Path of the directory the links are made in, resolved against the home \
+                       directory unless it is absolute."
+    )]
+    pub link_directory: PathBuf,
+    #[schemars(
+        with = "String",
+        description = "Path within a folder that the folder must hold to be linked. A folder \
+                       without it is not linked, and a link to one is removed."
+    )]
+    pub marker: Marker,
+}
+
+impl DirectoryLinks {
+    pub fn link_to(&self, folder: &Path) -> Symlink {
+        Symlink {
+            source: LinkSource::DotfilesRepository(self.source_directory.as_path().join(folder)),
+            link_path: self.link_directory.join(folder),
+        }
+    }
+}
+
+impl Display for DirectoryLinks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} -> each folder of {} holding {}",
+            self.link_directory.display(),
+            self.source_directory,
+            self.marker
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "PathBuf", into = "String")]
+pub struct Marker(WithinTheRepository);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarksNothing {
+    Empty,
+    Outside(OutsideTheRepository),
+}
+
+impl Display for MarksNothing {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MarksNothing::Empty => formatter.write_str(
+                "an empty marker is held by every folder, and a marker names what only the \
+                 folders to link hold",
+            ),
+            MarksNothing::Outside(outside) => Display::fmt(outside, formatter),
+        }
+    }
+}
+
+impl TryFrom<PathBuf> for Marker {
+    type Error = MarksNothing;
+
+    fn try_from(path: PathBuf) -> Result<Self, Self::Error> {
+        let within = WithinTheRepository::try_from(path).map_err(MarksNothing::Outside)?;
+        if within.as_path().as_os_str().is_empty() {
+            return Err(MarksNothing::Empty);
+        }
+        Ok(Self(within))
+    }
+}
+
+impl From<Marker> for String {
+    fn from(marker: Marker) -> Self {
+        marker.to_string()
+    }
+}
+
+impl Display for Marker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.0, formatter)
+    }
+}
+
+impl Marker {
+    pub fn as_path(&self) -> &Path {
+        self.0.as_path()
     }
 }
 

@@ -165,7 +165,8 @@ _Avoid_: settings, provenance, scope, context
 
 **Resource kind**:
 The category a resource belongs to, which determines how its actual state is read. Symlink,
-repository, application, package, environment variable, registration, notice, and command.
+directory links, repository, application, package, environment variable, registration, notice, and
+command.
 _Avoid_: type, category, variant
 
 **Application**:
@@ -207,7 +208,8 @@ _Avoid_: search path entry, cargo PATH fix
 The machine fact a resource claims, by which two declarations are recognised as the same
 resource. Identical claims collapse to one resource; conflicting claims on one fact are
 rejected before any change is enacted, because no machine could satisfy both. A command
-claims no fact and so has no identity, which is part of what makes it the last resort.
+claims no fact and so has no identity, which is part of what makes it the last resort. Directory
+links have none either, because each link they resolve to claims its own path.
 _Avoid_: key, id, name
 
 **Package**:
@@ -359,6 +361,16 @@ _Avoid_: identity, username, credential, login
 Owned by the dotfiles repository of the configuration that declares it, or by another repository
 that configuration declares, whose clone it links into and waits for. Defined by `Symlink`.
 _Avoid_: dotfile, config file, rc file, setting
+
+**Directory links**:
+The resource naming a source directory in the dotfiles repository, a link directory and a
+**marker**, resolved into one **symlink** for each folder of the source directory that holds the
+marker. Defined by `DirectoryLinks`.
+_Avoid_: link group, glob, wildcard link
+
+**Marker**:
+The path a folder must hold for directory links to link it. Defined by `Marker`.
+_Avoid_: filter, pattern
 
 **Dotfiles repository**:
 The repository holding the dotfiles a configuration's symlinks link to unless a link names another

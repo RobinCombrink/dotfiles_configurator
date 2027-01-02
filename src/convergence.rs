@@ -30,6 +30,7 @@ pub mod cargo_listing;
 pub mod clones_fetched;
 pub mod converge;
 pub mod lane;
+pub mod marked_folders;
 pub mod member_currency;
 mod obstacle;
 pub mod resolve;

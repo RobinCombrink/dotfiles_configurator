@@ -1,10 +1,12 @@
 use {
     crate::{
         convergence::assess::SourceReadings,
-        desired_state::{ChangeSetResource, ConflictingClaims, DesiredState, ResolvedWorkspace},
+        desired_state::{
+            ChangeSetResource, ConflictingClaims, DesiredState, ResolvedResource, ResolvedWorkspace,
+        },
     },
     anyhow::{Result, bail},
-    configuration::Identity,
+    configuration::{Identity, Resource},
     std::{collections::BTreeMap, path::Path},
 };
 
@@ -23,7 +25,7 @@ pub fn resolve(
     let mut resources: Vec<ChangeSetResource> = desired_state
         .resources
         .iter()
-        .cloned()
+        .flat_map(|resource| resolved_from(resource, readings))
         .map(ChangeSetResource::Declared)
         .collect();
 
@@ -56,6 +58,20 @@ pub fn resolve(
         resources,
         uncloned,
     })
+}
+
+// ADR 0063
+fn resolved_from(resource: &ResolvedResource, readings: &SourceReadings) -> Vec<ResolvedResource> {
+    let Resource::DirectoryLinks(links) = resource.declared() else {
+        return vec![resource.clone()];
+    };
+    match readings.folders_linked_by(resource) {
+        Ok(folders) => folders
+            .iter()
+            .map(|folder| resource.linking(links.link_to(folder)))
+            .collect(),
+        Err(_) => vec![resource.clone()],
+    }
 }
 
 pub(crate) fn reject_conflicting_claims(

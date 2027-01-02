@@ -355,6 +355,97 @@ fn a_symlink_sourced_in_a_repository_shows_its_path_in_that_repository() {
     assert_eq!(symlink.source.to_string(), "plugins/common in Alice/notes");
 }
 
+fn directory_links(
+    source_directory: &str,
+    marker: serde_json::Value,
+) -> Result<Resource, serde_json::Error> {
+    let mut written = serde_json::json!({
+        "kind": "directory_links",
+        "source_directory": source_directory,
+        "link_directory": ".claude/skills"
+    });
+    if !marker.is_null() {
+        written["marker"] = marker;
+    }
+    serde_json::from_value(written)
+}
+
+const PLUGIN: &str = ".claude-plugin/plugin.json";
+
+#[test]
+fn directory_links_are_written_back_as_they_were_declared() {
+    let declared = directory_links("claude/mods", PLUGIN.into()).unwrap();
+
+    assert_eq!(
+        serde_json::to_value(declared).unwrap(),
+        serde_json::json!({
+            "kind": "directory_links",
+            "source_directory": "claude/mods",
+            "link_directory": ".claude/skills",
+            "marker": ".claude-plugin/plugin.json"
+        })
+    );
+}
+
+#[test]
+fn directory_links_declaring_no_marker_are_refused_naming_it() {
+    let refusal = directory_links("claude/mods", serde_json::Value::Null).unwrap_err();
+
+    assert!(refusal.to_string().contains("`marker`"), "{refusal}");
+}
+
+#[test]
+fn a_marker_every_folder_holds_is_refused() {
+    for empty in ["", ".", "./"] {
+        assert_eq!(
+            Marker::try_from(PathBuf::from(empty)),
+            Err(MarksNothing::Empty),
+            "{empty:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marker_outside_the_folder_it_marks_is_refused() {
+    let climbing = PathBuf::from("../plugin.json");
+
+    assert_eq!(
+        Marker::try_from(climbing.clone()),
+        Err(MarksNothing::Outside(OutsideTheRepository::Climbing(
+            climbing
+        )))
+    );
+}
+
+#[test]
+fn directory_links_from_outside_the_dotfiles_repository_are_refused() {
+    let refusal = directory_links("../elsewhere", PLUGIN.into()).unwrap_err();
+
+    assert_eq!(
+        refusal.to_string(),
+        OutsideTheRepository::Climbing(PathBuf::from("../elsewhere")).to_string()
+    );
+}
+
+#[test]
+fn the_link_to_a_folder_is_the_symlink_written_out_for_it() {
+    let Resource::DirectoryLinks(links) = directory_links("claude/mods", PLUGIN.into()).unwrap()
+    else {
+        panic!("the declaration is directory links");
+    };
+    let written_out: Resource = serde_json::from_value(serde_json::json!({
+        "kind": "symlink",
+        "source_path": "claude/mods/tracker",
+        "link_path": ".claude/skills/tracker"
+    }))
+    .unwrap();
+
+    assert_eq!(
+        Resource::Symlink(links.link_to(Path::new("tracker"))),
+        written_out
+    );
+}
+
 fn command_run_in(shell: Shell, presence_check: Option<PresenceCheck>) -> Resource {
     Resource::Command(Command {
         shell,

@@ -43,6 +43,7 @@ impl Lane {
             Resource::Application(Application::ReleasedBinary(_))
             | Resource::EnvironmentVariable(_)
             | Resource::Symlink(_)
+            | Resource::DirectoryLinks(_)
             | Resource::Registration(_) => Lane::Instant,
             Resource::Command(_) => Lane::Commands,
         }

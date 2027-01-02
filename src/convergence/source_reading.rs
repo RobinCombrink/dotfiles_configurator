@@ -214,6 +214,7 @@ pub enum ReadSource {
     CratesIndex(PackageName),
     DotnetToolSearch(DotnetToolId),
     DartMirrors,
+    MarkedFolders(PathBuf),
 }
 
 impl ReadSource {
@@ -243,6 +244,9 @@ impl Display for ReadSource {
             }
             ReadSource::DartMirrors => {
                 formatter.write_str("the copies of repositories in pub's cache")
+            }
+            ReadSource::MarkedFolders(source_directory) => {
+                write!(formatter, "the folders of {}", source_directory.display())
             }
         }
     }

@@ -11,6 +11,7 @@ Resource kinds:
 - **Application** — installed by downloading and running an installer, from a URL or a GitHub release asset
 - **Package** — installed by a package manager (winget, cargo, uv as a tool kept at the newest version that resolves, dotnet as a global tool, dart from a git repository, or fvm for the Flutter SDK, kept at the newest stable release or at one version)
 - **Symlink** — a file or directory in the dotfiles repository, or in a repository the same configuration declares, linked into place
+- **Directory links** — one link for each folder of a dotfiles directory that holds a marker file, so a folder added there is linked without being declared
 - **Registration** — a record this machine holds in another tool's configuration
 - **Command** — an arbitrary shell invocation (Bash, PowerShell, Command Prompt, WSL), the escape hatch
 

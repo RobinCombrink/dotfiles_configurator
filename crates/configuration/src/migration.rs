@@ -3,7 +3,7 @@ use {
         Configuration,
         estate::EstateDeclaration,
         generation::{BUILD_GENERATION, Generation},
-        resource::{GitHubRepository, Resource},
+        resource::Resource,
         selector::Selector,
         workspace::CargoWorkspace,
     },
@@ -29,17 +29,11 @@ pub struct OutgoingConfiguration {
     #[serde(default)]
     slots_per_bank: Option<SlotsPerBank>,
     #[serde(default)]
-    workspaces: Vec<OutgoingWorkspace>,
+    workspaces: Vec<CargoWorkspace>,
     #[serde(default)]
     resources: Vec<Resource>,
     #[serde(default)]
     notices: Vec<DeclaredNotice>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OutgoingWorkspace {
-    repository: GitHubRepository,
 }
 
 impl OutgoingConfiguration {
@@ -54,11 +48,7 @@ impl OutgoingConfiguration {
                 applies_to: self.applies_to,
                 estate: self.estate,
                 slots_per_bank: self.slots_per_bank,
-                workspaces: self
-                    .workspaces
-                    .into_iter()
-                    .map(|workspace| CargoWorkspace::from(workspace.repository))
-                    .collect(),
+                workspaces: self.workspaces,
                 resources: self.resources,
                 notices: self.notices,
             },
