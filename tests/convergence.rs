@@ -7,39 +7,32 @@ mod fake_machine;
 
 use {
     configuration::{
-        Application, ApplicationName, ApplicationSource, AssetPattern, BUILD_GENERATION,
-        BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer, CloneDepth, ConfigurationName,
-        CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice, DotnetToolPackage,
-        DotnetToolVersion, EnvironmentVariable, GitHubRepository, Host, Installer, Labels,
-        LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Notice, Package,
-        PackageCurrency, PackageName, PathInRepository, PresenceCheck, PythonInterpreter,
-        RecordedSource, Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory,
-        SearchPathEntry, Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion,
-        Variable, VariableName, VariableValue, Version, WingetVersion, WithinTheRepository,
+        ApplicationName, BUILD_GENERATION, BinaryName, Candidates, CargoWorkspace, ClaudeMcpServer,
+        CloneDepth, CrateVersion, DartPackage, DartReference, DartSource, DeclaredNotice,
+        DotnetToolPackage, DotnetToolVersion, EnvironmentVariable, GitHubRepository, Host, Labels,
+        LinkSource, MachineClass, MachineManifest, McpScope, McpServerName, Package,
+        PackageCurrency, PackageName, PresenceCheck, PythonInterpreter, RecordedSource,
+        Registration, RepositoryClone, Requirement, Resource, SearchPathDirectory, SearchPathEntry,
+        Shell, Symlink, Tool, UnreportedVersion, UvToolPackage, UvToolVersion, Variable,
+        VariableName, VariableValue, Version, WingetVersion,
     },
     cucumber::{World, given, then, when},
     declarations::{
         A_NEWER_CONFIGURATOR, CapturedScreen, application_checked_by,
         application_found_by_its_name_on_the_path, content_named, dotfiles_repository,
-        manifest_for, migrated_configuration_path, named_repository, plan, publish_release,
-        read_from_alice_and_her_employer, read_out_of_a_checkout,
-        read_out_of_the_dotfiles_repository, released_binary, rendered, write_configurations,
+        manifest_for, named_repository, plan, publish_release, read_out_of_a_checkout,
+        released_binary, rendered, write_configurations,
     },
-    dotfiles_configurator::prerequisite::{SignInCheck, SigningIn},
+    dotfiles_configurator::prerequisite::SignInCheck,
     dotfiles_configurator::{
-        apply_lock::ApplyLock,
         configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
-        confirmation::Operator,
         convergence::{
-            ApplyOutcome, ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
-            apply::{Enactment, apply},
+            ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
             assess::{ServerDifference, WantedVersion},
             member_currency::{BinaryDrift, CopyDrift, SearchPathFinding},
             source_reading::ReadFailure,
         },
-        currency::SelfReplacement,
         desired_state::{ChangeSetResource, DesiredState},
-        ending::Convergence,
         machine::{
             CommandOutput, Exited, FailedExit, ReadInvocation, ReadMachine, WriteMachine,
             dart_reading::{DartReadFailure, DartReading},
@@ -49,16 +42,13 @@ use {
         pinned_source::{PinnedSource, PlannedSources, SourcesUnpinned, pinned_planning},
         planned_run::{PlannedRun, ReplaysTheRecordedRun},
         reporting::{RunKind, RunReport},
-        subcommand::{Apply, Plan},
+        subcommand::Plan,
     },
-    estates::ReadAnswer,
     fake_machine::{
-        CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, Checkout, FakeMachine,
-        LauncherCopy, TipStanding, dotfiles_repository_path, filesystem_root, repositories_root,
-        repositories_root_path,
+        Checkout, FakeMachine, TipStanding, dotfiles_repository_path, filesystem_root,
+        repositories_root, repositories_root_path,
     },
     git_names::Commit,
-    machine_manifest_document::SlotsPerBank,
     reqwest::StatusCode,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -81,22 +71,13 @@ struct MachineWorld {
     resources: Vec<Resource>,
     workspaces: Vec<CargoWorkspace>,
     members: BTreeMap<PackageName, MemberReading>,
-    members_before_the_unfetched_commits: Option<BTreeMap<PackageName, MemberReading>>,
     notices: Vec<DeclaredNotice>,
-    configurations_come_from_a_repository: bool,
     configurations_are_named: SourceNaming,
     files_the_checkout_holds: Vec<PathBuf>,
-    estate_files: Vec<(PathBuf, String)>,
     links_already_into_the_checkout: Vec<(PathBuf, PathBuf)>,
-    checkout: Option<PathBuf>,
     documents: Vec<String>,
-    employers_resources: Vec<Resource>,
     change_set: Option<ChangeSet>,
     second_change_set: Option<ChangeSet>,
-    enactment: Option<Enactment>,
-    abandoned: Option<String>,
-    self_replacement: SelfReplacement,
-    announcements: Vec<Notice>,
     fingerprint_before: Option<String>,
     loading_error: Option<String>,
     loaded: Option<DesiredState>,
@@ -121,22 +102,13 @@ impl MachineWorld {
             resources: Vec::new(),
             workspaces: Vec::new(),
             members: BTreeMap::new(),
-            members_before_the_unfetched_commits: None,
             notices: Vec::new(),
-            configurations_come_from_a_repository: false,
             configurations_are_named: SourceNaming::InFull,
             files_the_checkout_holds: Vec::new(),
-            estate_files: Vec::new(),
             links_already_into_the_checkout: Vec::new(),
-            checkout: None,
             documents: Vec::new(),
-            employers_resources: Vec::new(),
             change_set: None,
             second_change_set: None,
-            enactment: None,
-            abandoned: None,
-            self_replacement: SelfReplacement::Available,
-            announcements: Vec::new(),
             fingerprint_before: None,
             loading_error: None,
             loaded: None,
@@ -153,23 +125,11 @@ impl MachineWorld {
     }
 
     fn desired_state(&self) -> DesiredState {
-        if !self.employers_resources.is_empty() {
-            return read_from_alice_and_her_employer(
-                self.resources.clone(),
-                self.employers_resources.clone(),
-            );
-        }
-
-        let read = match self.configurations_come_from_a_repository {
-            true => read_out_of_the_dotfiles_repository,
-            false => read_out_of_a_checkout,
-        };
-        read(
+        read_out_of_a_checkout(
             self.resources.clone(),
             self.workspaces.clone(),
             self.notices.clone(),
         )
-        .also_reporting(Vec::new(), self.announcements.clone())
     }
 
     fn member(&mut self, crate_name: &str) -> &mut MemberReading {
@@ -183,24 +143,13 @@ impl MachineWorld {
             return;
         }
 
-        let newest = WorkspaceReading {
-            revision: Commit::try_from(WORKSPACE_REVISION).expect("a full commit"),
-            members: self.members.clone(),
-        };
-        let Some(before) = &self.members_before_the_unfetched_commits else {
-            self.machine
-                .hold_cargo_workspace(dotfiles_repository_path(), newest);
-            return;
-        };
         self.machine.hold_cargo_workspace(
             dotfiles_repository_path(),
             WorkspaceReading {
-                revision: Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
-                members: before.clone(),
+                revision: Commit::try_from(WORKSPACE_REVISION).expect("a full commit"),
+                members: self.members.clone(),
             },
         );
-        self.machine
-            .hold_cargo_workspace_once_deepened(dotfiles_repository_path(), newest);
     }
 
     fn change_set(&self) -> &ChangeSet {
@@ -238,44 +187,6 @@ impl MachineWorld {
             .map(|blocked| &blocked.impediment)
             .unwrap_or_else(|| panic!("nothing is blocked for {name}:\n{change_set}"))
     }
-
-    fn enactment(&self) -> &Enactment {
-        self.enactment
-            .as_ref()
-            .expect("the scenario has not applied yet")
-    }
-
-    fn outcome(&self) -> &ApplyOutcome {
-        match self.enactment() {
-            Enactment::Enacted(outcome) => outcome,
-            Enactment::Declined(_) => panic!("the scenario declined the change set"),
-            Enactment::ReplacedItself { .. } => {
-                panic!("the run was handed to the newer configurator")
-            }
-        }
-    }
-
-    fn handed_over(&self) -> bool {
-        match self.enactment() {
-            Enactment::ReplacedItself { .. } => true,
-            Enactment::Enacted(_) | Enactment::Declined(_) => false,
-        }
-    }
-}
-
-fn application_installed_from_a_release_of(name: &str, owner_and_name: &str) -> Application {
-    let repository = named_repository(owner_and_name);
-    Application::Installer(Installer {
-        name: ApplicationName::from(name),
-        source: ApplicationSource::GitHubRelease {
-            owner: repository.owner,
-            repository: repository.repository,
-            asset: AssetPattern::EndsWith(".zip".to_owned()),
-        },
-        presence_check: PresenceCheck::CommandOnPath {
-            command: name.to_owned(),
-        },
-    })
 }
 
 #[given(expr = "Alice declares the application {string}")]
@@ -363,86 +274,11 @@ fn binary_is_installed_refusing(world: &mut MachineWorld, name: String, standard
     world.machine.refuse_the_version_of(path, standard_error);
 }
 
-#[then(expr = "{string} is installed in the tool directory")]
-fn binary_is_installed(world: &mut MachineWorld, name: String) {
-    let path = world.machine.binaries_directory().join(&name);
-
-    assert!(
-        world.machine.path_exists(&path),
-        "nothing is installed at {}",
-        path.display()
-    );
-}
-
-#[then(expr = "{string} reports {string}")]
-fn binary_reports(world: &mut MachineWorld, name: String, expected: String) {
-    let path = world.machine.binaries_directory().join(&name);
-    let printed = world
-        .machine
-        .binary_reports(&path)
-        .unwrap_or_else(|| panic!("nothing is installed at {}", path.display()));
-
-    assert!(printed.contains(&expected), "{name} reports {printed:?}");
-}
-
 #[given(expr = "a newer configurator than this machine holds has been released")]
 fn a_newer_configurator_is_released(world: &mut MachineWorld) {
     world
         .machine
         .publish_a_newer_configurator(A_NEWER_CONFIGURATOR);
-}
-
-#[then(expr = "the configurator reports the version of its latest release")]
-fn configurator_reports_the_latest_release(world: &mut MachineWorld) {
-    let printed = world
-        .machine
-        .configurator_reports()
-        .expect("the configurator is installed in the tool directory");
-
-    assert!(printed.contains(A_NEWER_CONFIGURATOR), "{printed}");
-}
-
-#[then(expr = "the configurator still reports the version the machine held")]
-fn configurator_still_reports_the_version_held(world: &mut MachineWorld) {
-    let printed = world
-        .machine
-        .configurator_reports()
-        .expect("the configurator is installed in the tool directory");
-
-    assert!(
-        printed.ends_with(CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED),
-        "{printed}"
-    );
-}
-
-#[given(expr = "Alice's run is being carried on by the build that replaced {string}")]
-fn run_carried_on_by_the_build_that_replaced(world: &mut MachineWorld, replaced: String) {
-    world.self_replacement = SelfReplacement::Spent {
-        replaced: Version::try_from(replaced.as_str()).expect("a version"),
-    };
-}
-
-#[then(expr = "the rest of the run is handed to the newer configurator")]
-fn run_is_handed_to_the_newer_configurator(world: &mut MachineWorld) {
-    assert!(
-        world.handed_over(),
-        "the run was not handed over: {:?}",
-        world.enactment()
-    );
-}
-
-#[then(regex = r"^(.+) is not yet installed on Alice's machine$")]
-fn then_application_is_not_yet_installed(world: &mut MachineWorld, name: String) {
-    assert!(
-        !world
-            .machine
-            .application_is_installed(&ApplicationName::from(name.as_str()))
-    );
-}
-
-#[given(expr = "Alice's machine is running the configurator and will not let it be replaced")]
-fn configurator_is_running_and_undisplaceable(world: &mut MachineWorld) {
-    world.machine.own_binary_is_executing_and_will_not_release();
 }
 
 fn declare_winget_package_kept_at(
@@ -489,14 +325,6 @@ fn winget_offers(world: &mut MachineWorld, id: String, version: String) {
         .offer_winget_upgrade(&id.into(), &version.into());
 }
 
-#[then(expr = "winget holds {string} at {string} on Alice's machine")]
-fn winget_now_holds_package_at(world: &mut MachineWorld, id: String, version: String) {
-    assert_eq!(
-        world.machine.winget_package_version(&id.into()),
-        Some(WingetVersion::from(version))
-    );
-}
-
 #[given(
     expr = "winget holds {string} on Alice's machine, found only when asked for it by identifier"
 )]
@@ -539,11 +367,6 @@ fn declare_uv_tool_with_any_interpreter(world: &mut MachineWorld, name: String) 
     declare_uv_tool(world, name, None, PackageCurrency::Latest);
 }
 
-#[given(expr = "Alice declares the uv tool {string} built with Python {string}")]
-fn declare_uv_tool_built_with(world: &mut MachineWorld, name: String, python: String) {
-    declare_uv_tool(world, name, Some(python.into()), PackageCurrency::Latest);
-}
-
 #[given(expr = "Alice declares the uv tool {string} at {string}")]
 fn declare_pinned_uv_tool(world: &mut MachineWorld, name: String, version: String) {
     declare_uv_tool(
@@ -561,13 +384,6 @@ fn uv_holds_tool(world: &mut MachineWorld, name: String, version: String) {
         .install_uv_tool(&name.into(), &UvToolVersion::from(version));
 }
 
-#[given(expr = "uv holds {string} pinned at {string} by an earlier declaration on Alice's machine")]
-fn uv_holds_pinned_tool(world: &mut MachineWorld, name: String, version: String) {
-    world
-        .machine
-        .install_uv_tool_pinned(&name.into(), &UvToolVersion::from(version));
-}
-
 #[given(expr = "the newest version of {string} that resolves is {string}")]
 fn newest_uv_tool_version(world: &mut MachineWorld, name: String, version: String) {
     world
@@ -580,43 +396,6 @@ fn uv_cannot_reach_its_index(world: &mut MachineWorld) {
     world.machine.make_reading_fail(
         ReadInvocation::UvOutdatedTools,
         "error: Failed to fetch: `https://pypi.org/simple/serena-agent/`",
-    );
-}
-
-#[then(expr = "uv holds {string} at {string} on Alice's machine")]
-fn uv_now_holds_tool(world: &mut MachineWorld, name: String, version: String) {
-    assert_eq!(
-        world.machine.uv_tool_version(&name.into()),
-        Some(UvToolVersion::from(version))
-    );
-}
-
-#[given(
-    expr = "Alice's machine is running the launcher of {string}, which the upgrade leaves unchanged"
-)]
-fn running_an_unchanged_launcher(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .run_uv_tool_launcher(&name.into(), LauncherCopy::Identical);
-}
-
-#[given(expr = "Alice's machine is running the launcher of {string}, which the upgrade changes")]
-fn running_a_changed_launcher(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .run_uv_tool_launcher(&name.into(), LauncherCopy::Differs);
-}
-
-#[given(expr = "upgrading {string} fails on Alice's machine")]
-fn upgrading_fails(world: &mut MachineWorld, name: String) {
-    world.machine.make_uv_tool_upgrade_fail(&name.into());
-}
-
-#[then(expr = "uv built {string} with Python {string} on Alice's machine")]
-fn uv_built_tool_with(world: &mut MachineWorld, name: String, python: String) {
-    assert_eq!(
-        world.machine.uv_tool_interpreter(&name.into()),
-        Some(PythonInterpreter::from(python))
     );
 }
 
@@ -665,14 +444,6 @@ fn nuget_publishes_tool(world: &mut MachineWorld, id: String, version: String) {
         .publish_dotnet_tool(&id.into(), &dotnet_tool_version(&version));
 }
 
-#[then(expr = "dotnet holds {string} at {string} on Alice's machine")]
-fn dotnet_now_holds_tool(world: &mut MachineWorld, id: String, version: String) {
-    assert_eq!(
-        world.machine.dotnet_tool_version(&id.into()),
-        Some(dotnet_tool_version(&version))
-    );
-}
-
 fn declared_mcp_server(name: &str) -> ClaudeMcpServer {
     ClaudeMcpServer {
         name: McpServerName::from(name),
@@ -707,85 +478,6 @@ fn claude_holds_a_server_started_with(world: &mut MachineWorld, name: String, ar
     });
 }
 
-#[given(expr = "claude refuses to add {string} on Alice's machine")]
-fn claude_refuses_to_add(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .refuse_to_add_claude_mcp_server(&McpServerName::from(name.as_str()));
-}
-
-#[given(expr = "claude fails to remove {string} on Alice's machine")]
-fn claude_fails_to_remove(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .fail_to_remove_claude_mcp_server(&McpServerName::from(name.as_str()));
-}
-
-#[then(expr = "claude still holds {string} started with {string}")]
-fn claude_still_holds_a_server_started_with(
-    world: &mut MachineWorld,
-    name: String,
-    arguments: String,
-) {
-    let held = world
-        .machine
-        .claude_mcp_server(&McpServerName::from(name.as_str()))
-        .expect("a server under that name");
-    assert_eq!(held.args.join(" "), arguments);
-}
-
-#[then(expr = "claude holds {string} as Alice declared it")]
-fn claude_now_holds_the_declared_server(world: &mut MachineWorld, name: String) {
-    assert_eq!(
-        world
-            .machine
-            .claude_mcp_server(&McpServerName::from(name.as_str())),
-        Some(declared_mcp_server(&name))
-    );
-}
-
-#[then(expr = "claude holds no server {string}")]
-fn claude_holds_no_server(world: &mut MachineWorld, name: String) {
-    assert_eq!(
-        world
-            .machine
-            .claude_mcp_server(&McpServerName::from(name.as_str())),
-        None
-    );
-}
-
-impl MachineWorld {
-    fn diagnostics_shown(&self) -> String {
-        let shown = self.screen.text();
-        shown
-            .split_once("\ndiagnostics\n")
-            .map(|(_, diagnostics)| diagnostics.to_owned())
-            .unwrap_or_default()
-    }
-}
-
-#[then(expr = "the run reports a failure mentioning {string}")]
-fn run_reports_a_failure_mentioning(world: &mut MachineWorld, text: String) {
-    let diagnostics = world.diagnostics_shown();
-
-    assert!(
-        diagnostics.contains(&text),
-        "expected a failure mentioning {text:?}, got:\n{}",
-        world.screen.text()
-    );
-}
-
-#[then(expr = "the run reports no failure mentioning {string}")]
-fn run_reports_no_failure_mentioning(world: &mut MachineWorld, text: String) {
-    let diagnostics = world.diagnostics_shown();
-
-    assert!(
-        !diagnostics.contains(&text),
-        "expected nothing mentioning {text:?}, got:\n{}",
-        world.screen.text()
-    );
-}
-
 #[given(expr = "Alice declares the notice {string}")]
 fn declare_notice(world: &mut MachineWorld, message: String) {
     world.notices.push(DeclaredNotice::from(message.as_str()));
@@ -799,86 +491,10 @@ fn declare_symlink(world: &mut MachineWorld, source_path: String, link_path: Str
     }));
 }
 
-#[given(expr = "Alice declares the symlink {string} in {string} at {string}")]
-fn declare_symlink_in_a_repository(
-    world: &mut MachineWorld,
-    path: String,
-    owner_and_name: String,
-    link_path: String,
-) {
-    world.resources.push(Resource::Symlink(Symlink {
-        source: LinkSource::DeclaredRepository(PathInRepository {
-            repository: named_repository(&owner_and_name),
-            path: WithinTheRepository::try_from(PathBuf::from(path))
-                .expect("a scenario names a path within the repository"),
-        }),
-        link_path: PathBuf::from(link_path),
-    }));
-}
-
-#[given(expr = "the clone of {string} holds {string}")]
-fn clone_holds(world: &mut MachineWorld, owner_and_name: String, path: String) {
-    world
-        .machine
-        .add_own_file(inside_the_clone_of(&owner_and_name, &path));
-}
-
-#[given(expr = "{string} has been cloned on Alice's machine")]
-fn repository_has_been_cloned(world: &mut MachineWorld, owner_and_name: String) {
-    world
-        .machine
-        .add_own_file(clone_directory_of(&owner_and_name).join(".git"));
-}
-
-#[given(expr = "{string} links to {string} inside the clone of {string}, which no longer holds it")]
-fn link_into_a_clone_dangles(
-    world: &mut MachineWorld,
-    link_path: String,
-    held: String,
-    owner_and_name: String,
-) {
-    let link_path = world.machine.resolve_against_home(Path::new(&link_path));
-    world
-        .machine
-        .add_link(link_path, inside_the_clone_of(&owner_and_name, &held));
-}
-
-#[then(expr = "the link {string} resolves to {string} inside the clone of {string}")]
-fn link_resolves_inside_a_clone(
-    world: &mut MachineWorld,
-    link_path: String,
-    held: String,
-    owner_and_name: String,
-) {
-    let resolved = world.machine.resolve_against_home(Path::new(&link_path));
-    assert_eq!(
-        world.machine.link_at(&resolved),
-        Some(inside_the_clone_of(&owner_and_name, &held))
-    );
-}
-
-#[given(expr = "Alice's configurations come from the dotfiles repository")]
-fn configurations_come_from_a_repository(world: &mut MachineWorld) {
-    world.configurations_come_from_a_repository = true;
-}
-
 #[given(expr = "Alice declares the command {string} with no presence check")]
 fn declare_command_without_check(world: &mut MachineWorld, command: String) {
     world
         .resources
-        .push(Resource::Command(configuration::Command {
-            shell: Shell::Bash,
-            args: vec![command],
-            presence_check: None,
-        }));
-}
-
-#[given(
-    expr = "Alice's employer's configuration declares the command {string} with no presence check"
-)]
-fn employers_configuration_declares_a_command(world: &mut MachineWorld, command: String) {
-    world
-        .employers_resources
         .push(Resource::Command(configuration::Command {
             shell: Shell::Bash,
             args: vec![command],
@@ -977,48 +593,6 @@ fn winget_cannot_be_read(world: &mut MachineWorld) {
     );
 }
 
-fn winget_refuses_to_upgrade(world: &mut MachineWorld, id: String, code: u32, said: &str) {
-    world.machine.refuse_winget_upgrade(
-        &id.into(),
-        CommandOutput {
-            exited: Exited::Code(code.cast_signed()),
-            standard_output: said.to_owned(),
-            standard_error: String::new(),
-        },
-    );
-}
-
-#[given(expr = "winget cannot replace {string} while Alice's machine is running it")]
-fn winget_cannot_replace_a_running_package(world: &mut MachineWorld, id: String) {
-    let said = format!(
-        "Starting package install...\nAn unexpected error occurred while executing the \
-         command: \nremove: Access is denied.: \"C:\\Users\\Alice\\AppData\\Local\\Microsoft\\\
-         WinGet\\Packages\\{id}\\shfmt.exe\"\nInstaller failed with exit code: 0x8a150003 : \
-         Executing command failed\n"
-    );
-    winget_refuses_to_upgrade(world, id, 0x8A15_0052, &said);
-}
-
-#[given(expr = "winget refuses to upgrade {string} because its publisher upgrades it")]
-fn winget_refuses_to_upgrade_for_its_publisher(world: &mut MachineWorld, id: String) {
-    winget_refuses_to_upgrade(
-        world,
-        id,
-        1,
-        "The package cannot be upgraded using WinGet\n",
-    );
-}
-
-#[given(expr = "winget fails to upgrade {string} on Alice's machine")]
-fn winget_fails_to_upgrade(world: &mut MachineWorld, id: String) {
-    winget_refuses_to_upgrade(
-        world,
-        id,
-        0x8A15_0003,
-        "An unexpected error occurred while executing the command: \n",
-    );
-}
-
 #[given(expr = "winget cannot list what it would upgrade on Alice's machine")]
 fn winget_cannot_list_upgrades(world: &mut MachineWorld) {
     world.machine.answer_reading_with(
@@ -1057,54 +631,6 @@ fn application_is_not_installed(world: &mut MachineWorld, name: String) {
         !world.machine.application_is_installed(&name),
         "{name} is installed on Alice's machine"
     );
-}
-
-#[given(regex = r"^installing (.+) fails on Alice's machine$")]
-fn installing_fails(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .make_installing_fail(&ApplicationName::from(name.as_str()));
-}
-
-#[given(regex = r"^installing (.+) reports success without installing anything$")]
-fn installing_does_nothing(world: &mut MachineWorld, name: String) {
-    world
-        .machine
-        .make_installing_silently_do_nothing(&ApplicationName::from(name.as_str()));
-}
-
-#[given(expr = "Alice already has a file of her own at {string}")]
-fn alice_has_her_own_file(world: &mut MachineWorld, path: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&path));
-    world.machine.add_own_file(resolved);
-}
-
-#[given(expr = "{string} links to {string}, which the dotfiles repository no longer holds")]
-fn link_into_the_repository_dangles(world: &mut MachineWorld, link_path: String, held: String) {
-    let link_path = world.machine.resolve_against_home(Path::new(&link_path));
-    world
-        .machine
-        .add_link(link_path, dotfiles_repository_path().join(held));
-}
-
-#[given(expr = "{string} links to {string}, which the dotfiles repository still holds")]
-fn link_into_the_repository_holds(world: &mut MachineWorld, link_path: String, held: String) {
-    let link_path = world.machine.resolve_against_home(Path::new(&link_path));
-    let target = dotfiles_repository_path().join(held);
-    world.machine.add_own_file(target.clone());
-    world.machine.add_link(link_path, target);
-}
-
-#[given(expr = "{string} links to {string} in Alice's home, which no longer holds it")]
-fn link_into_the_home_dangles(world: &mut MachineWorld, link_path: String, held: String) {
-    let link_path = world.machine.resolve_against_home(Path::new(&link_path));
-    let target = world.machine.resolve_against_home(Path::new(&held));
-    world.machine.add_link(link_path, target);
-}
-
-#[given(expr = "links refuse to be removed on Alice's machine")]
-fn links_refuse_to_be_removed(world: &mut MachineWorld) {
-    world.machine.refuse_to_remove_links();
 }
 
 #[given(expr = "winget is absent from Alice's machine")]
@@ -1188,50 +714,14 @@ fn dart_origin_cannot_be_asked(world: &mut MachineWorld, name: String) {
     );
 }
 
-#[given(expr = "dart cannot replace {string} while Alice's machine is running it")]
-fn dart_cannot_replace_a_running_package(world: &mut MachineWorld, name: String) {
-    world.machine.refuse_dart_install(
-        &name.into(),
-        CommandOutput {
-            exited: Exited::Code(255),
-            standard_output: String::new(),
-            standard_error: "Deletion failed. The application might be in use.\n".to_owned(),
-        },
-    );
-}
-
-#[then(expr = "dart holds {string} as its reference names it on Alice's machine")]
-fn dart_now_holds_package_currently(world: &mut MachineWorld, name: String) {
-    let declared = declared_dart_package(world, &name);
-    let mirrors = world.machine.read_dart_mirrors().unwrap();
-
-    assert_eq!(
-        world
-            .machine
-            .read_dart_package(&declared, &mirrors)
-            .unwrap(),
-        DartReading::Current
-    );
-}
-
 #[given(expr = "wsl is absent from Alice's machine")]
 fn wsl_is_absent(world: &mut MachineWorld) {
     world.machine.remove_tool(Tool::Wsl);
 }
 
-#[given(expr = "claude is absent from Alice's machine")]
-fn claude_is_absent(world: &mut MachineWorld) {
-    world.machine.remove_tool(Tool::Claude);
-}
-
 #[given(expr = "pwsh is absent from Alice's machine")]
 fn pwsh_is_absent(world: &mut MachineWorld) {
     world.machine.remove_tool(Tool::PowerShell);
-}
-
-#[given(expr = "the dotfiles repository holds {string}")]
-fn repository_holds(world: &mut MachineWorld, path: String) {
-    world.machine.repository_holds(PathBuf::from(path));
 }
 
 #[given(expr = "the dotfiles repository has been cloned on Alice's machine")]
@@ -1245,11 +735,6 @@ fn dotfiles_repository_is_not_cloned(world: &mut MachineWorld) {
         !world.machine.dotfiles_repository_is_cloned(),
         "the dotfiles repository is cloned on Alice's machine"
     );
-}
-
-#[given(expr = "the dotfiles repository cannot be read once it is cloned")]
-fn dotfiles_repository_cannot_be_read(world: &mut MachineWorld) {
-    world.machine.make_workspaces_unreadable();
 }
 
 #[given(expr = "Alice's checkout holds {string}")]
@@ -1306,13 +791,6 @@ fn configurations_named_from_a_checkout_beside_it(world: &mut MachineWorld) {
     world.configurations_are_named = SourceNaming::FromACheckoutBesideIt;
 }
 
-#[given(expr = "Alice's employer's configuration declares the repository {string}")]
-fn employers_configuration_declares_a_repository(world: &mut MachineWorld, owner_and_name: String) {
-    world.employers_resources.push(Resource::Repository(
-        named_repository(&owner_and_name).into(),
-    ));
-}
-
 fn clone_depth(commits: u32) -> CloneDepth {
     CloneDepth::from(NonZeroU32::new(commits).expect("a scenario declares a depth above zero"))
 }
@@ -1347,65 +825,6 @@ fn already_cloned_behind_the_tip(world: &mut MachineWorld, owner_and_name: Strin
             branch,
             standing: TipStanding::BehindTheTip,
         },
-    );
-}
-
-#[then(expr = "the clone of {string} holds its whole history")]
-fn clone_holds_its_whole_history(world: &mut MachineWorld, owner_and_name: String) {
-    let clone_directory = clone_directory_of(&owner_and_name);
-
-    assert!(world.machine.path_exists(&clone_directory.join(".git")));
-    assert_eq!(world.machine.shallow_clone_depth(&clone_directory), None);
-}
-
-#[then(expr = "the clone of {string} holds {int} commit(s) of history")]
-fn clone_holds_commits_of_history(world: &mut MachineWorld, owner_and_name: String, commits: u32) {
-    assert_eq!(
-        world
-            .machine
-            .shallow_clone_depth(&clone_directory_of(&owner_and_name)),
-        Some(clone_depth(commits))
-    );
-}
-
-#[given(
-    expr = "Alice's employer's configuration declares the application {string} released by \
-            {string}"
-)]
-fn employers_configuration_declares_an_application(
-    world: &mut MachineWorld,
-    name: String,
-    owner_and_name: String,
-) {
-    world.employers_resources.push(Resource::Application(
-        application_installed_from_a_release_of(&name, &owner_and_name),
-    ));
-}
-
-#[then(expr = "{string} is cloned as {string}")]
-fn repository_is_cloned_as(world: &mut MachineWorld, owner_and_name: String, account: String) {
-    let cloned = named_repository(&owner_and_name);
-    let cloning_as: Vec<String> = world
-        .machine
-        .clones()
-        .into_iter()
-        .filter(|(repository, _)| *repository == cloned)
-        .map(|(_, answer)| match answer {
-            ReadAnswer::As(reached) => reached.account().to_string(),
-            ReadAnswer::Anonymous => "nobody".to_owned(),
-        })
-        .collect();
-
-    assert_eq!(cloning_as, [account]);
-}
-
-#[then(expr = "{string} is installed as {string}")]
-fn application_is_installed_as(world: &mut MachineWorld, name: String, account: String) {
-    assert_eq!(
-        world
-            .machine
-            .account_installing(&ApplicationName::from(name.as_str())),
-        Some(estates::Account::try_from(account).expect("an account"))
     );
 }
 
@@ -1452,98 +871,6 @@ fn document(version: &str, applies_to: &str, resources: &str) -> String {
     )
 }
 
-fn document_declaring_an_estate(
-    applies_to: &str,
-    estate: &str,
-    workspaces: &str,
-    resources: &str,
-) -> String {
-    let applies_to = selector_written(applies_to);
-    format!(
-        r#"{{
-            "version": "{BUILD_GENERATION}",
-            "applies_to": {applies_to},
-            "estate": {estate},
-            "workspaces": {workspaces},
-            "resources": {resources}
-        }}"#
-    )
-}
-
-fn estate_in_its_folder(estate: &str) -> String {
-    format!(r#"{{ "name": "{estate}", "folder": "estates/{estate}" }}"#)
-}
-
-#[given(expr = "Alice has a configuration for every machine declaring the estate {string}")]
-fn every_machine_declaring_an_estate(world: &mut MachineWorld, estate: String) {
-    world.documents.push(document_declaring_an_estate(
-        "everywhere",
-        &estate_in_its_folder(&estate),
-        "[]",
-        "[]",
-    ));
-}
-
-#[given(expr = "the estate {string} keys the owners {string}")]
-fn estate_keys_the_owners(world: &mut MachineWorld, estate: String, owners: String) {
-    let keyed: Vec<String> = owners
-        .split(',')
-        .map(|owner| format!(r#""{}": {{}}"#, owner.trim()))
-        .collect();
-    world.estate_files.push((
-        PathBuf::from("estates").join(&estate),
-        format!(
-            r#"{{ "owners": {{ {} }}, "account": "Alice" }}"#,
-            keyed.join(", ")
-        ),
-    ));
-}
-
-impl MachineWorld {
-    fn held_manifest(&self) -> MachineManifest {
-        let held = self
-            .machine
-            .machine_manifest()
-            .expect("the machine holds a manifest");
-        manifest_written_as(&held)
-    }
-}
-
-fn manifest_written_as(document: &str) -> MachineManifest {
-    serde_json::from_str(document).expect("a manifest decodes whole")
-}
-
-fn document_giving_each_bank(applies_to: &str, slots: u64) -> String {
-    let applies_to = selector_written(applies_to);
-    format!(
-        r#"{{
-            "version": "{BUILD_GENERATION}",
-            "applies_to": {applies_to},
-            "slots_per_bank": {slots},
-            "resources": []
-        }}"#
-    )
-}
-
-fn slots_per_bank_of(count: u64) -> SlotsPerBank {
-    SlotsPerBank::try_from(count).expect("a bank size the manifest can hold")
-}
-
-#[given(expr = "Alice has a configuration for personal machines giving each bank {int} slots")]
-fn personal_giving_each_bank(world: &mut MachineWorld, slots: u64) {
-    world
-        .documents
-        .push(document_giving_each_bank("personal", slots));
-}
-
-#[then(expr = "Alice's machine holds a manifest giving each bank {int} slots")]
-fn machine_holds_a_manifest_giving_each_bank(world: &mut MachineWorld, slots: u64) {
-    assert_eq!(
-        world.held_manifest().slots_per_bank,
-        slots_per_bank_of(slots)
-    );
-}
-
 #[given(expr = "Alice declares the cargo package {string}")]
 fn declare_cargo_package(world: &mut MachineWorld, crate_name: String) {
     world
@@ -1574,32 +901,6 @@ fn declare_pinned_cargo_package(world: &mut MachineWorld, crate_name: String, ve
         )));
 }
 
-#[given(expr = "Alice declares the cargo package {string} from the folder {string}")]
-fn declare_cargo_package_from_a_folder(
-    world: &mut MachineWorld,
-    crate_name: String,
-    folder: String,
-) {
-    world
-        .resources
-        .push(Resource::Package(configuration::Package::Cargo(
-            configuration::CargoPackage {
-                crate_name: PackageName::try_from(crate_name.as_str()).expect("a package name"),
-                source: configuration::CargoSource::Path {
-                    path: dotfiles_repository_path().join(folder),
-                },
-            },
-        )));
-}
-
-#[given(expr = "the folder {string} holds the crate {string}")]
-fn folder_holds_crate(world: &mut MachineWorld, folder: String, crate_name: String) {
-    world.machine.hold_crate_in_folder(
-        dotfiles_repository_path().join(folder),
-        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
-    );
-}
-
 #[given(expr = "cargo holds {string} at {string} on Alice's machine")]
 fn cargo_holds_crate(world: &mut MachineWorld, crate_name: String, version: String) {
     world.machine.install_registry_crate(
@@ -1624,16 +925,6 @@ fn crates_io_refuses_to_list(world: &mut MachineWorld, name: String, status: u16
     );
 }
 
-#[then(expr = "cargo holds {string} at {string} on Alice's machine")]
-fn cargo_now_holds_crate(world: &mut MachineWorld, crate_name: String, version: String) {
-    assert_eq!(
-        world.machine.registry_crate_version(
-            &PackageName::try_from(crate_name.as_str()).expect("a package name")
-        ),
-        Some(CrateVersion::try_from(version.as_str()).expect("a version"))
-    );
-}
-
 #[given(expr = "Alice declares the cargo workspace in the dotfiles repository")]
 fn declare_cargo_workspace(world: &mut MachineWorld) {
     world
@@ -1653,55 +944,6 @@ fn workspace_holds_crate(world: &mut MachineWorld, crate_name: String) {
             ]),
         },
     );
-}
-
-#[given(expr = "a commit the clone does not hold yet changes the crate {string}")]
-fn an_unfetched_commit_changes_a_crate(world: &mut MachineWorld, crate_name: String) {
-    let before = MemberReading {
-        desired: content_named("what it held before"),
-        ..world.member(&crate_name).clone()
-    };
-    world
-        .members_before_the_unfetched_commits
-        .get_or_insert_default()
-        .insert(
-            PackageName::try_from(crate_name.as_str()).expect("a package name"),
-            before,
-        );
-}
-
-#[given(expr = "a commit the clone does not hold yet adds the crate {string}")]
-fn an_unfetched_commit_adds_a_crate(world: &mut MachineWorld, crate_name: String) {
-    workspace_holds_crate(world, crate_name);
-    world
-        .members_before_the_unfetched_commits
-        .get_or_insert_default();
-}
-
-#[then(expr = "{string} was built once, from the newest commit")]
-fn crate_was_built_once_from_the_newest_commit(world: &mut MachineWorld, crate_name: String) {
-    let crate_name = PackageName::try_from(crate_name.as_str()).expect("a package name");
-    let built_from: Vec<Commit> = world
-        .machine
-        .cargo_commands()
-        .into_iter()
-        .filter_map(|command| match command {
-            CargoCommand::Built {
-                revision, members, ..
-            } if members.contains(&crate_name) => Some(revision),
-            _ => None,
-        })
-        .collect();
-
-    assert_eq!(
-        built_from,
-        vec![Commit::try_from(WORKSPACE_REVISION).expect("a full commit")]
-    );
-}
-
-#[then(expr = "the run removed nothing from Alice's machine")]
-fn the_run_removed_nothing(world: &mut MachineWorld) {
-    assert_eq!(world.outcome().work.removed, vec![]);
 }
 
 #[given(expr = "the crate {string} declares the binary {string}")]
@@ -1850,60 +1092,9 @@ fn cargo_records_a_member(world: &mut MachineWorld, crate_name: String) {
     );
 }
 
-#[given(expr = "cargo records {string} as installed from Bob's tools repository")]
-fn cargo_records_a_crate_from_bobs_tools(world: &mut MachineWorld, crate_name: String) {
-    world.machine.hold_install_record(
-        &PackageName::try_from(crate_name.as_str()).expect("a package name"),
-        &named_repository("Bob/tools"),
-        &Commit::try_from(EARLIER_WORKSPACE_REVISION).expect("a full commit"),
-        &[BinaryName::try_from(crate_name.as_str()).expect("a binary name")],
-    );
-}
-
-#[given(expr = "cargo refuses to uninstall anything on Alice's machine")]
-fn cargo_refuses_to_uninstall(world: &mut MachineWorld) {
-    world.machine.refuse_every_uninstall();
-}
-
-#[then(expr = "cargo no longer records {string} on Alice's machine")]
-fn cargo_no_longer_records(world: &mut MachineWorld, crate_name: String) {
-    assert!(
-        !world.machine.cargo_records_the_crate(
-            &PackageName::try_from(crate_name.as_str()).expect("a package name")
-        ),
-        "cargo still records {crate_name}"
-    );
-}
-
-#[then(expr = "cargo still records {string} on Alice's machine")]
-fn cargo_still_records(world: &mut MachineWorld, crate_name: String) {
-    assert!(
-        world.machine.cargo_records_the_crate(
-            &PackageName::try_from(crate_name.as_str()).expect("a package name")
-        ),
-        "cargo no longer records {crate_name}"
-    );
-}
-
 #[then(expr = "the change set reports {int} binary/binaries to remove")]
 fn change_set_reports_removals(world: &mut MachineWorld, expected: usize) {
     assert_eq!(world.change_set().withdrawals.len(), expected);
-}
-
-#[then(expr = "the binary {string} is gone from where cargo installs on Alice's machine")]
-fn the_binary_is_gone(world: &mut MachineWorld, binary: String) {
-    assert!(
-        !world.machine.holds_cargo_binary(&binary),
-        "{binary} is still there"
-    );
-}
-
-#[then(expr = "the binary {string} is still where cargo installs on Alice's machine")]
-fn the_binary_is_still_there(world: &mut MachineWorld, binary: String) {
-    assert!(
-        world.machine.holds_cargo_binary(&binary),
-        "{binary} is gone"
-    );
 }
 
 #[then(expr = "the binary {string} was never asked for its version")]
@@ -1938,56 +1129,6 @@ fn change_set_reports_a_shadowing_finding(world: &mut MachineWorld, name: String
             binary: BinaryName::try_from(binary.as_str()).expect("a binary name"),
         }])
     );
-}
-
-#[given(expr = "Alice's machine is executing the binary {string}")]
-fn machine_is_executing(world: &mut MachineWorld, binary_name: String) {
-    world.machine.execute_binary(&binary_name);
-}
-
-#[given(expr = "Alice's machine is executing the binary {string} and will not release it")]
-fn machine_will_not_release(world: &mut MachineWorld, binary_name: String) {
-    world
-        .machine
-        .execute_binary_that_cannot_be_displaced(&binary_name);
-}
-
-#[given(expr = "an earlier run superseded the binary {string} on Alice's machine")]
-fn an_earlier_run_superseded(world: &mut MachineWorld, binary_name: String) {
-    world.machine.leave_superseded_image(&binary_name);
-}
-
-#[given(expr = "an earlier run superseded the configurator's own binary on Alice's machine")]
-fn an_earlier_run_superseded_the_configurator(world: &mut MachineWorld) {
-    world.machine.leave_a_superseded_image_of_the_configurator();
-}
-
-#[then(expr = "{int} resource(s) is/are reported as held")]
-fn resources_reported_as_held(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().work.held.len(), expected);
-}
-
-#[then(expr = "{int} binary/binaries is/are superseded on Alice's machine")]
-fn binaries_superseded(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.machine.superseded_image_count(), expected);
-}
-
-#[then(expr = "replacing the binary {string} was tried {int} time(s)")]
-fn replacing_a_binary_was_tried(world: &mut MachineWorld, binary: String, expected: usize) {
-    let replaced = PackageName::try_from(binary.as_str()).expect("a package name");
-    let tries = world
-        .machine
-        .cargo_commands()
-        .into_iter()
-        .filter(|command| match command {
-            CargoCommand::Placed(crate_name) | CargoCommand::Installed(crate_name) => {
-                *crate_name == replaced
-            }
-            CargoCommand::ReapedBuildsExcept(_) | CargoCommand::Built { .. } => false,
-        })
-        .count();
-
-    assert_eq!(tries, expected);
 }
 
 #[given(expr = "cargo installed {string} from content the workspace has since changed")]
@@ -2042,110 +1183,6 @@ async fn alice_plans_twice(world: &mut MachineWorld) {
     world.report = Some(report);
 }
 
-async fn alice_applies_once(world: &mut MachineWorld) {
-    let report = world.open_a_report(RunKind::Apply);
-    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
-    world.enactment = Some(
-        apply(
-            &alone,
-            &world.desired_state(),
-            &world.machine,
-            &report,
-            &Operator::AnsweredInAdvance,
-            &SigningIn::none(),
-            &world.self_replacement,
-        )
-        .await
-        .unwrap(),
-    );
-    world.report = Some(report);
-}
-
-#[when(expr = "Alice applies")]
-async fn alice_applies(world: &mut MachineWorld) {
-    world.publish_workspace();
-    world.fingerprint_before = Some(world.machine.fingerprint());
-
-    alice_applies_once(world).await;
-}
-
-#[when(expr = "Alice applies until a repository cannot be read")]
-async fn alice_applies_until_a_repository_cannot_be_read(world: &mut MachineWorld) {
-    world.publish_workspace();
-    let report = world.open_a_report(RunKind::Apply);
-    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
-    let refusal = apply(
-        &alone,
-        &world.desired_state(),
-        &world.machine,
-        &report,
-        &Operator::AnsweredInAdvance,
-        &SigningIn::none(),
-        &world.self_replacement,
-    )
-    .await
-    .expect_err("the run read every repository");
-    world.abandoned = Some(format!("{refusal:#}"));
-    world.report = Some(report);
-}
-
-#[then(expr = "the run ends naming {string} as a repository it could not read")]
-fn the_run_names_the_unreadable_repository(world: &mut MachineWorld, repository: String) {
-    let refusal = world.abandoned.as_ref().expect("the run was not abandoned");
-
-    assert!(
-        refusal.contains(&repository) && refusal.contains("could not be read"),
-        "expected the run to end over {repository}, got: {refusal}"
-    );
-}
-
-#[then(regex = r"^Alice is (told|not told) that nothing was applied$")]
-fn alice_is_told_whether_anything_was_applied(world: &mut MachineWorld, told: String) {
-    let refusal = world.abandoned.as_ref().expect("the run was not abandoned");
-
-    assert_eq!(
-        refusal.contains("Nothing was applied"),
-        told == "told",
-        "{refusal}"
-    );
-}
-
-#[when(expr = "Alice withdraws the declaration of {string}")]
-fn withdraw_declaration(world: &mut MachineWorld, name: String) {
-    let withdrawn = ApplicationName::from(name.as_str());
-    world.resources.retain(|resource| match resource {
-        Resource::Application(Application::Installer(installer)) => installer.name != withdrawn,
-        _ => true,
-    });
-}
-
-#[when(expr = "Alice applies her configurations for a personal machine")]
-async fn alice_applies_her_configurations_for_a_personal_machine(world: &mut MachineWorld) {
-    alice_loads(world, MachineClass::Personal).await;
-    let desired_state = world.loaded.as_ref().unwrap_or_else(|| {
-        panic!(
-            "loading was refused: {}",
-            world.loading_error.as_deref().unwrap_or_default()
-        )
-    });
-
-    let report = world.open_a_report(RunKind::Apply);
-    let alone = ApplyLock::taken(world.log_directory.path()).unwrap();
-    let enactment = apply(
-        &alone,
-        desired_state,
-        &world.machine,
-        &report,
-        &Operator::AnsweredInAdvance,
-        &SigningIn::none(),
-        &world.self_replacement,
-    )
-    .await
-    .unwrap();
-    world.enactment = Some(enactment);
-    world.report = Some(report);
-}
-
 #[when(expr = "Alice plans her configurations for a personal machine")]
 async fn alice_plans_her_configurations_for_a_personal_machine(world: &mut MachineWorld) {
     alice_loads(world, MachineClass::Personal).await;
@@ -2176,11 +1213,6 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
     for held in &world.files_the_checkout_holds {
         world.machine.add_own_file(checkout.join(held));
     }
-    for (folder, contents) in &world.estate_files {
-        fs::create_dir_all(checkout.join(folder)).unwrap();
-        fs::write(checkout.join(folder).join("estate.json"), contents).unwrap();
-        world.machine.add_own_file(checkout.join(folder));
-    }
     for (link_path, held) in &world.links_already_into_the_checkout {
         world
             .machine
@@ -2195,7 +1227,6 @@ fn write_the_configurations_alice_names(world: &mut MachineWorld) -> Vec<Configu
         SourceNaming::RelativeToTheCheckout => named_relative_to(&checkout, &directory),
         SourceNaming::FromACheckoutBesideIt => named_from_a_checkout_beside(&checkout),
     };
-    world.checkout = Some(checkout);
 
     vec![source]
 }
@@ -2320,21 +1351,6 @@ fn declaring_slots_where_none_do(documents: &[String]) -> Vec<String> {
             _ => written.clone(),
         })
         .collect()
-}
-
-#[then(expr = "the log of Alice's run names {string}")]
-fn the_log_names(world: &mut MachineWorld, expected: String) {
-    let path = world
-        .report
-        .as_ref()
-        .expect("the scenario has not run yet")
-        .log_path();
-    let written = fs::read_to_string(&path).unwrap();
-
-    assert!(
-        written.contains(&expected),
-        "expected the log to name {expected:?}, got:\n{written}"
-    );
 }
 
 #[then(expr = "the change set reports {int} change(s)")]
@@ -2734,22 +1750,6 @@ fn change_set_does_not_mention(world: &mut MachineWorld, text: String) {
     );
 }
 
-#[then(expr = "the run reports a notice mentioning {string}")]
-fn the_run_reports_a_notice_mentioning(world: &mut MachineWorld, text: String) {
-    let notices: Vec<String> = world
-        .outcome()
-        .work
-        .notices
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-
-    assert!(
-        notices.iter().any(|notice| notice.contains(&text)),
-        "{notices:?}"
-    );
-}
-
 #[then(expr = "the change set reports the machine as converged")]
 fn change_set_reports_converged(world: &mut MachineWorld) {
     assert!(world.change_set().is_converged());
@@ -2797,156 +1797,6 @@ fn nothing_changed(world: &mut MachineWorld) {
     );
 }
 
-#[then(expr = "the machine is reported as converged")]
-fn machine_reported_converged(world: &mut MachineWorld) {
-    assert_eq!(
-        world.outcome().convergence(),
-        Convergence::Converged,
-        "{:?}",
-        world.outcome()
-    );
-}
-
-#[then(expr = "the machine is not reported as converged")]
-fn machine_reported_unconverged(world: &mut MachineWorld) {
-    assert_eq!(world.outcome().convergence(), Convergence::Unconverged);
-}
-
-#[then(expr = "{int} resource(s) is/are reported as failed")]
-fn resources_failed(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().work.failed.len(), expected);
-}
-
-#[then(expr = "{int} resource(s) is/are reported as blocked")]
-fn resources_blocked(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().left.blocked.len(), expected);
-}
-
-#[then(expr = "the outcome names the cargo workspace in the dotfiles repository as uncloned")]
-fn outcome_names_the_workspace_as_uncloned(world: &mut MachineWorld) {
-    let uncloned: Vec<Option<&GitHubRepository>> = world
-        .outcome()
-        .left
-        .uncloned
-        .iter()
-        .map(|workspace| workspace.source().repository())
-        .collect();
-
-    assert_eq!(uncloned, [Some(&dotfiles_repository())]);
-}
-
-#[then(expr = "the outcome names no workspace as uncloned")]
-fn outcome_names_no_workspace_as_uncloned(world: &mut MachineWorld) {
-    let uncloned = &world.outcome().left.uncloned;
-    assert!(uncloned.is_empty(), "{uncloned:?}");
-}
-
-#[then(expr = "{int} resource(s) is/are reported as not having taken")]
-fn resources_unverified(world: &mut MachineWorld, expected: usize) {
-    assert_eq!(world.outcome().left.unverified.len(), expected);
-}
-
-#[then(expr = "Alice's own file at {string} is still there")]
-fn own_file_is_still_there(world: &mut MachineWorld, path: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&path));
-    assert!(
-        world.machine.own_file_is_intact(&resolved),
-        "{path} is no longer the file Alice put there"
-    );
-}
-
-#[then(regex = r"^(.+) is installed on Alice's machine$")]
-fn then_application_is_installed(world: &mut MachineWorld, name: String) {
-    assert!(
-        world
-            .machine
-            .application_is_installed(&ApplicationName::from(name.as_str()))
-    );
-}
-
-#[then(regex = r"^(.+) is still installed on Alice's machine$")]
-fn then_application_is_still_installed(world: &mut MachineWorld, name: String) {
-    assert!(
-        world
-            .machine
-            .application_is_installed(&ApplicationName::from(name.as_str()))
-    );
-}
-
-#[then(regex = r"^installing (.+) was attempted (\d+) times?$")]
-fn install_attempts(world: &mut MachineWorld, name: String, expected: usize) {
-    assert_eq!(
-        world
-            .machine
-            .install_attempts(&ApplicationName::from(name.as_str())),
-        expected
-    );
-}
-
-#[then(expr = "the command {string} was run {int} time(s)")]
-fn declared_command_was_run(world: &mut MachineWorld, command: String, expected: usize) {
-    assert_eq!(
-        world.machine.times_the_declared_command_ran(&command),
-        expected
-    );
-}
-
-#[then(expr = "the dotfiles repository is cloned on Alice's machine")]
-fn then_repository_is_cloned(world: &mut MachineWorld) {
-    assert!(world.machine.dotfiles_repository_is_cloned());
-}
-
-#[then(expr = "the link {string} points into the dotfiles repository")]
-fn link_points_into_repository(world: &mut MachineWorld, link_path: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&link_path));
-    let target = world
-        .machine
-        .link_at(&resolved)
-        .unwrap_or_else(|| panic!("nothing is linked at {}", resolved.display()));
-
-    assert!(
-        target.starts_with(dotfiles_repository_path()),
-        "expected the link to point into the dotfiles repository, got {}",
-        target.display()
-    );
-}
-
-#[then(expr = "the link {string} resolves to {string} in Alice's checkout")]
-fn link_resolves_into_the_checkout(world: &mut MachineWorld, link_path: String, held: String) {
-    let checkout = world.checkout.as_ref().expect("nothing was loaded");
-    let link = world.machine.resolve_against_home(Path::new(&link_path));
-    let link_directory = link.parent().expect("a link sits in a directory");
-
-    let resolved = world
-        .machine
-        .link_at(&link)
-        .map(|target| link_directory.join(target));
-
-    assert_eq!(resolved, Some(checkout.join(held)));
-}
-
-#[then(expr = "nothing is linked at {string}")]
-fn nothing_is_linked_at(world: &mut MachineWorld, link_path: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&link_path));
-    assert_eq!(world.machine.link_at(&resolved), None);
-}
-
-#[then(expr = "{string} still links to {string} in the dotfiles repository")]
-fn still_links_into_the_repository(world: &mut MachineWorld, link_path: String, held: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&link_path));
-    assert_eq!(
-        world.machine.link_at(&resolved),
-        Some(dotfiles_repository_path().join(held))
-    );
-}
-
-#[then(expr = "{string} still links to {string} in Alice's home")]
-fn still_links_into_the_home(world: &mut MachineWorld, link_path: String, held: String) {
-    let resolved = world.machine.resolve_against_home(Path::new(&link_path));
-    let target = world.machine.resolve_against_home(Path::new(&held));
-    assert_eq!(world.machine.link_at(&resolved), Some(target));
-}
-
 #[then(expr = "the link {string} is planned as converged")]
 fn link_is_planned_as_converged(world: &mut MachineWorld, link_path: String) {
     let change_set = world.change_set();
@@ -2990,10 +1840,6 @@ fn clone_directory_of(owner_and_name: &str) -> PathBuf {
         .join(repository.repository.as_ref())
 }
 
-fn inside_the_clone_of(owner_and_name: &str, path: &str) -> PathBuf {
-    clone_directory_of(owner_and_name).join(path)
-}
-
 fn a_variable_named(name: &str) -> VariableName {
     VariableName::try_from(name).expect("a name a configuration may set")
 }
@@ -3019,22 +1865,6 @@ fn declare_search_path_entry_under_home(world: &mut MachineWorld, path: String) 
     ));
 }
 
-#[given(expr = "Alice declares the search path entry {string} in the repository {string}")]
-fn declare_search_path_entry_in_repository(
-    world: &mut MachineWorld,
-    path: String,
-    owner_and_name: String,
-) {
-    world.resources.push(Resource::EnvironmentVariable(
-        EnvironmentVariable::SearchPathEntry(SearchPathEntry {
-            directory: SearchPathDirectory::Repository {
-                repository: named_repository(&owner_and_name),
-                path: PathBuf::from(path),
-            },
-        }),
-    ));
-}
-
 #[given(expr = "{string} is set to {string} on Alice's machine")]
 fn machine_already_sets_variable(world: &mut MachineWorld, name: String, value: String) {
     world.machine.hold_environment_variable(
@@ -3048,14 +1878,6 @@ fn machine_stores_a_variable_as_plain_text(world: &mut MachineWorld, name: Strin
     world.machine.store_environment_variable(
         &a_variable_named(&name),
         SetVariable::AsPlainText(VariableValue::from(value.as_str())),
-    );
-}
-
-#[then(expr = "{string} is set to {string} on Alice's machine")]
-fn machine_now_sets_variable(world: &mut MachineWorld, name: String, value: String) {
-    assert_eq!(
-        world.machine.environment_variable(&a_variable_named(&name)),
-        Some(VariableValue::from(value.as_str()))
     );
 }
 
@@ -3139,11 +1961,6 @@ fn alice_plans_naming_nothing(world: &mut MachineWorld) {
     world.resolve_the_run::<Plan>(None, Vec::new());
 }
 
-#[when(expr = "Alice applies naming neither a machine nor a source")]
-fn alice_applies_naming_nothing(world: &mut MachineWorld) {
-    world.resolve_the_run::<Apply>(None, Vec::new());
-}
-
 #[when(expr = "Alice plans a personal machine naming no source")]
 fn alice_plans_a_personal_machine_naming_no_source(world: &mut MachineWorld) {
     world.resolve_the_run::<Plan>(Some(on_a_workstation(MachineClass::Personal)), Vec::new());
@@ -3181,72 +1998,6 @@ fn the_plan_is_for(world: &mut MachineWorld, class: String, source: String) {
         "refused: {:?}",
         world.loading_error
     );
-}
-
-#[then(expr = "Alice's machine holds a manifest naming the repositories root")]
-fn the_manifest_names_the_repositories_root(world: &mut MachineWorld) {
-    assert_eq!(world.held_manifest().repositories_root, repositories_root());
-}
-
-#[then(expr = "the directory this program installs binaries into is on Alice's own search path")]
-fn the_binaries_directory_is_on_alices_search_path(world: &mut MachineWorld) {
-    let directory = world.machine.binaries_directory();
-    let search_path = world.machine.user_search_path();
-
-    assert!(search_path.contains(&directory), "{search_path:?}");
-}
-
-#[then(expr = "{string} is on Alice's own search path")]
-fn directory_is_now_on_alices_search_path(world: &mut MachineWorld, path: String) {
-    let directory = under_alices_home(world, &path);
-    let search_path = world.machine.user_search_path();
-
-    assert!(search_path.contains(&directory), "{search_path:?}");
-}
-
-#[then(expr = "{string} is on Alice's own search path exactly once")]
-fn directory_is_on_alices_search_path_once(world: &mut MachineWorld, path: String) {
-    let directory = under_alices_home(world, &path);
-    let search_path = world.machine.user_search_path();
-    let named = search_path
-        .iter()
-        .filter(|entry| *entry == &directory)
-        .count();
-
-    assert_eq!(named, 1, "{search_path:?}");
-}
-
-#[then(expr = "{string} is not on Alice's own search path")]
-fn directory_is_not_on_alices_search_path(world: &mut MachineWorld, path: String) {
-    let directory = under_alices_home(world, &path);
-    let search_path = world.machine.user_search_path();
-
-    assert!(!search_path.contains(&directory), "{search_path:?}");
-}
-
-#[then(expr = "{string} inside the clone of {string} is on Alice's own search path")]
-fn directory_inside_a_clone_is_on_alices_search_path(
-    world: &mut MachineWorld,
-    path: String,
-    owner_and_name: String,
-) {
-    let directory = inside_the_clone_of(&owner_and_name, &path);
-    let search_path = world.machine.user_search_path();
-
-    assert!(search_path.contains(&directory), "{search_path:?}");
-}
-
-#[given(expr = "Alice's configuration is a generation back in a source that cannot be written")]
-fn a_configuration_a_generation_back_cannot_be_rewritten(world: &mut MachineWorld) {
-    world.announcements.push(Notice::SourceCannotBeRewritten {
-        source: ConfigurationName::from("Alice/dotfiles/config/everywhere.dotconfig.json"),
-        from: BUILD_GENERATION.stepped_by(-1),
-    });
-}
-
-#[then(expr = "Alice's configuration was not rewritten")]
-fn the_configuration_was_not_rewritten(world: &mut MachineWorld) {
-    assert!(!world.machine.path_exists(&migrated_configuration_path()));
 }
 
 // 2026-10-24: Windows gives the main thread a 1 MiB stack, and a debug build's scenarios ran within

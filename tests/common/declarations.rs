@@ -27,7 +27,9 @@ use {
         confirmation::Operator,
         convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
-        desired_state::{DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation},
+        desired_state::{
+            ChangeSetResource, DesiredState, EstateRoots, ResolvedConfiguration, SourceLocation,
+        },
         machine::{
             ReadMachine,
             local::git::{Credential, GitConfiguration},
@@ -381,6 +383,20 @@ pub fn symlink_from_the_dotfiles_repository(source_path: &str, link_path: &str) 
 
 pub fn linked_under_home(machine: &FakeMachine, link_path: &str) -> Option<PathBuf> {
     machine.link_at(&machine.resolve_against_home(Path::new(link_path)))
+}
+
+pub fn links_converged_in(change_set: &ChangeSet) -> Vec<&Path> {
+    change_set
+        .converged
+        .iter()
+        .filter_map(|resource| match resource {
+            ChangeSetResource::Declared(resource) => match resource.declared() {
+                Resource::Symlink(symlink) => Some(symlink.link_path.as_path()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn cargo_package(crate_name: &str) -> Resource {

@@ -257,7 +257,7 @@ fn one_owner_in_two_estates_is_refused_however_it_is_capitalised() {
 }
 
 #[test]
-fn an_estate_links_its_folder_at_its_estate_directory() {
+fn an_estates_folder_is_linked_at_its_directory_beside_the_machines_manifest() {
     let declaration = EstateDeclaration {
         name: estate("personal"),
         folder: within("estates/personal"),

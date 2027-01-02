@@ -1,30 +1,38 @@
 use {
     crate::{
         declarations::{
-            A_NEWER_CONFIGURATOR, EARLIER_WORKSPACE_REVISION, HELD_BEFORE, HELD_NOW, Reporting,
-            UNKNOWN_REVISION, WORKSPACE_REVISION, building_the_dotfiles_workspace, cargo_package,
-            cargo_package_at, coderabbit_findings, commit, crate_version, declared_application,
-            declaring, dotfiles_repository, dotnet_tool, dotnet_tool_at, dotnet_version, enacted,
+            A_NEWER_CONFIGURATOR, EARLIER_WORKSPACE_REVISION, GITCONFIG_LINK, HELD_BEFORE,
+            HELD_NOW, Reporting, THE_PERSONAL_ESTATE, UNKNOWN_REVISION, WORKSPACE_REVISION,
+            building_the_dotfiles_workspace, cargo_package, cargo_package_at, checkout_around,
+            claude_registration, clone_directory_of, coderabbit_findings, commit, crate_version,
+            declared_application, declaring, document_for_every_machine, dotfiles_repository,
+            dotnet_tool, dotnet_tool_at, dotnet_version, enacted, environment_variable,
             hold_a_binary_an_earlier_build_left, hold_a_binary_built_from, hold_cargos_record_of,
-            hold_the_workspace, linked_under_home, machine_with_the_workspace_cloned, package,
-            planned, publish_release, read_out_of_the_dotfiles_repository, released_binary,
-            symlink_from_the_dotfiles_repository, uv_tool, uv_tool_at, winget_package,
-            winget_package_at, workspace_at,
+            hold_the_personal_estate_in, hold_the_workspace, linked_under_home, links_converged_in,
+            loaded_for_a_personal_machine, machine_with_the_workspace_cloned, named_repository,
+            package, planned, publish_release, read_from_alice_and_her_employer,
+            read_out_of_a_checkout, read_out_of_the_dotfiles_repository, released_binary,
+            repository, search_path_entry, search_path_entry_under_home, serena,
+            serena_started_for_an_ide, source_named_in, symlink_from_a_declared_repository,
+            symlink_from_the_dotfiles_repository, uv_tool, uv_tool_at, variable_named,
+            winget_package, winget_package_at, workspace_at, write_configurations,
         },
         fake_machine::{
             CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, FakeMachine,
-            LauncherCopy, dotfiles_repository_path,
+            LauncherCopy, dotfiles_repository_path, repositories_root,
         },
     },
     configuration::{
-        ApplicationName, CargoPackage, CargoSource, CargoWorkspace, CloneDepth, Command,
-        GitHubRepository, Notice, Package, PackageCurrency, PythonInterpreter, Resource, Shell,
-        Tool, UvToolName, UvToolPackage, UvToolVersion, Version, WingetPackageId, WingetVersion,
+        Application, ApplicationName, ApplicationSource, AssetPattern, CargoPackage, CargoSource,
+        CargoWorkspace, CloneDepth, Command, DeclaredNotice, GitHubRepository, Installer,
+        MachineManifest, Notice, Package, PackageCurrency, PresenceCheck, PythonInterpreter,
+        RepositoryClone, Resource, SearchPathDirectory, Shell, Tool, UvToolName, UvToolPackage,
+        UvToolVersion, VariableValue, Version, WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         confirmation::Operator,
         convergence::{
-            ApplyOutcome, Enactment,
+            ApplyOutcome, Enactment, Withdrawal,
             apply::{FailureReason, apply},
         },
         currency::SelfReplacement,
@@ -34,8 +42,13 @@ use {
         prerequisite::SigningIn,
         reporting::RunKind,
     },
+    estates::Account,
     git_names::Commit,
-    std::{num::NonZeroU32, path::PathBuf},
+    machine_manifest_document::RepositoriesRoot,
+    std::{
+        num::NonZeroU32,
+        path::{Path, PathBuf},
+    },
 };
 
 async fn applied(desired_state: &DesiredState, machine: &FakeMachine) -> ApplyOutcome {
@@ -1134,6 +1147,540 @@ async fn a_command_without_a_presence_check_is_attempted_once_rather_than_on_eve
     assert_eq!(
         machine.times_the_declared_command_ran("refresh-completions"),
         1
+    );
+}
+
+#[tokio::test]
+async fn a_real_file_where_a_link_should_go_is_reported_rather_than_deleted() {
+    let machine = FakeMachine::default();
+    machine.repository_holds(PathBuf::from("gitconfig/.gitconfig"));
+    let own_file = machine.home_directory().join(".gitconfig");
+    machine.add_own_file(own_file.clone());
+    let desired_state = read_out_of_the_dotfiles_repository(
+        vec![symlink_from_the_dotfiles_repository(
+            "gitconfig/.gitconfig",
+            ".gitconfig",
+        )],
+        Vec::new(),
+        Vec::new(),
+    );
+
+    let outcome = applied(&desired_state, &machine).await;
+
+    assert_failed_alone(&outcome);
+    assert!(machine.own_file_is_intact(&own_file));
+}
+
+const RETIRED: &str = ".claude/agents/retired.md";
+
+fn machine_with_a_dead_link_beside_a_declared_one() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.repository_holds(PathBuf::from("claude/agents/reviewer.md"));
+    machine.clone_dotfiles_repository();
+    machine.add_link(
+        machine.home_directory().join(RETIRED),
+        dotfiles_repository_path().join("claude/agents/retired.md"),
+    );
+    machine
+}
+
+fn linking_the_reviewer() -> DesiredState {
+    read_out_of_the_dotfiles_repository(
+        vec![symlink_from_the_dotfiles_repository(
+            "claude/agents/reviewer.md",
+            ".claude/agents/reviewer.md",
+        )],
+        Vec::new(),
+        Vec::new(),
+    )
+}
+
+#[tokio::test]
+async fn applying_removes_a_dead_link_into_the_dotfiles_repository_that_nothing_declares_any_more()
+{
+    let machine = machine_with_a_dead_link_beside_a_declared_one();
+
+    let outcome = applied(&linking_the_reviewer(), &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(linked_under_home(&machine, RETIRED), None);
+    assert_eq!(
+        linked_under_home(&machine, ".claude/agents/reviewer.md"),
+        Some(dotfiles_repository_path().join("claude/agents/reviewer.md"))
+    );
+}
+
+#[tokio::test]
+async fn planning_names_a_dead_link_it_would_remove_and_removes_nothing() {
+    let machine = machine_with_a_dead_link_beside_a_declared_one();
+    let before = machine.fingerprint();
+
+    let change_set = planned(&linking_the_reviewer(), &machine).await;
+
+    assert_eq!(
+        change_set.withdrawals,
+        [Withdrawal::Unlink {
+            link_path: machine.home_directory().join(RETIRED),
+            target: dotfiles_repository_path().join("claude/agents/retired.md"),
+            repository: dotfiles_repository_path(),
+        }]
+    );
+    assert_eq!(machine.fingerprint(), before);
+}
+
+#[tokio::test]
+async fn a_dead_link_that_will_not_be_removed_leaves_the_machine_unconverged() {
+    let machine = machine_with_a_dead_link_beside_a_declared_one();
+    machine.refuse_to_remove_links();
+
+    let outcome = applied(&linking_the_reviewer(), &machine).await;
+
+    assert_eq!(outcome.left.unremoved.len(), 1, "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+    assert_eq!(
+        linked_under_home(&machine, RETIRED),
+        Some(dotfiles_repository_path().join("claude/agents/retired.md"))
+    );
+}
+
+const NOTES: &str = "Alice/notes";
+const COMMON_SKILLS: &str = ".claude/skills/common";
+const RETIRED_SKILLS: &str = ".claude/skills/retired";
+
+fn linking_the_common_skills() -> Vec<Resource> {
+    vec![
+        repository(NOTES),
+        symlink_from_a_declared_repository(NOTES, "plugins/common", COMMON_SKILLS),
+    ]
+}
+
+fn machine_whose_clone_of_notes_holds_the_common_skills() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.add_own_file(clone_directory_of(NOTES).join("plugins/common"));
+    machine
+}
+
+#[tokio::test]
+async fn a_symlink_sourced_in_a_declared_repository_links_into_that_repositorys_clone() {
+    let machine = machine_whose_clone_of_notes_holds_the_common_skills();
+
+    let outcome = applied_declaring(linking_the_common_skills(), &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(
+        linked_under_home(&machine, COMMON_SKILLS),
+        Some(clone_directory_of(NOTES).join("plugins/common"))
+    );
+}
+
+#[tokio::test]
+async fn a_symlink_sourced_in_a_repository_already_cloned_is_not_held_back() {
+    let machine = machine_whose_clone_of_notes_holds_the_common_skills();
+    machine.add_own_file(clone_directory_of(NOTES).join(".git"));
+
+    let change_set = planned(
+        &declaring(linking_the_common_skills(), Vec::new()),
+        &machine,
+    )
+    .await;
+
+    assert!(change_set.blocked.is_empty(), "{change_set:?}");
+}
+
+#[tokio::test]
+async fn a_symlink_whose_repository_holds_nothing_at_its_source_fails_naming_that_repository() {
+    let outcome = applied_declaring(linking_the_common_skills(), &FakeMachine::default()).await;
+
+    assert_failed_alone(&outcome);
+    let said = failures_said(&outcome);
+    assert!(said.contains("Alice/notes holds nothing at"), "{said}");
+}
+
+#[tokio::test]
+async fn applying_removes_a_dead_link_into_a_repository_a_symlink_is_sourced_in() {
+    let machine = machine_whose_clone_of_notes_holds_the_common_skills();
+    machine.add_own_file(clone_directory_of(NOTES).join(".git"));
+    machine.add_link(
+        machine.home_directory().join(RETIRED_SKILLS),
+        clone_directory_of(NOTES).join("plugins/retired"),
+    );
+
+    let outcome = applied_declaring(linking_the_common_skills(), &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(linked_under_home(&machine, RETIRED_SKILLS), None);
+}
+
+#[tokio::test]
+async fn a_dead_link_into_a_declared_repository_no_symlink_is_sourced_in_is_left_alone() {
+    let machine = machine_whose_clone_of_notes_holds_the_common_skills();
+    let into_the_archive = clone_directory_of("Alice/archive").join("plugins/retired");
+    machine.add_own_file(clone_directory_of(NOTES).join(".git"));
+    machine.add_own_file(clone_directory_of("Alice/archive").join(".git"));
+    machine.add_link(
+        machine.home_directory().join(RETIRED_SKILLS),
+        into_the_archive.clone(),
+    );
+    let mut declared = linking_the_common_skills();
+    declared.push(repository("Alice/archive"));
+
+    applied_declaring(declared, &machine).await;
+
+    assert_eq!(
+        linked_under_home(&machine, RETIRED_SKILLS),
+        Some(into_the_archive)
+    );
+}
+
+#[tokio::test]
+async fn a_repository_declaring_no_depth_is_cloned_with_its_whole_history() {
+    let machine = FakeMachine::default();
+
+    applied_declaring(vec![repository(NOTES)], &machine).await;
+
+    assert!(machine.path_exists(&clone_directory_of(NOTES).join(".git")));
+    assert_eq!(
+        machine.shallow_clone_depth(&clone_directory_of(NOTES)),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_repository_declaring_a_depth_is_cloned_holding_only_that_much_history() {
+    let machine = FakeMachine::default();
+    let one_commit = CloneDepth::from(NonZeroU32::MIN);
+
+    applied_declaring(
+        vec![Resource::Repository(RepositoryClone {
+            repository: named_repository("flutter/flutter"),
+            depth: Some(one_commit),
+        })],
+        &machine,
+    )
+    .await;
+
+    assert_eq!(
+        machine.shallow_clone_depth(&clone_directory_of("flutter/flutter")),
+        Some(one_commit)
+    );
+}
+
+#[tokio::test]
+async fn an_application_the_work_configuration_declares_is_installed_as_the_work_account() {
+    let machine = FakeMachine::default();
+    publish_release(&machine, "Vendor/tooling", "v1.0.0");
+    let vendor = named_repository("Vendor/tooling");
+    let tooling = Resource::Application(Application::Installer(Installer {
+        name: ApplicationName::from("tooling"),
+        source: ApplicationSource::GitHubRelease {
+            owner: vendor.owner,
+            repository: vendor.repository,
+            asset: AssetPattern::EndsWith(".zip".to_owned()),
+        },
+        presence_check: PresenceCheck::CommandOnPath {
+            command: "tooling".to_owned(),
+        },
+    }));
+
+    applied(
+        &read_from_alice_and_her_employer(Vec::new(), vec![tooling]),
+        &machine,
+    )
+    .await;
+
+    assert_eq!(
+        machine.account_installing(&ApplicationName::from("tooling")),
+        Some(Account::try_from("Employer").expect("an account login"))
+    );
+}
+
+#[tokio::test]
+async fn a_server_claude_does_not_hold_yet_is_registered_as_alice_declared_it() {
+    let machine = FakeMachine::default();
+
+    let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(machine.claude_mcp_server(&serena().name), Some(serena()));
+}
+
+fn machine_starting_serena_for_an_ide() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.hold_claude_mcp_server(serena_started_for_an_ide());
+    machine
+}
+
+#[tokio::test]
+async fn a_server_claude_starts_with_other_arguments_is_re_registered_with_the_declared_ones() {
+    let machine = machine_starting_serena_for_an_ide();
+
+    let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(machine.claude_mcp_server(&serena().name), Some(serena()));
+}
+
+#[tokio::test]
+async fn a_registration_claude_will_not_add_leaves_the_name_it_was_freed_from_holding_nothing() {
+    let machine = machine_starting_serena_for_an_ide();
+    machine.refuse_to_add_claude_mcp_server(&serena().name);
+
+    let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
+
+    assert_failed_alone(&outcome);
+    assert_eq!(machine.claude_mcp_server(&serena().name), None);
+    let said = failures_said(&outcome);
+    assert!(
+        said.contains("claude now holds no server under that name"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_registration_claude_fails_to_remove_is_left_as_it_was_and_the_run_says_so() {
+    let machine = machine_starting_serena_for_an_ide();
+    machine.fail_to_remove_claude_mcp_server(&serena().name);
+
+    let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
+
+    assert_failed_alone(&outcome);
+    assert_eq!(
+        machine.claude_mcp_server(&serena().name),
+        Some(serena_started_for_an_ide())
+    );
+    let said = failures_said(&outcome);
+    assert!(said.contains("claude could not remove serena"), "{said}");
+}
+
+#[tokio::test]
+async fn a_registration_claude_will_not_add_where_it_held_none_is_not_reported_as_losing_one() {
+    let machine = FakeMachine::default();
+    machine.refuse_to_add_claude_mcp_server(&serena().name);
+
+    let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
+
+    assert_failed_alone(&outcome);
+    let said = failures_said(&outcome);
+    assert!(!said.contains("was removed to make way"), "{said}");
+}
+
+#[tokio::test]
+async fn applying_sets_an_environment_variable_the_machine_did_not_have() {
+    let machine = FakeMachine::default();
+
+    applied_declaring(vec![environment_variable("EDITOR", "nvim")], &machine).await;
+
+    assert_eq!(
+        machine.environment_variable(&variable_named("EDITOR")),
+        Some(VariableValue::from("nvim"))
+    );
+}
+
+#[tokio::test]
+async fn an_environment_change_is_reported_as_reaching_no_process_already_running() {
+    let outcome = applied_declaring(
+        vec![environment_variable("EDITOR", "nvim")],
+        &FakeMachine::default(),
+    )
+    .await;
+
+    assert_eq!(outcome.work.notices, [Notice::EnvironmentChanged]);
+}
+
+fn whatever_its_case(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+fn times_on_alices_search_path(machine: &FakeMachine, directory: &Path) -> usize {
+    machine
+        .user_search_path()
+        .iter()
+        .filter(|entry| whatever_its_case(entry) == whatever_its_case(directory))
+        .count()
+}
+
+#[tokio::test]
+async fn applying_puts_a_declared_directory_on_alices_own_search_path() {
+    let machine = FakeMachine::default();
+
+    applied_declaring(vec![search_path_entry_under_home("tools/bin")], &machine).await;
+
+    let directory = machine.home_directory().join("tools/bin");
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 1);
+}
+
+#[tokio::test]
+async fn a_directory_the_machine_wide_search_path_carries_is_not_added_to_alices_own() {
+    let machine = FakeMachine::default();
+    let directory = machine.home_directory().join("tools/bin");
+    machine.hold_machine_search_path_entry(directory.clone());
+
+    applied_declaring(vec![search_path_entry_under_home("tools/bin")], &machine).await;
+
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 0);
+}
+
+#[tokio::test]
+async fn a_directory_inside_a_repository_reaches_the_search_path_as_the_path_of_its_clone() {
+    let machine = FakeMachine::default();
+    let flutter = named_repository("flutter/flutter");
+
+    applied_declaring(
+        vec![search_path_entry(SearchPathDirectory::Repository {
+            repository: flutter,
+            path: PathBuf::from("bin"),
+        })],
+        &machine,
+    )
+    .await;
+
+    let directory = clone_directory_of("flutter/flutter").join("bin");
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 1);
+}
+
+#[tokio::test]
+async fn applying_puts_the_directory_this_program_installs_binaries_into_on_the_search_path() {
+    let machine = FakeMachine::default();
+    machine.clear_the_search_path();
+
+    applied_declaring(Vec::new(), &machine).await;
+
+    let directory = machine.binaries_directory();
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 1);
+}
+
+#[tokio::test]
+async fn a_directory_the_run_already_carries_is_not_put_on_the_search_path_a_second_time() {
+    let machine = FakeMachine::default();
+    machine.clear_the_search_path();
+
+    applied_declaring(
+        vec![search_path_entry_under_home(".dotfiles_configurator/bin")],
+        &machine,
+    )
+    .await;
+
+    let directory = machine.home_directory().join(".dotfiles_configurator/bin");
+    assert_eq!(directory, machine.binaries_directory());
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 1);
+}
+
+#[tokio::test]
+async fn two_declarations_differing_only_in_case_put_one_directory_on_the_search_path() {
+    let machine = FakeMachine::default();
+
+    applied_declaring(
+        vec![
+            search_path_entry_under_home("tools/bin"),
+            search_path_entry_under_home("Tools/Bin"),
+        ],
+        &machine,
+    )
+    .await;
+
+    let directory = machine.home_directory().join("tools/bin");
+    assert_eq!(times_on_alices_search_path(&machine, &directory), 1);
+}
+
+fn repositories_root_in_the_manifest_of(machine: &FakeMachine) -> RepositoriesRoot {
+    let held = machine
+        .machine_manifest()
+        .expect("the machine holds a manifest");
+    serde_json::from_str::<MachineManifest>(&held)
+        .expect("a manifest decodes whole")
+        .repositories_root
+}
+
+#[tokio::test]
+async fn applying_gives_a_machine_with_no_manifest_one_naming_where_it_keeps_its_repositories() {
+    let machine = FakeMachine::default();
+    machine.forget_the_machine_manifest();
+
+    applied_declaring(Vec::new(), &machine).await;
+
+    assert_eq!(
+        repositories_root_in_the_manifest_of(&machine),
+        repositories_root()
+    );
+}
+
+#[tokio::test]
+async fn a_machine_without_claude_is_given_its_manifest_all_the_same() {
+    let machine = FakeMachine::default();
+    machine.forget_the_machine_manifest();
+    machine.remove_tool(Tool::Claude);
+
+    applied_declaring(Vec::new(), &machine).await;
+
+    assert_eq!(
+        repositories_root_in_the_manifest_of(&machine),
+        repositories_root()
+    );
+}
+
+#[tokio::test]
+async fn a_notice_alice_declared_is_reported_by_an_apply_and_not_only_by_a_plan() {
+    let declared = DeclaredNotice::from("Sync the Android Studio settings repository");
+
+    let outcome = applied(
+        &read_out_of_a_checkout(Vec::new(), Vec::new(), vec![declared.clone()]),
+        &FakeMachine::default(),
+    )
+    .await;
+
+    assert_eq!(outcome.work.notices, [Notice::Declared(declared)]);
+}
+
+#[tokio::test]
+async fn a_source_named_relative_to_where_alice_runs_links_into_the_checkout_it_names() {
+    let machine = FakeMachine::default();
+    let checkouts = tempfile::tempdir().expect("a directory to write a checkout into");
+    let configurations = write_configurations(
+        checkouts.path(),
+        &[document_for_every_machine("", GITCONFIG_LINK)],
+    );
+    let checkout = checkout_around(&configurations);
+    machine.add_own_file(checkout.join("gitconfig/.gitconfig"));
+    let source = source_named_in(checkout, Path::new("config"));
+
+    let outcome = applied(
+        &loaded_for_a_personal_machine(source, &machine).await,
+        &machine,
+    )
+    .await;
+
+    assert_converged(&outcome);
+    assert_eq!(
+        linked_under_home(&machine, ".gitconfig"),
+        Some(checkout.join("gitconfig/.gitconfig"))
+    );
+}
+
+#[tokio::test]
+async fn an_estates_link_already_targeting_its_folder_is_converged() {
+    let machine = FakeMachine::default();
+    let checkouts = tempfile::tempdir().expect("a directory to write a checkout into");
+    let configurations = write_configurations(
+        checkouts.path(),
+        &[document_for_every_machine(THE_PERSONAL_ESTATE, "")],
+    );
+    let checkout = checkout_around(&configurations);
+    hold_the_personal_estate_in(checkout, &machine);
+    machine.add_link(
+        machine.home_directory().join(".dotconfig/estates/personal"),
+        checkout.join("estates/personal"),
+    );
+    let source = source_named_in(checkout, Path::new("config"));
+
+    let change_set = planned(
+        &loaded_for_a_personal_machine(source, &machine).await,
+        &machine,
+    )
+    .await;
+
+    assert_eq!(
+        links_converged_in(&change_set),
+        [Path::new(".dotconfig/estates/personal")]
     );
 }
 

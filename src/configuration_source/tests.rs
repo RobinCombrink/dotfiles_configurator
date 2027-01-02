@@ -1034,7 +1034,7 @@ fn everywhere_on_github() -> ConfigurationName {
 }
 
 #[test]
-fn an_older_configuration_read_from_github_is_announced_rather_than_rewritten() {
+fn a_configuration_its_source_cannot_rewrite_is_announced_rather_than_rewritten() {
     let pending = pending_for(OLDEST_READABLE_GENERATION, Written::OnGitHub);
 
     let Pending::Announcing(notice) = pending else {
