@@ -13,8 +13,7 @@ use {
 const SOURCE: &str = "github:Alice/configurations/config";
 
 fn source() -> ConfigurationSource {
-    ConfigurationSource::of_recorded(&RecordedSource::from(SOURCE.to_owned()))
-        .expect("a source written in full")
+    recorded(SOURCE)
 }
 
 fn holding_a_manifest(machine: &FakeMachine, document: serde_json::Value) {
@@ -69,6 +68,103 @@ fn a_bare_run_replays_both_labels_a_version_2_manifest_records() {
                 host: Host::Cloud,
             },
             sources: vec![source()],
+        }
+    );
+}
+
+fn recorded(source: &str) -> ConfigurationSource {
+    ConfigurationSource::of_recorded(&RecordedSource::from(source.to_owned()))
+        .expect("a source written in full")
+}
+
+fn on_a_workstation(class: MachineClass) -> Labels {
+    Labels {
+        class,
+        host: Host::Workstation,
+    }
+}
+
+#[test]
+fn a_plan_naming_no_machine_plans_the_class_and_the_sources_the_last_apply_recorded() {
+    let machine = FakeMachine::default();
+    holding_a_version_2_manifest(&machine, "work", "workstation");
+
+    let planned = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine).expect("a recorded run");
+
+    assert_eq!(
+        planned,
+        PlannedRun {
+            labels: on_a_workstation(MachineClass::Work),
+            sources: vec![source()],
+        }
+    );
+}
+
+#[test]
+fn a_plan_naming_no_machine_on_a_machine_no_apply_has_recorded_is_refused_naming_the_manifest() {
+    let machine = FakeMachine::default();
+    machine.forget_the_machine_manifest();
+
+    let refusal = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine)
+        .expect_err("nothing recorded the run")
+        .to_string();
+
+    assert!(refusal.contains("machine.json"), "{refusal}");
+}
+
+#[test]
+fn a_plan_naming_no_machine_is_refused_by_a_manifest_recording_no_run() {
+    let machine = FakeMachine::default();
+    holding_a_manifest(
+        &machine,
+        serde_json::json!({
+            "machine": {
+                "repositories_directory_path":
+                    machine.home_directory().join("Repositories").join("Personal"),
+                "estates": {},
+            }
+        }),
+    );
+
+    let refusal = PlannedRun::resolved::<Plan>(None, Vec::new(), &machine)
+        .expect_err("the manifest records no run")
+        .to_string();
+
+    assert!(refusal.contains("records no run"), "{refusal}");
+}
+
+#[test]
+fn a_machine_named_outright_is_planned_from_the_default_source_whatever_the_last_apply_recorded() {
+    let machine = FakeMachine::default();
+    holding_a_version_2_manifest(&machine, "work", "workstation");
+    let named = on_a_workstation(MachineClass::Personal);
+
+    let planned =
+        PlannedRun::resolved::<Plan>(Some(named), Vec::new(), &machine).expect("a named run");
+
+    assert_eq!(
+        planned,
+        PlannedRun {
+            labels: named,
+            sources: vec![recorded("github:RobinCombrink/dotfiles/config")],
+        }
+    );
+}
+
+#[test]
+fn a_source_named_beside_no_machine_replaces_the_recorded_sources_and_keeps_the_recorded_class() {
+    let machine = FakeMachine::default();
+    holding_a_version_2_manifest(&machine, "work", "workstation");
+    let named = recorded("github:Alice/dotfiles/config");
+
+    let planned = PlannedRun::resolved::<Plan>(None, vec![named.clone()], &machine)
+        .expect("a run replaying the recorded class");
+
+    assert_eq!(
+        planned,
+        PlannedRun {
+            labels: on_a_workstation(MachineClass::Work),
+            sources: vec![named],
         }
     );
 }

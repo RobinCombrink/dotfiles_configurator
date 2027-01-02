@@ -1,4 +1,10 @@
-use {super::*, member_currency::Staleness};
+use {
+    super::*,
+    crate::machine::{Exited, FailedExit, workspace_reading::tests::an_empty_crates_fingerprint},
+    git_names::Commit,
+    git_reading::Presence,
+    member_currency::{Staleness, currency_of},
+};
 
 fn stop_gate() -> BinaryName {
     BinaryName::try_from("stop-gate").expect("a binary name")
@@ -13,6 +19,91 @@ fn binary_drifts(assessment: Assessment) -> Vec<BinaryDrift> {
         panic!("{assessment:?}");
     };
     installs
+}
+
+const NOT_IN_THIS_CLONE: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn copy_answering(binary: &BinaryName, asked: Result<&str, VersionReportFailure>) -> OwnCopy {
+    let tracked = Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c").expect("a commit");
+    currency_of(
+        Some(Stamp::reported_by(binary, asked)),
+        &tracked,
+        &an_empty_crates_fingerprint(),
+        |commit| {
+            Err(WorkspaceReadFailure::NotACommitHere {
+                commit: commit.clone(),
+                presence: Presence::Absent,
+            })
+        },
+    )
+}
+
+fn lines_naming(drifts: &[BinaryDrift]) -> Vec<String> {
+    drifts.iter().map(BinaryDrift::to_string).collect()
+}
+
+#[test]
+fn a_workspace_crate_cargo_installed_from_content_the_dotfiles_repository_cannot_account_for_is_a_change()
+ {
+    let copy = copy_answering(
+        &stop_gate(),
+        Ok(&format!("stop-gate {NOT_IN_THIS_CLONE}\n")),
+    );
+
+    let drifts = binary_drifts(judging(copy, Resolution::Ours));
+
+    assert_eq!(
+        lines_naming(&drifts),
+        [format!(
+            "stop-gate is stale: it reports {NOT_IN_THIS_CLONE}, which this clone cannot answer \
+             for: {NOT_IN_THIS_CLONE} is not in this clone"
+        )]
+    );
+}
+
+#[test]
+fn a_workspace_crate_whose_binary_does_not_report_the_build_it_was_made_from_is_a_change() {
+    let session_mining = BinaryName::try_from("session-mining").expect("a binary name");
+    let sweep = BinaryName::try_from("sweep").expect("a binary name");
+    let copy = copy_answering(&sweep, Ok("sweep 0.1.0\n"));
+
+    let drifts = binary_drifts(judged([
+        (session_mining, OwnCopy::Current, Resolution::Ours),
+        (sweep.clone(), copy, Resolution::Ours),
+    ]));
+
+    let [
+        BinaryDrift {
+            binary,
+            copy: CopyDrift::Stale(_),
+            ..
+        },
+    ] = drifts.as_slice()
+    else {
+        panic!("{drifts:?}");
+    };
+    assert_eq!(*binary, sweep);
+}
+
+#[test]
+fn a_workspace_crate_whose_binary_refuses_the_version_request_is_a_change() {
+    let refused = VersionReportFailure::Refused(FailedExit {
+        exited: Exited::Code(2),
+        standard_error: "error: unexpected argument".to_owned(),
+    });
+
+    let drifts = binary_drifts(judging(
+        copy_answering(&stop_gate(), Err(refused)),
+        Resolution::Ours,
+    ));
+
+    assert_eq!(
+        lines_naming(&drifts),
+        [
+            "stop-gate is stale: `--version` failed, exited with 2: error: unexpected argument"
+                .to_owned()
+        ]
+    );
 }
 
 #[test]
@@ -66,7 +157,8 @@ fn a_current_copy_that_the_search_path_resolves_to_is_converged() {
 }
 
 #[test]
-fn a_current_copy_shadowed_by_another_file_is_a_finding_rather_than_drift() {
+fn a_workspace_crate_whose_binary_another_file_shadows_on_the_search_path_is_converged_and_reported()
+ {
     let assessment = judging(
         OwnCopy::Current,
         Resolution::Another(PathBuf::from("C:\\tools\\stop-gate.exe")),
@@ -100,7 +192,7 @@ fn a_current_copy_nothing_on_the_search_path_resolves_is_a_finding_rather_than_d
 }
 
 #[test]
-fn a_stale_copy_shadowed_by_another_file_is_still_installed() {
+fn a_shadowed_workspace_crate_whose_own_binary_is_behind_the_repository_is_still_a_change() {
     let drifts = binary_drifts(judging(
         OwnCopy::Drifted(CopyDrift::Stale(Staleness::Unrecorded)),
         Resolution::Another(PathBuf::from("C:\\tools\\stop-gate.exe")),

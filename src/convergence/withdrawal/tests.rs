@@ -140,7 +140,7 @@ fn a_record_of_a_repository_no_workspace_declares_is_left_with_cargo() {
 }
 
 #[test]
-fn every_file_any_record_lists_is_claimed_whatever_the_record_was_installed_from() {
+fn a_binary_cargo_records_is_not_planned_for_removal() {
     let claimed = claimed_binary_files(&listing_of_two_disjoint_records_of_one_member());
 
     assert_eq!(

@@ -28,6 +28,7 @@ mod member_build;
 mod migration;
 mod pinned_source;
 mod planned_run;
+mod planning;
 mod prerequisites;
 mod process_of_its_own;
 mod reading;

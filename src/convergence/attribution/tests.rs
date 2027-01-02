@@ -234,7 +234,7 @@ fn assert_decided(decided: &Decided, withdrawals: &[Withdrawal], notices: &[Noti
 }
 
 #[test]
-fn an_attributed_binary_no_member_declares_is_withdrawn() {
+fn a_binary_an_earlier_build_of_the_workspace_left_behind_is_planned_for_removal() {
     let decided = decided(
         vec![unclaimed("session-census", attributed())],
         &declaring(&["stop-gate"]),
@@ -252,7 +252,7 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
 }
 
 #[test]
-fn an_attributed_binary_a_member_declares_is_kept() {
+fn a_binary_an_earlier_build_left_behind_that_a_member_now_declares_is_not_planned_for_removal() {
     let decided = decided(
         vec![unclaimed("session-census", attributed())],
         &declaring(&["session-census"]),
@@ -262,11 +262,17 @@ fn an_attributed_binary_a_member_declares_is_kept() {
 }
 
 #[test]
-fn a_binary_in_no_clone_is_kept_and_named_with_its_stamp() {
+fn a_binary_built_from_a_commit_no_declared_clone_holds_is_kept_and_named_with_how_to_remove_it() {
     let binary = unclaimed("session-census", in_no_clone());
     let path = binary.path.clone();
     let decided = decided(vec![binary], &declaring(&["stop-gate"]));
 
+    let said: Vec<String> = decided.notices.iter().map(ToString::to_string).collect();
+    assert!(
+        said.iter()
+            .all(|notice| notice.contains("remove it with: rm")),
+        "{said:?}"
+    );
     assert_decided(
         &decided,
         &[],
@@ -279,7 +285,7 @@ fn a_binary_in_no_clone_is_kept_and_named_with_its_stamp() {
 }
 
 #[test]
-fn an_unreadable_clone_beside_any_binary_decides_nothing_for_every_binary() {
+fn a_clone_that_cannot_be_opened_to_look_up_a_commit_leaves_every_binary_undecided() {
     let decided = decided(
         vec![
             unclaimed("session-census", attributed()),

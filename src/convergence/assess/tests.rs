@@ -10,7 +10,7 @@ fn pinned(version: &str) -> WantedVersion {
 }
 
 #[test]
-fn a_crate_installed_at_the_version_declared_is_converged() {
+fn a_cargo_package_installed_at_the_version_declared_is_reported_as_converged() {
     let assessment = assess_installed_version(&pinned("27.1.0"), "27.1.0");
 
     assert!(
@@ -20,7 +20,7 @@ fn a_crate_installed_at_the_version_declared_is_converged() {
 }
 
 #[test]
-fn a_crate_installed_at_another_version_than_declared_is_drifted() {
+fn a_cargo_package_installed_at_another_version_than_declared_is_a_change_naming_both_versions() {
     let assessment = assess_installed_version(&pinned("27.1.0"), "27.0.0");
 
     let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
@@ -32,7 +32,8 @@ fn a_crate_installed_at_another_version_than_declared_is_drifted() {
 }
 
 #[test]
-fn a_crate_behind_the_newest_published_is_drifted_naming_both_versions() {
+fn a_cargo_package_declaring_no_version_behind_the_newest_crates_io_publishes_is_a_change_naming_both_versions()
+ {
     let newest = WantedVersion::NewestPublished(CrateVersion::try_from("15.1.0").unwrap());
 
     let assessment = assess_installed_version(&newest, "14.1.1");
@@ -156,7 +157,7 @@ fn a_package_at_the_version_declared_is_converged() {
 }
 
 #[test]
-fn a_package_newer_than_the_version_declared_is_drifted() {
+fn a_winget_package_newer_than_the_version_declared_is_a_change_naming_both_versions() {
     let assessment = assess_winget_version(&declared("3.13.1"), "3.14.1");
 
     let Assessment::Drifted(DriftReason::WingetAtAnotherVersion {
@@ -272,7 +273,7 @@ fn probe_server() -> ClaudeMcpServer {
 }
 
 #[test]
-fn a_registration_holding_everything_that_was_declared_has_not_drifted() {
+fn a_server_claude_holds_as_alice_declared_it_is_reported_as_converged() {
     assert_eq!(first_difference(&probe_server(), REGISTERED).unwrap(), None);
 }
 
@@ -292,7 +293,7 @@ fn a_registration_running_another_program_drifts_and_names_the_one_it_runs() {
 }
 
 #[test]
-fn a_registration_started_with_other_arguments_drifts_and_names_the_ones_it_holds() {
+fn a_server_claude_starts_with_other_arguments_is_a_change_naming_the_ones_it_holds() {
     let declared = ClaudeMcpServer {
         args: vec!["start".to_owned(), "--port".to_owned(), "9999".to_owned()],
         ..probe_server()
@@ -382,7 +383,7 @@ fn claude_exiting_one_saying(standard_error: &str) -> CommandOutput {
 }
 
 #[test]
-fn a_claude_that_reports_no_server_under_the_name_has_drifted() {
+fn a_server_claude_does_not_hold_is_reported_as_a_change() {
     let refusal = "No MCP server named \"probe-server\". Configured servers: serena, github";
 
     let assessment = claude_refusal(&claude_exiting_one_saying(refusal));
