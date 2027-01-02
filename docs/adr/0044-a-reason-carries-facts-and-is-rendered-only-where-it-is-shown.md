@@ -9,8 +9,8 @@ that blocks it, the finding a converged resource carries — is an enum of the f
 raised it held: the paths, versions and names involved, and the text a foreign program emitted.
 None converts from a string. Text is composed only by the `Display` implemented beside each type, as
 it already is for `Notice`, `NamedAssets` and `Staleness`, and `reporting` goes on taking
-`impl Display`. A test at any layer, a Gherkin step included, asserts the variant and its facts, so
-what a reason says is checked without pinning how it reads.
+`impl Display`. A test at any layer asserts the variant and its facts, so what a reason says is
+checked without pinning how it reads.
 
 The compiler holds the rule for the reason types themselves: with no conversion from a string, no
 convergence site can hand one prose. That a remaining `String` field holds only foreign text — a
