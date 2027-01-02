@@ -398,9 +398,16 @@ fn a_run_nothing_replaced_may_replace_itself() {
 
 #[test]
 fn a_plan_has_nothing_to_answer_in_advance_and_refuses_the_flag() {
-    assert!(
-        Arguments::parsed_from(["dotfiles_configurator", "plan", "-m", "personal", "--yes"])
-            .is_err()
+    assert_eq!(
+        refusal_of(&[
+            "plan",
+            "--machine",
+            "personal",
+            "--host",
+            "workstation",
+            "--yes"
+        ]),
+        clap::error::ErrorKind::UnknownArgument
     );
 }
 
