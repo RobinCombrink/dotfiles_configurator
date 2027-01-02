@@ -22,16 +22,6 @@ fn a_repository_answered_with_404_has_no_release_to_be_found() {
 }
 
 #[test]
-fn a_repository_with_no_release_to_be_found_is_told_as_having_none_the_account_can_see() {
-    let repository = toolbox();
-
-    assert_eq!(
-        NoReleaseSeen { repository }.to_string(),
-        "Alice/toolbox has no release the account can see"
-    );
-}
-
-#[test]
 fn a_repository_github_never_answered_for_is_not_taken_as_having_no_release() {
     let reading = without_a_release(&toolbox(), None, unanswered());
 

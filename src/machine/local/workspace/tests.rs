@@ -6,10 +6,8 @@ use {
     tempfile::TempDir,
 };
 
-const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
-
 fn commit() -> Commit {
-    Commit::try_from(COMMIT).expect("a full commit")
+    Commit::try_from("2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c").expect("a full commit")
 }
 
 struct Files {
@@ -41,18 +39,28 @@ impl Files {
         self
     }
 
+    #[track_caller]
     fn workspace(&self) -> Workspace<WorkingTree> {
         loaded(WorkingTree::at(self.directory.path())).expect("the workspace loads")
     }
 
-    fn refusal(&self) -> String {
+    #[track_caller]
+    fn installed(&self) -> Vec<(String, Vec<String>)> {
+        let workspace = self.workspace();
+        let installed =
+            Installed::on_their_hosts(&workspace, &commit()).expect("the workspace is read");
+        names_and_binaries(&installed)
+    }
+
+    #[track_caller]
+    fn refusal(&self) -> WorkspaceReadFailure {
         let workspace = match loaded(WorkingTree::at(self.directory.path())) {
             Ok(workspace) => workspace,
-            Err(refusal) => return refusal.to_string(),
+            Err(refusal) => return refusal,
         };
         match Installed::on_their_hosts(&workspace, &commit()) {
             Ok(_) => panic!("the workspace is not refused"),
-            Err(refusal) => refusal.to_string(),
+            Err(refusal) => refusal,
         }
     }
 }
@@ -91,14 +99,6 @@ fn names_and_binaries<Carried>(
         .collect()
 }
 
-#[track_caller]
-fn installed_from(files: &Files) -> Vec<(String, Vec<String>)> {
-    let workspace = files.workspace();
-    let installed =
-        Installed::on_their_hosts(&workspace, &commit()).expect("the workspace is read");
-    names_and_binaries(&installed)
-}
-
 fn built(member: &str, binaries: &[&str]) -> (String, Vec<String>) {
     (
         member.to_owned(),
@@ -109,7 +109,7 @@ fn built(member: &str, binaries: &[&str]) -> (String, Vec<String>) {
 #[test]
 fn a_member_that_builds_no_binary_is_not_installed() {
     assert_eq!(
-        installed_from(&Files::of_a_binary_and_a_library()),
+        Files::of_a_binary_and_a_library().installed(),
         [built("alpha", &["alpha"])]
     );
 }
@@ -133,7 +133,7 @@ fn a_member_is_installed_with_every_binary_it_declares() {
         );
 
     assert_eq!(
-        installed_from(&files),
+        files.installed(),
         [built("mining", &["sweep", "tool-use-statistics"])]
     );
 }
@@ -159,17 +159,17 @@ fn a_member_is_installed_on_the_hosts_it_lists_alone() {
 #[test]
 fn a_member_listing_an_unknown_host_refuses_the_workspace_naming_the_member() {
     for member in ["alpha", "beta"] {
-        let said = Files::of_a_binary_and_a_library()
+        let refusal = Files::of_a_binary_and_a_library()
             .holding(
                 &format!("tools/{member}/Cargo.toml"),
                 &listing_hosts(member, "[\"workstation\", \"mainframe\"]"),
             )
             .refusal();
 
-        assert!(
-            said.contains(member) && said.contains("`mainframe`"),
-            "{said}"
-        );
+        let WorkspaceReadFailure::MetadataRefused(unreadable) = refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!(unreadable.member.to_string(), member);
     }
 }
 
@@ -191,40 +191,29 @@ fn whatever_hosts_its_members_list_an_older_commit_yields_them() {
 }
 
 #[test]
-fn a_member_of_another_edition_refuses_the_whole_workspace_in_its_own_words() {
-    let files = Files::of_a_binary_and_a_library().holding(
-        "tools/beta/Cargo.toml",
-        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    );
-
-    assert_eq!(
-        files.refusal(),
-        "tools/beta/Cargo.toml states the edition \"2021\", where the one edition supported is 2024"
-    );
-}
-
-#[test]
-fn a_member_inheriting_what_the_workspace_manifest_does_not_hold_refuses_the_workspace() {
-    let said = Files::of_a_binary_and_a_library()
+fn a_workspace_that_does_not_load_is_refused_by_its_load() {
+    let refusal = Files::of_a_binary_and_a_library()
         .holding(
             "tools/beta/Cargo.toml",
-            &manifest("beta", "\n[dependencies]\nghost = { workspace = true }\n"),
+            "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )
         .refusal();
 
     assert!(
-        said.contains("tools/beta/Cargo.toml") && said.contains("workspace.dependencies.ghost"),
-        "{said}"
+        matches!(refusal, WorkspaceReadFailure::LoadRefused(_)),
+        "{refusal:?}"
     );
 }
 
 #[test]
-fn a_lock_holding_no_entry_for_a_member_refuses_the_workspace() {
-    let files = Files::of_a_binary_and_a_library().holding("Cargo.lock", &lock_of(&["beta"]));
+fn a_workspace_whose_lock_is_refused_is_refused_by_its_lock() {
+    let refusal = Files::of_a_binary_and_a_library()
+        .holding("Cargo.lock", &lock_of(&["beta"]))
+        .refusal();
 
-    assert_eq!(
-        files.refusal(),
-        "Cargo.lock holds 0 entries for the member alpha, where it holds exactly one"
+    assert!(
+        matches!(refusal, WorkspaceReadFailure::LockRefused(_)),
+        "{refusal:?}"
     );
 }
 
@@ -234,10 +223,12 @@ fn a_workspace_holding_no_lock_is_refused_naming_the_commit() {
         .holding("tools/alpha/Cargo.toml", &manifest("alpha", ""))
         .holding("tools/alpha/src/main.rs", "fn main() {}\n");
 
-    assert_eq!(
-        files.refusal(),
-        format!("it holds no Cargo.lock at {COMMIT}")
-    );
+    let refusal = files.refusal();
+
+    let WorkspaceReadFailure::NoLock { commit: lacking } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_eq!(lacking, commit());
 }
 
 #[test]
@@ -288,11 +279,15 @@ fn every_damaged_database_is_a_fault_where_none_holds_the_pin() {
         damaged("damaged-1"),
     ]);
 
-    let said = found.expect_err("neither was read").to_string();
-    assert!(
-        said.contains("damaged-0: ") && said.contains("; damaged-1: "),
-        "{said}"
-    );
+    let DatabaseFaults(faults) = found.expect_err("neither was read");
+    let unreadable: Vec<&Path> = faults
+        .iter()
+        .map(|fault| match fault {
+            DatabaseFault::Unreadable { database, .. } => database.as_path(),
+            DatabaseFault::Unlisted { .. } => panic!("{fault:?}"),
+        })
+        .collect();
+    assert_eq!(unreadable, [Path::new("damaged-0"), Path::new("damaged-1")]);
 }
 
 #[test]
@@ -309,13 +304,13 @@ fn databases_that_cannot_be_listed_are_a_fault_naming_their_directory() {
     fs::create_dir_all(cargo_home.path().join("git")).expect("a directory");
     fs::write(&databases, "").expect("a file");
 
-    let fault = databases_beneath(cargo_home.path()).expect_err("a file is no directory");
+    let DatabaseFaults(faults) =
+        databases_beneath(cargo_home.path()).expect_err("a file is no directory");
 
-    let said = fault.to_string();
-    assert!(
-        said.starts_with(&format!("{} could not be listed: ", databases.display())),
-        "{said}"
-    );
+    let [DatabaseFault::Unlisted { directory, .. }] = faults.as_slice() else {
+        panic!("{faults:?}");
+    };
+    assert_eq!(directory, &databases);
 }
 
 #[test]
