@@ -443,11 +443,9 @@ fn a_reported_silence_is_written_down_rather_than_only_shown() {
     let directory = tempfile::tempdir().unwrap();
     let report = quiet_report(directory.path(), RunKind::Apply);
 
-    report_a_silence(
-        &report.shared,
-        "installing cargo-llvm-cov",
-        Duration::from_secs(630),
-    );
+    report
+        .shared
+        .report_a_silence("installing cargo-llvm-cov", Duration::from_secs(630));
 
     let written = fs::read_to_string(report.log_path()).unwrap();
     assert!(written.contains("installing cargo-llvm-cov"), "{written}");

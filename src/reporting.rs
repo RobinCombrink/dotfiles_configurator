@@ -398,6 +398,12 @@ impl Shared {
         silent
     }
 
+    fn report_a_silence(&self, label: &str, silence: Duration) {
+        let message = silence_message(label, silence, &self.log_path());
+        self.write_down(&message);
+        self.show(&message);
+    }
+
     fn show(&self, message: &str) {
         self.presenting().show(message);
     }
@@ -548,7 +554,7 @@ fn watch_for_silence(shared: Arc<Shared>) -> SilenceWatchdog {
     let thread = thread::spawn(move || {
         while let Err(RecvTimeoutError::Timeout) = watched_for.recv_timeout(SILENCE_POLL_INTERVAL) {
             for (label, silence) in shared.fallen_silent() {
-                report_a_silence(&shared, &label, silence);
+                shared.report_a_silence(&label, silence);
             }
         }
     });
@@ -557,12 +563,6 @@ fn watch_for_silence(shared: Arc<Shared>) -> SilenceWatchdog {
         end_of_run: Some(end_of_run),
         thread: Some(thread),
     }
-}
-
-fn report_a_silence(shared: &Shared, label: &str, silence: Duration) {
-    let message = silence_message(label, silence, &shared.log_path());
-    shared.write_down(&message);
-    shared.show(&message);
 }
 
 fn silence_message(label: &str, silence: Duration, log_path: &Path) -> String {
