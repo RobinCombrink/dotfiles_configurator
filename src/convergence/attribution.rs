@@ -1,22 +1,26 @@
 use {
     crate::{
         convergence::{
+            Impediment, UnreadableReason,
             member_currency::{Stamp, stamp_at},
             withdrawal::{UndecidedRemoval, Withdrawal, claimed_binary_files},
         },
         desired_state::SourceTree,
-        machine::{INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION},
+        machine::{
+            INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
+            workspace_reading::WorkspaceReadFailure,
+        },
     },
     configuration::{BinaryName, Notice},
     git_names::Commit,
     git_reading::{Presence, Unreadable},
     std::{
-        collections::BTreeSet,
+        collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Attribution {
     Attributed {
         workspace: SourceTree,
@@ -25,14 +29,20 @@ pub enum Attribution {
     NotInAnyClone {
         commit: Commit,
     },
-    CloneUnreadable,
+    Undecided(Vec<UnreadClone>),
     Unstamped,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+pub struct UnreadClone {
+    pub clone: PathBuf,
+    pub impediment: Impediment,
+}
+
+#[derive(Debug, Clone)]
 pub enum DeclaredClone {
     Read(SourceTree),
-    Unread,
+    Unread(UnreadClone),
 }
 
 pub(crate) fn attribution_of(
@@ -43,15 +53,19 @@ pub(crate) fn attribution_of(
     let Stamp::Commit(commit) = stamp else {
         return Attribution::Unstamped;
     };
-    if clones.contains(&DeclaredClone::Unread) {
-        return Attribution::CloneUnreadable;
+    let mut declared = Vec::new();
+    let mut unread = Vec::new();
+    for clone in clones {
+        match clone {
+            DeclaredClone::Read(workspace) => declared.push(workspace),
+            DeclaredClone::Unread(clone) => unread.push(clone.clone()),
+        }
+    }
+    if !unread.is_empty() {
+        return Attribution::Undecided(unread);
     }
 
-    let mut a_lookup_failed = false;
-    for clone in clones {
-        let DeclaredClone::Read(workspace) = clone else {
-            continue;
-        };
+    for workspace in declared {
         match resolve_commit(workspace.directory(), commit) {
             Ok(Presence::Present) => {
                 return Attribution::Attributed {
@@ -60,19 +74,30 @@ pub(crate) fn attribution_of(
                 };
             }
             Ok(Presence::NotACommit { .. } | Presence::Absent) => {}
-            Err(_) => a_lookup_failed = true,
+            Err(error) => {
+                let clone = workspace.directory().to_path_buf();
+                unread.push(UnreadClone {
+                    impediment: Impediment::ActualStateUnreadable(UnreadableReason::read_failed(
+                        WorkspaceReadFailure::CloneUnreadable {
+                            clone: clone.clone(),
+                            error,
+                        },
+                    )),
+                    clone,
+                });
+            }
         }
     }
 
-    match a_lookup_failed {
-        true => Attribution::CloneUnreadable,
-        false => Attribution::NotInAnyClone {
+    match unread.is_empty() {
+        false => Attribution::Undecided(unread),
+        true => Attribution::NotInAnyClone {
             commit: commit.clone(),
         },
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct UnclaimedBinary {
     pub binary: BinaryName,
     pub path: PathBuf,
@@ -96,11 +121,24 @@ impl From<UndecidedRemoval> for Decided {
 }
 
 pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>) -> Decided {
-    if unclaimed
+    let unread: BTreeMap<&Path, &UnreadClone> = unclaimed
         .iter()
-        .any(|binary| binary.attribution == Attribution::CloneUnreadable)
-    {
-        return Decided::default();
+        .filter_map(|binary| match &binary.attribution {
+            Attribution::Undecided(unread) => Some(unread),
+            _ => None,
+        })
+        .flatten()
+        .map(|unread| (unread.clone.as_path(), unread))
+        .collect();
+    if !unread.is_empty() {
+        return Decided {
+            undecided: unread
+                .into_values()
+                .cloned()
+                .map(UndecidedRemoval::CloneUnread)
+                .collect(),
+            ..Decided::default()
+        };
     }
 
     let mut decided = Decided::default();
@@ -128,7 +166,7 @@ pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>)
                     commit: commit.to_string(),
                 });
             }
-            Attribution::CloneUnreadable | Attribution::Unstamped => {}
+            Attribution::Undecided(_) | Attribution::Unstamped => {}
         }
     }
     decided

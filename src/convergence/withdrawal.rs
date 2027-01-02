@@ -2,6 +2,7 @@ use {
     crate::{
         convergence::{
             Lane, UnreadableReason,
+            attribution::UnreadClone,
             cargo_listing::{InstalledFrom, installed_crates},
         },
         desired_state::SourceTree,
@@ -165,6 +166,7 @@ impl Display for Withdrawal {
 #[derive(Debug, Clone)]
 pub enum UndecidedRemoval {
     CargoRecordsUnread(UnreadableReason),
+    CloneUnread(UnreadClone),
 }
 
 impl Display for UndecidedRemoval {
@@ -173,6 +175,12 @@ impl Display for UndecidedRemoval {
             UndecidedRemoval::CargoRecordsUnread(reason) => write!(
                 formatter,
                 "which binaries and cargo records to remove ({reason})"
+            ),
+            UndecidedRemoval::CloneUnread(UnreadClone { clone, impediment }) => write!(
+                formatter,
+                "which binaries to remove, since any may be built from the clone at {} \
+                 ({impediment})",
+                clone.display()
             ),
         }
     }

@@ -86,6 +86,25 @@ async fn cargos_list_holding_a_line_that_names_no_crate_leaves_removals_undecide
 }
 
 #[tokio::test]
+async fn a_clone_that_cannot_be_opened_to_look_up_a_binarys_commit_is_named_as_undecided() {
+    let desired_state = declaring_the_workspace();
+    let machine = converged(&desired_state, machine_holding_an_empty_workspace()).await;
+    machine.hold_cargo_binary("scratch", format!("scratch {LAST_KNOWN}\n"));
+    machine.make_clone_unopenable(dotfiles_repository_path());
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    let undecided = undecided_alone_keeping_it_unconverged(&change_set);
+    assert!(
+        matches!(
+            undecided,
+            [UndecidedRemoval::CloneUnread(unread)] if unread.clone == dotfiles_repository_path()
+        ),
+        "{undecided:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_configuration_with_no_cargo_work_leaves_no_removal_undecided() {
     let desired_state = read_out_of_the_dotfiles_repository(Vec::new(), Vec::new(), Vec::new());
     let machine = converged(&desired_state, FakeMachine::default()).await;

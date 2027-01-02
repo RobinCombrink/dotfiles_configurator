@@ -8,13 +8,30 @@ use {
 
 const COMMIT: &str = "2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c";
 
+fn clone_directory(name: &str) -> PathBuf {
+    PathBuf::from("C:\\Repositories\\Alice").join(name)
+}
+
 fn cloned(name: &str) -> SourceTree {
     SourceTree::Clone {
         repository: GitHubRepository {
             owner: Owner::try_from("Alice").expect("an owner"),
             repository: RepositoryName::from(name),
         },
-        directory: PathBuf::from("C:\\Repositories\\Alice").join(name),
+        directory: clone_directory(name),
+    }
+}
+
+fn unread(name: &str) -> UnreadClone {
+    let clone = clone_directory(name);
+    UnreadClone {
+        impediment: Impediment::ActualStateUnreadable(UnreadableReason::read_failed(
+            WorkspaceReadFailure::CloneUnreadable {
+                clone: clone.clone(),
+                error: unopenable(&clone),
+            },
+        )),
+        clone,
     }
 }
 
@@ -22,14 +39,18 @@ fn clone_of(name: &str) -> DeclaredClone {
     DeclaredClone::Read(cloned(name))
 }
 
+fn the_commit() -> Commit {
+    Commit::try_from(COMMIT).expect("a full commit")
+}
+
 fn stamped() -> Stamp {
-    Stamp::Commit(Commit::try_from(COMMIT).expect("a full commit"))
+    Stamp::Commit(the_commit())
 }
 
 fn holding_the_commit_only_in(
     name: &str,
 ) -> impl Fn(&Path, &Commit) -> Result<Presence, Unreadable> {
-    let holder = PathBuf::from("C:\\Repositories\\Alice").join(name);
+    let holder = clone_directory(name);
     move |clone, _| match clone == holder {
         true => Ok(Presence::Present),
         false => Ok(Presence::Absent),
@@ -44,13 +65,42 @@ fn a_stamp_whose_commit_a_declared_clone_holds_is_attributed_to_that_workspace()
         holding_the_commit_only_in("tools"),
     );
 
-    assert_eq!(
-        attribution,
-        Attribution::Attributed {
-            workspace: cloned("tools"),
-            commit: Commit::try_from(COMMIT).expect("a full commit"),
-        }
+    assert!(
+        matches!(
+            &attribution,
+            Attribution::Attributed { workspace, commit }
+                if *workspace == cloned("tools") && *commit == the_commit()
+        ),
+        "{attribution:?}"
     );
+}
+
+#[track_caller]
+fn assert_in_no_clone(attribution: &Attribution) {
+    assert!(
+        matches!(
+            attribution,
+            Attribution::NotInAnyClone { commit } if *commit == the_commit()
+        ),
+        "{attribution:?}"
+    );
+}
+
+#[track_caller]
+fn assert_undecided_for_want_of(attribution: &Attribution, names: &[&str]) {
+    let Attribution::Undecided(unread) = attribution else {
+        panic!("expected an undecided attribution, got {attribution:?}");
+    };
+    let clones: Vec<&Path> = unread.iter().map(|unread| unread.clone.as_path()).collect();
+    let expected: Vec<PathBuf> = names.iter().map(|name| clone_directory(name)).collect();
+    assert_eq!(clones, expected);
+}
+
+fn unopenable(clone: &Path) -> Unreadable {
+    Unreadable::Repository {
+        holding: clone.to_path_buf(),
+        fault: RepositoryFault::OwnedByAnotherUser,
+    }
 }
 
 #[test]
@@ -61,24 +111,35 @@ fn a_stamp_whose_commit_no_declared_clone_holds_is_in_no_clone() {
         holding_the_commit_only_in("elsewhere"),
     );
 
-    assert_eq!(
-        attribution,
-        Attribution::NotInAnyClone {
-            commit: Commit::try_from(COMMIT).expect("a full commit"),
-        }
-    );
+    assert_in_no_clone(&attribution);
 }
 
 #[test]
-fn a_clone_that_cannot_be_opened_to_look_the_commit_up_decides_no_attribution() {
-    let attribution = attribution_of(&stamped(), &[clone_of("dotfiles")], |clone, _| {
-        Err(Unreadable::Repository {
-            holding: clone.to_path_buf(),
-            fault: RepositoryFault::OwnedByAnotherUser,
-        })
-    });
+fn every_clone_that_cannot_be_opened_to_look_the_commit_up_is_named_as_deciding_nothing() {
+    let attribution = attribution_of(
+        &stamped(),
+        &[clone_of("dotfiles"), clone_of("tools")],
+        |clone, _| Err(unopenable(clone)),
+    );
 
-    assert_eq!(attribution, Attribution::CloneUnreadable);
+    assert_undecided_for_want_of(&attribution, &["dotfiles", "tools"]);
+}
+
+#[test]
+fn a_stamp_found_in_one_clone_is_attributed_though_another_could_not_be_opened() {
+    let attribution = attribution_of(
+        &stamped(),
+        &[clone_of("dotfiles"), clone_of("tools")],
+        |clone, _| match clone == clone_directory("tools") {
+            true => Ok(Presence::Present),
+            false => Err(unopenable(clone)),
+        },
+    );
+
+    assert!(
+        matches!(&attribution, Attribution::Attributed { workspace, .. } if *workspace == cloned("tools")),
+        "{attribution:?}"
+    );
 }
 
 #[test]
@@ -89,18 +150,18 @@ fn a_stamp_naming_an_object_that_is_no_commit_is_in_no_clone() {
         })
     });
 
-    assert_eq!(attribution, in_no_clone());
+    assert_in_no_clone(&attribution);
 }
 
 #[test]
 fn a_declared_clone_whose_workspace_could_not_be_read_decides_no_attribution() {
     let attribution = attribution_of(
         &stamped(),
-        &[clone_of("dotfiles"), DeclaredClone::Unread],
+        &[clone_of("dotfiles"), DeclaredClone::Unread(unread("tools"))],
         holding_the_commit_only_in("dotfiles"),
     );
 
-    assert_eq!(attribution, Attribution::CloneUnreadable);
+    assert_undecided_for_want_of(&attribution, &["tools"]);
 }
 
 #[test]
@@ -115,7 +176,10 @@ fn a_binary_reporting_something_other_than_its_name_and_a_commit_is_unstamped() 
         holding_the_commit_only_in("dotfiles"),
     );
 
-    assert_eq!(attribution, Attribution::Unstamped);
+    assert!(
+        matches!(attribution, Attribution::Unstamped),
+        "{attribution:?}"
+    );
 }
 
 #[test]
@@ -126,7 +190,10 @@ fn a_binary_built_without_recording_its_commit_is_unstamped() {
         holding_the_commit_only_in("dotfiles"),
     );
 
-    assert_eq!(attribution, Attribution::Unstamped);
+    assert!(
+        matches!(attribution, Attribution::Unstamped),
+        "{attribution:?}"
+    );
 }
 
 fn unclaimed(binary: &str, attribution: Attribution) -> UnclaimedBinary {
@@ -140,13 +207,13 @@ fn unclaimed(binary: &str, attribution: Attribution) -> UnclaimedBinary {
 fn attributed() -> Attribution {
     Attribution::Attributed {
         workspace: cloned("dotfiles"),
-        commit: Commit::try_from(COMMIT).expect("a full commit"),
+        commit: the_commit(),
     }
 }
 
 fn in_no_clone() -> Attribution {
     Attribution::NotInAnyClone {
-        commit: Commit::try_from(COMMIT).expect("a full commit"),
+        commit: the_commit(),
     }
 }
 
@@ -178,7 +245,7 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
         &[Withdrawal::Remove {
             binary: BinaryName::try_from("session-census").expect("a binary name"),
             workspace: cloned("dotfiles"),
-            commit: Commit::try_from(COMMIT).expect("a full commit"),
+            commit: the_commit(),
         }],
         &[],
     );
@@ -217,12 +284,45 @@ fn an_unreadable_clone_beside_any_binary_decides_nothing_for_every_binary() {
         vec![
             unclaimed("session-census", attributed()),
             unclaimed("reach", in_no_clone()),
-            unclaimed("sweep", Attribution::CloneUnreadable),
+            unclaimed("sweep", Attribution::Undecided(vec![unread("dotfiles")])),
         ],
         &declaring(&["stop-gate"]),
     );
 
-    assert_decided(&decided, &[], &[]);
+    assert_eq!(decided.withdrawals, []);
+    assert_eq!(decided.notices, []);
+    assert_eq!(clones_named_by(&decided), [clone_directory("dotfiles")]);
+}
+
+#[test]
+fn a_clone_several_binaries_wait_on_is_named_once() {
+    let decided = decided(
+        vec![
+            unclaimed(
+                "reach",
+                Attribution::Undecided(vec![unread("dotfiles"), unread("tools")]),
+            ),
+            unclaimed("sweep", Attribution::Undecided(vec![unread("dotfiles")])),
+        ],
+        &declaring(&["stop-gate"]),
+    );
+
+    assert_eq!(
+        clones_named_by(&decided),
+        [clone_directory("dotfiles"), clone_directory("tools")]
+    );
+}
+
+#[track_caller]
+fn clones_named_by(decided: &Decided) -> Vec<PathBuf> {
+    decided
+        .undecided
+        .iter()
+        .map(|undecided| match undecided {
+            UndecidedRemoval::CloneUnread(unread) => unread.clone.clone(),
+            other => panic!("expected an unread clone, got {other:?}"),
+        })
+        .collect()
 }
 
 #[test]

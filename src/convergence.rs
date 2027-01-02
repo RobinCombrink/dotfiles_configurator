@@ -11,7 +11,7 @@ use {
     },
     apply::Handled,
     assess::{ServerDifference, WantedVersion},
-    attribution::{Decided, DeclaredClone, decided, unclaimed_binaries},
+    attribution::{Decided, DeclaredClone, UnreadClone, decided, unclaimed_binaries},
     cargo_listing::InstalledFrom,
     configuration::{
         AnsweringCandidate, CrateVersion, DotnetToolVersion, GitHubRepository, LinkSource,
@@ -559,7 +559,10 @@ fn planned_withdrawals(
                 clones.push(DeclaredClone::Read(workspace.source().clone()));
             }
             Ok(None) => {}
-            Err(_) => clones.push(DeclaredClone::Unread),
+            Err(impediment) => clones.push(DeclaredClone::Unread(UnreadClone {
+                clone: workspace.clone_directory(),
+                impediment,
+            })),
         }
     }
 
