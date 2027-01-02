@@ -22,6 +22,12 @@ commits, merges and tags are made unsigned and a merge never insists on a fast-f
 repository also sets `commit.gpgsign` to false for itself, so a `git` the code under test runs
 commits there unsigned too.
 
+A test that needs an environment of its own runs again in a process of its own:
+`process_of_its_own::running` takes the test's full name and its scenario. In the first process it
+answers with a `ProcessOfItsOwn`, whose home is a fresh temporary directory and whose environment
+names no git repository and no git configuration but what `with` adds; `succeeds` starts it and
+asks that the one test passed. In that second process it runs the scenario and answers `None`.
+
 The crate is a member of the workspace rooted at the repository root, so the checks are the
 repository's own declared sweep, run from there:
 

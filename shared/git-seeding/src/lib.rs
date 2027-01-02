@@ -9,6 +9,8 @@ use seeding::rand::RngExt;
 use seeding::{Seeding, a_file_name, letters};
 use tempfile::TempDir;
 
+pub mod process_of_its_own;
+
 pub const DEFAULT_BRANCH: &str = "main";
 
 const NO_USER_CONFIGURATION: [(&str, &str); 2] = [

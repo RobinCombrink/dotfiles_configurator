@@ -1,7 +1,11 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use child_answer::{ask, git_environment::unredirected};
 use clock::{Clock, Deadline, SystemClock};
+use git_seeding::process_of_its_own;
 use platform::Platform;
 use secrecy::SecretString;
 use tempfile::TempDir;
@@ -11,8 +15,6 @@ use crate::gh::{
     Answering, Attended, Runs, Said, Started,
     processes::{POLLED_EVERY, Processes},
 };
-
-const A_PROCESS_OF_ITS_OWN: &str = "PROCESSES_TEST_PROCESS";
 
 const ANSWERING: &str = "answering";
 const NEVER_ENDING: &str = "never-ending";
@@ -42,16 +44,9 @@ struct LocalProgram {
 impl LocalProgram {
     fn standing_in_for_gh() -> Self {
         let directory = tempfile::tempdir().expect("a directory");
-        let (name, script) = match Platform::this_machine() {
-            Platform::Windows => ("gh.cmd", ON_WINDOWS),
-            Platform::Elsewhere => ("gh", ELSEWHERE),
-        };
-        let program = directory.path().join(name);
-        fs::write(&program, script).expect("a writable directory");
-        runnable(&program);
         Self {
             started: Started {
-                program,
+                program: program_within(directory.path()),
                 variables: Vec::new(),
                 cleared: Vec::new(),
             },
@@ -60,14 +55,30 @@ impl LocalProgram {
     }
 }
 
-#[cfg(unix)]
-fn runnable(program: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(program, fs::Permissions::from_mode(0o700)).expect("the script is ours");
+fn program_within(directory: &Path) -> PathBuf {
+    match Platform::this_machine() {
+        Platform::Windows => {
+            let program = directory.join("gh.cmd");
+            fs::write(&program, ON_WINDOWS).expect("a writable directory");
+            program
+        }
+        Platform::Elsewhere => {
+            let script = directory.join("gh.sh");
+            fs::write(&script, ELSEWHERE).expect("a writable directory");
+            placed_by_another_process(&script, &directory.join("gh"))
+        }
+    }
 }
 
-#[cfg(not(unix))]
-fn runnable(_program: &Path) {}
+fn placed_by_another_process(script: &Path, program: &Path) -> PathBuf {
+    let mut placing = unredirected("install");
+    placing.args(["-m", "700"]).args([script, program]);
+    ask(&mut placing)
+        .expect("install runs")
+        .required()
+        .expect("the script is placed");
+    program.to_path_buf()
+}
 
 fn parts_of(said: &Said) -> (Option<i32>, String, &str) {
     let output = String::from_utf8_lossy(&said.standard_output);
@@ -95,8 +106,9 @@ fn a_gh_is_answered_for_by_its_exit_code_its_output_and_the_token_it_was_handed(
 }
 
 #[test]
-fn a_gh_asked_before_a_deadline_is_answered_for_or_ended_out_of_time() {
+fn a_gh_answering_before_its_deadline_is_answered_for() {
     let program = LocalProgram::standing_in_for_gh();
+
     let answered = Processes { clock: SystemClock }
         .gh_before(
             &program.started,
@@ -104,13 +116,6 @@ fn a_gh_asked_before_a_deadline_is_answered_for_or_ended_out_of_time() {
             Deadline::after(SystemClock.instant(), DEADLINE),
         )
         .expect("the program runs");
-    let (clock, control) = a_fake_clock();
-    let deadline = Deadline::after(clock.instant(), DEADLINE);
-    let processes = Processes { clock };
-
-    let late = control.run_advancing(POLLED_EVERY, || {
-        processes.gh_before(&program.started, &[NEVER_ENDING], deadline)
-    });
 
     let Answering::Said(said) = answered else {
         panic!("the program answered out of time");
@@ -119,21 +124,28 @@ fn a_gh_asked_before_a_deadline_is_answered_for_or_ended_out_of_time() {
         parts_of(&said),
         (Some(4), "handed []".to_owned(), "asked for answering")
     );
+}
+
+#[test]
+fn a_gh_still_running_at_its_deadline_is_ended_out_of_time() {
+    let program = LocalProgram::standing_in_for_gh();
+    let (clock, control) = a_fake_clock();
+    let deadline = Deadline::after(clock.instant(), DEADLINE);
+    let processes = Processes { clock };
+
+    let late = control.run_advancing(POLLED_EVERY, || {
+        processes.gh_before(&program.started, &[NEVER_ENDING], deadline)
+    });
+
     assert!(matches!(late, Ok(Answering::OutOfTime)));
 }
 
 #[test]
-fn a_gh_attended_says_whether_it_succeeded_or_is_ended_out_of_time() {
+fn a_gh_attended_says_whether_it_succeeded() {
     let program = LocalProgram::standing_in_for_gh();
     let attended = |arguments: &[&str]| {
         Processes { clock: SystemClock }.gh_attended(&program.started, arguments, DEADLINE)
     };
-    let (clock, control) = a_fake_clock();
-    let processes = Processes { clock };
-
-    let late = control.run_advancing(POLLED_EVERY, || {
-        processes.gh_attended(&program.started, &[NEVER_ENDING], DEADLINE)
-    });
 
     assert!(matches!(
         attended(&[SUCCEEDING]),
@@ -143,46 +155,32 @@ fn a_gh_attended_says_whether_it_succeeded_or_is_ended_out_of_time() {
         attended(&[ANSWERING]),
         Ok(Attended::Finished { succeeded: false })
     ));
+}
+
+#[test]
+fn a_gh_attended_past_its_time_is_ended() {
+    let program = LocalProgram::standing_in_for_gh();
+    let (clock, control) = a_fake_clock();
+    let processes = Processes { clock };
+
+    let late = control.run_advancing(POLLED_EVERY, || {
+        processes.gh_attended(&program.started, &[NEVER_ENDING], DEADLINE)
+    });
+
     assert!(matches!(late, Ok(Attended::OutOfTime)));
 }
 
 fn with_a_git_configuration_of_its_own(test: &str, holding: &str, scenario: impl FnOnce()) {
-    if std::env::var_os(A_PROCESS_OF_ITS_OWN).is_some() {
-        scenario();
+    let Some(apart) = process_of_its_own::running(
+        &format!("gh::processes::tests::against_programs::{test}"),
+        scenario,
+    ) else {
         return;
-    }
-
-    let home = tempfile::tempdir().expect("a home directory");
-    let configuration = home.path().join(".gitconfig");
+    };
+    let configuration = apart.home().join(".gitconfig");
     fs::write(&configuration, holding).expect("a writable home directory");
-    let mut child = unredirected(std::env::current_exe().expect("this test binary"));
-    for (inherited, _) in std::env::vars_os() {
-        if inherited.to_string_lossy().starts_with("GIT_") {
-            child.env_remove(inherited);
-        }
-    }
-    child
-        .args([
-            "--exact",
-            "--nocapture",
-            &format!("gh::processes::tests::against_programs::{test}"),
-        ])
-        .current_dir(home.path())
-        .env(A_PROCESS_OF_ITS_OWN, "1")
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("XDG_CONFIG_HOME", home.path())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", &configuration);
 
-    let ran = ask(&mut child).expect("this test binary runs");
-
-    let said = String::from_utf8_lossy(&ran.stdout);
-    assert!(
-        ran.succeeded() && said.contains("1 passed"),
-        "{said}\n{}",
-        ran.complaint()
-    );
+    apart.with("GIT_CONFIG_GLOBAL", configuration).succeeds();
 }
 
 #[test]

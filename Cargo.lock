@@ -883,6 +883,7 @@ dependencies = [
  "chrono",
  "clock",
  "dunce",
+ "git-seeding",
  "github-owner",
  "machine-manifest-document",
  "persisted-file",
