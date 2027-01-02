@@ -141,7 +141,7 @@ impl LeftStanding {
             blocked: self
                 .blocked
                 .iter()
-                .map(|blocked| (entry_for(&blocked.resource), blocked.impediment.to_string()))
+                .map(|blocked| (blocked.resource.entry(), blocked.impediment.to_string()))
                 .collect(),
             uncloned: self.uncloned.iter().map(ToString::to_string).collect(),
             unfetched: self.unfetched.iter().map(ToString::to_string).collect(),
@@ -151,7 +151,7 @@ impl LeftStanding {
                 .iter()
                 .map(|change| {
                     (
-                        entry_of(change),
+                        change.entry(),
                         format!("converged, but still {}", change.reason),
                     )
                 })
@@ -671,7 +671,7 @@ async fn attempt(
     let mut settled: Vec<Settled<Reached>> = Vec::new();
     for (position, change) in in_lane(&pending, Lane::Replacement) {
         let attempted = match refusal_to_replace_again(change, self_replacement) {
-            Some(refusal) => Reached::Attempted(failed(change, &entry_of(change), refusal, report)),
+            Some(refusal) => Reached::Attempted(failed(change, &change.entry(), refusal, report)),
             None => converge_one(change, readings, machine, report).await,
         };
         let replaced_itself = match attempted {
@@ -720,7 +720,7 @@ async fn attempt(
     settled.extend(failed_downloads);
     let mut work_in = |lane: Lane| -> Vec<Work> {
         in_lane(&pending, lane)
-            .filter_map(|(position, change)| match download_of(change) {
+            .filter_map(|(position, change)| match change.download() {
                 None => Some(Work {
                     position,
                     change,
@@ -858,7 +858,7 @@ async fn settled_with_elevation<'change>(
         settled.push(Settled {
             position,
             change,
-            attempted: conclude(change, &entry_of(change), outcome, report),
+            attempted: conclude(change, &change.entry(), outcome, report),
         });
     }
     settled
@@ -904,9 +904,9 @@ async fn fetch_ahead_of_the_lanes<'change>(
         .iter()
         .filter(|(_, change)| Lane::of(&change.resource) != Lane::Replacement)
         .filter_map(|&(position, change)| {
-            let download = download_of(change)?;
+            let download = change.download()?;
             Some(async move {
-                let entry = entry_of(change);
+                let entry = change.entry();
                 let fetched = report
                     .converging(&entry, download.fetched(machine, readings))
                     .await;
@@ -932,12 +932,24 @@ async fn fetch_ahead_of_the_lanes<'change>(
     (ready, failed)
 }
 
-fn download_of(change: &Change) -> Option<Download<'_>> {
-    match &change.resource {
-        ChangeSetResource::Declared(resource) => Download::of(resource.declared()),
-        ChangeSetResource::Member(_) => None,
-        #[cfg(target_family = "windows")]
-        ChangeSetResource::CargoBinariesFirst => None,
+impl ChangeSetResource {
+    fn entry(&self) -> Entry {
+        Entry::resource(Lane::of(self), self.kind(), self.name())
+    }
+}
+
+impl Change {
+    fn entry(&self) -> Entry {
+        self.resource.entry()
+    }
+
+    fn download(&self) -> Option<Download<'_>> {
+        match &self.resource {
+            ChangeSetResource::Declared(resource) => Download::of(resource.declared()),
+            ChangeSetResource::Member(_) => None,
+            #[cfg(target_family = "windows")]
+            ChangeSetResource::CargoBinariesFirst => None,
+        }
     }
 }
 
@@ -1052,21 +1064,13 @@ fn refusal_to_replace_again(
     ))
 }
 
-fn entry_of(change: &Change) -> Entry {
-    entry_for(&change.resource)
-}
-
-fn entry_for(resource: &ChangeSetResource) -> Entry {
-    Entry::resource(Lane::of(resource), resource.kind(), resource.name())
-}
-
 async fn converge_one(
     change: &Change,
     readings: &SourceReadings,
     machine: &impl WriteMachine,
     report: &RunReport,
 ) -> Reached {
-    let entry = entry_of(change);
+    let entry = change.entry();
     let outcome = report
         .converging(&entry, Box::pin(converge(change, machine, readings)))
         .await;
@@ -1080,7 +1084,7 @@ async fn install_fetched(
     machine: &impl WriteMachine,
     report: &RunReport,
 ) -> Reached {
-    let entry = entry_of(change);
+    let entry = change.entry();
     let outcome = report
         .resuming(&entry, Box::pin(fetched.installed(machine)))
         .await;
@@ -1095,7 +1099,7 @@ async fn place_built(
     machine: &impl WriteMachine,
     report: &RunReport,
 ) -> Reached {
-    let entry = entry_of(change);
+    let entry = change.entry();
     let outcome = report
         .converging(&entry, async {
             machine
