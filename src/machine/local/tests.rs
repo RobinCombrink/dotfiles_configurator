@@ -439,6 +439,26 @@ fn every_program_of_a_member_that_cannot_be_moved_aside_is_named_and_the_others_
 }
 
 #[test]
+fn a_superseded_image_that_cannot_be_removed_is_logged_with_its_cause_and_the_rest_are_removed() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Apply).unwrap();
+    let irremovable = a_directory_holding(directory.path(), "rg.exe.superseded", "in the way");
+    let removable = a_binary_at(directory.path(), "fd.exe.superseded", "an old image");
+    let refusal = fs::remove_file(&irremovable).unwrap_err().to_string();
+
+    sweep(&[irremovable.clone(), removable.clone()], &report);
+
+    let written = fs::read_to_string(report.log_path()).unwrap();
+    assert!(
+        written.lines().any(|line| {
+            line.contains(&irremovable.display().to_string()) && line.contains(&refusal)
+        }),
+        "{written}"
+    );
+    assert!(!removable.exists());
+}
+
+#[test]
 fn superseded_images_are_found_in_every_directory_the_program_can_displace_into() {
     let home_directory = tempfile::tempdir().unwrap();
     let cargo_home = tempfile::tempdir().unwrap();

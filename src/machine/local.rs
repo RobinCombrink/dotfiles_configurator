@@ -841,6 +841,17 @@ fn superseded_images_in(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn sweep(superseded_images: &[PathBuf], report: &RunReport) {
+    for image in superseded_images {
+        let removed = fs::remove_file(image);
+        let image = image.display();
+        report.note(&match removed {
+            Ok(()) => format!("removed {image}"),
+            Err(error) => format!("could not remove {image}: {error}"),
+        });
+    }
+}
+
 fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -1549,11 +1560,7 @@ impl WriteMachine for LocalMachine<'_> {
     }
 
     fn sweep_superseded_images(&self) {
-        for image in self.superseded_images() {
-            if fs::remove_file(&image).is_ok() {
-                self.report.note(&format!("removed {}", image.display()));
-            }
-        }
+        sweep(&self.superseded_images(), self.report);
     }
 
     async fn run_declared_command(&self, command: ShellCommand<'_>) -> Result<()> {
