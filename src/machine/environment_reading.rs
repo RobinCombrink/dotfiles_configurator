@@ -304,7 +304,8 @@ pub fn entries_of(raw: &str) -> Vec<&str> {
 /// assert_eq!(carrying(&once, directory), once);
 /// ```
 pub fn carrying(raw: &str, directory: &Path) -> String {
-    if already_carries(raw, directory) {
+    let stored = SearchPathReading::of(entries_of(raw).into_iter().map(PathBuf::from));
+    if stored.carries(directory) {
         return raw.to_owned();
     }
 
@@ -317,13 +318,6 @@ pub fn carrying(raw: &str, directory: &Path) -> String {
     }
 
     format!("{raw}{SEPARATOR}{directory}")
-}
-
-fn already_carries(raw: &str, directory: &Path) -> bool {
-    let wanted = path_folding::comparable(directory);
-    entries_of(raw)
-        .into_iter()
-        .any(|entry| path_folding::comparable(Path::new(entry)) == wanted)
 }
 
 #[cfg(test)]
