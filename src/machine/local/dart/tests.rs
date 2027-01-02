@@ -75,6 +75,28 @@ fn a_package_depending_on_nothing_beyond_itself_is_judged_by_its_directory() {
 }
 
 #[test]
+fn a_package_left_to_its_directory_is_current_where_the_directory_is_the_same_at_both_commits() {
+    let tree = |digit: &str| TreeId::try_from(digit.repeat(40).as_str()).expect("a tree id");
+
+    let [unchanged, changed] = [tree("1"), tree("2")].map(|desired| {
+        let directories = Directories {
+            installed: tree("1"),
+            desired,
+        };
+        installed(false).compared_by_directory(&directories, &commit('b'))
+    });
+
+    assert_eq!(unchanged, DartReading::Current);
+    assert_eq!(
+        changed,
+        DartReading::Drifted(DartDrift::AtAnotherCommit {
+            installed: commit('a'),
+            desired: commit('b'),
+        })
+    );
+}
+
+#[test]
 fn a_package_depending_on_code_beyond_itself_is_judged_by_its_commit_alone() {
     assert_eq!(
         installed(true).judged_against(&commit('b')),

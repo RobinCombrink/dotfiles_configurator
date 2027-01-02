@@ -1,6 +1,7 @@
 use {
     crate::{
         declarations::Reporting,
+        process_of_its_own,
         workspace_sources::{of_the_source, resolved},
     },
     configuration::{BuildProfile, Host, PackageName},
@@ -17,7 +18,8 @@ use {
     },
     git_names::Commit,
     git_seeding::{
-        a_bare_origin_and_its_clone, a_clone_of, a_commit, a_repository, file_url_of, git, head_of,
+        a_bare_origin_and_its_clone, a_clone_of, a_commit, a_committed_repository, a_repository,
+        file_url_of, git, head_of,
     },
     seeding::Seeding,
     std::{
@@ -29,39 +31,10 @@ use {
     tempfile::TempDir,
 };
 
-const A_PROCESS_OF_ITS_OWN: &str = "MEMBER_BUILD_TEST_PROCESS";
-
 fn building_in_a_process_of_its_own(test: &str, scenario: impl AsyncFnOnce()) {
-    if std::env::var_os(A_PROCESS_OF_ITS_OWN).is_some() {
-        tokio::runtime::Runtime::new()
-            .expect("a runtime")
-            .block_on(scenario());
-        return;
+    if let Some(apart) = process_of_its_own::running(&format!("member_build::{test}"), scenario) {
+        apart.succeeds();
     }
-
-    let cargo_home = tempfile::tempdir().expect("a cargo home nothing else uses");
-    let mut child = Command::new(std::env::current_exe().expect("this test binary"));
-    for (inherited, _) in std::env::vars_os() {
-        if inherited.to_string_lossy().starts_with("GIT_") {
-            child.env_remove(inherited);
-        }
-    }
-    let ran = child
-        .args(["--exact", "--nocapture", &format!("member_build::{test}")])
-        .env(A_PROCESS_OF_ITS_OWN, "1")
-        .env("CARGO_HOME", cargo_home.path())
-        .env("CARGO_TERM_COLOR", "never")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .expect("this test binary runs");
-
-    let said = String::from_utf8_lossy(&ran.stdout);
-    assert!(
-        ran.status.success() && said.contains("1 passed"),
-        "{said}\n{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
 }
 
 fn cargo_home() -> PathBuf {
@@ -756,6 +729,55 @@ fn a_clean_worktree_is_moved_so_a_member_no_commit_touched_is_not_compiled_again
             );
         },
     );
+}
+
+#[test]
+fn a_build_started_from_a_hook_of_another_repository_builds_its_own_and_leaves_that_one_alone() {
+    let seeding = seeding::seeding!();
+    let scenario = async || {
+        let mut fixture = Fixture::seeded(seeding);
+        fixture.write("crates/reporter/src/main.rs", &reporting_and_saying("ours"));
+        fixture.move_the_helper_to("helped");
+        let reading = fixture.publish();
+
+        let (built, log) = fixture.built(&reading).await;
+        place_all(&built, &fixture.bin("bin"));
+
+        let source = fixture.build_cache().join("tools-source");
+        assert_eq!(
+            standing_of(&source),
+            ready_at(&fixture.clone(), &reading),
+            "{log}"
+        );
+        assert_eq!(
+            what_the_reporter_says(&fixture.bin("bin")),
+            format!("reporter {} ours helped", reading.revision)
+        );
+    };
+    let Some(apart) = process_of_its_own::running(
+        "member_build::a_build_started_from_a_hook_of_another_repository_builds_its_own_and_leaves_that_one_alone",
+        scenario,
+    ) else {
+        return;
+    };
+    let hooked = a_committed_repository(&mut seeding::seeding!());
+    let git_directory = hooked.path().join(".git");
+    let held = || {
+        (
+            head_of(hooked.path()),
+            fs::read(git_directory.join("index")).expect("its index"),
+            git(hooked.path(), &["worktree", "list", "--porcelain"]),
+        )
+    };
+    let before = held();
+
+    apart
+        .with("GIT_DIR", &git_directory)
+        .with("GIT_WORK_TREE", hooked.path())
+        .with("GIT_INDEX_FILE", git_directory.join("index"))
+        .succeeds();
+
+    assert_eq!(held(), before);
 }
 
 #[test]

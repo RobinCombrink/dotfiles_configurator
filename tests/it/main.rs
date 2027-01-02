@@ -26,6 +26,7 @@ mod migration;
 mod pinned_source;
 mod planned_run;
 mod prerequisites;
+mod process_of_its_own;
 mod reading;
 mod real_cargo;
 mod schema;

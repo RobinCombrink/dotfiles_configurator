@@ -2,11 +2,16 @@
 mod tests;
 
 use {
-    crate::machine::{
-        CommandOutput, FailedExit, FileReadFailure, ProgramStartFailure,
-        dart_reading::{
-            DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+    crate::{
+        machine::{
+            FailedExit, FileReadFailure, ProgramStartFailure, Tool,
+            dart_reading::{
+                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+            },
+            invocation::without_terminal_prompts,
+            local::{capture_with, git_arguments},
         },
+        reporting::RunReport,
     },
     configuration::{
         DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitReferenceName,
@@ -40,11 +45,61 @@ fn origin_of(mirror: &Path) -> Result<Option<GitRemoteUrl>, Unreadable> {
     Ok(url.map(GitRemoteUrl::from))
 }
 
+#[derive(Debug, Clone)]
+pub enum Unanswered {
+    NotStarted(ProgramStartFailure),
+    Refused(FailedExit),
+}
+
+pub trait PubMirrors {
+    fn listing(&self, mirror: &Path, name: &GitReferenceName) -> Result<String, Unanswered>;
+
+    fn fetch(&self, mirror: &Path, name: &GitReferenceName) -> Result<(), Unanswered>;
+}
+
+pub struct MirrorsAskedOfGit<'run> {
+    pub report: &'run RunReport,
+}
+
+impl PubMirrors for MirrorsAskedOfGit<'_> {
+    fn listing(&self, mirror: &Path, name: &GitReferenceName) -> Result<String, Unanswered> {
+        // 2026-10-06: `git ls-remote origin v1` listed only `refs/tags/v1` at the annotated tag's
+        // own object; naming `v1^{}` beside it added the `refs/tags/v1^{}` line carrying the
+        // commit. git 2.52.0 on Windows 11.
+        let peeled = format!("{name}{PEELED_SUFFIX}");
+        self.git(
+            mirror,
+            &["ls-remote", "origin", name.as_ref(), peeled.as_str()],
+        )
+    }
+
+    fn fetch(&self, mirror: &Path, name: &GitReferenceName) -> Result<(), Unanswered> {
+        self.git(mirror, &["fetch", "origin", name.as_ref()])
+            .map(|_| ())
+    }
+}
+
+impl MirrorsAskedOfGit<'_> {
+    fn git(&self, mirror: &Path, arguments: &[&str]) -> Result<String, Unanswered> {
+        let output = capture_with(
+            Path::new(Tool::Git.program()),
+            &git_arguments(mirror, arguments),
+            &without_terminal_prompts(),
+            self.report,
+        )
+        .map_err(Unanswered::NotStarted)?;
+        match output.exited.succeeded() {
+            true => Ok(output.standard_output),
+            false => Err(Unanswered::Refused(FailedExit::from(&output))),
+        }
+    }
+}
+
 pub fn read(
     locations: &DartLocations,
     package: &DartPackage,
     mirrors: &DartMirrors,
-    git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
+    asked: &impl PubMirrors,
 ) -> Result<DartReading, DartReadFailure> {
     let DartSource::Git {
         url,
@@ -95,18 +150,41 @@ pub fn read(
         }
         DartReference::Tracking(name) => name,
     };
-    let desired = commit_origin_names(mirror, tracked, url, git)?;
+    let listing = asked
+        .listing(mirror, tracked)
+        .map_err(|unanswered| match unanswered {
+            Unanswered::NotStarted(failure) => DartReadFailure::from(failure),
+            Unanswered::Refused(failure) => DartReadFailure::OriginUnlisted {
+                mirror: mirror.to_path_buf(),
+                url: url.clone(),
+                failure,
+            },
+        })?;
+    let desired = commit_listed(&listing, tracked, url)?;
     if let Judgement::Settled(reading) = installed.judged_against(&desired) {
         return Ok(reading);
     }
 
-    fetch(mirror, tracked, url, git)?;
-    let installed_tree = subtree(mirror, &installed.commit, path)?;
-    let desired_tree = subtree(mirror, &desired, path)?;
-    match installed_tree == desired_tree {
-        true => Ok(DartReading::Current),
-        false => Ok(installed.compared_by_commit(&desired)),
-    }
+    asked
+        .fetch(mirror, tracked)
+        .map_err(|unanswered| match unanswered {
+            Unanswered::NotStarted(failure) => DartReadFailure::from(failure),
+            Unanswered::Refused(failure) => DartReadFailure::OriginUnfetched {
+                mirror: mirror.to_path_buf(),
+                url: url.clone(),
+                failure,
+            },
+        })?;
+    let directories = Directories {
+        installed: subtree(mirror, &installed.commit, path)?,
+        desired: subtree(mirror, &desired, path)?,
+    };
+    Ok(installed.compared_by_directory(&directories, &desired))
+}
+
+struct Directories {
+    installed: TreeId,
+    desired: TreeId,
 }
 
 #[derive(Debug)]
@@ -127,6 +205,13 @@ impl InstalledPackage {
             return Judgement::Settled(self.compared_by_commit(desired));
         }
         Judgement::LeftToTheDirectory
+    }
+
+    fn compared_by_directory(&self, directories: &Directories, desired: &GitCommit) -> DartReading {
+        match directories.installed == directories.desired {
+            true => DartReading::Current,
+            false => self.compared_by_commit(desired),
+        }
     }
 
     fn compared_by_commit(&self, desired: &GitCommit) -> DartReading {
@@ -291,31 +376,6 @@ impl BundleLock {
     }
 }
 
-fn commit_origin_names(
-    mirror: &Path,
-    name: &GitReferenceName,
-    url: &GitRemoteUrl,
-    git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
-) -> Result<GitCommit, DartReadFailure> {
-    // 2026-10-06: `git ls-remote origin v1` listed only `refs/tags/v1` at the annotated tag's own
-    // object; naming `v1^{}` beside it added the `refs/tags/v1^{}` line carrying the commit. git
-    // 2.52.0 on Windows 11.
-    let peeled = format!("{name}{PEELED_SUFFIX}");
-    let output = git(
-        mirror,
-        &["ls-remote", "origin", name.as_ref(), peeled.as_str()],
-    )?;
-    if !output.exited.succeeded() {
-        return Err(DartReadFailure::OriginUnlisted {
-            mirror: mirror.to_path_buf(),
-            url: url.clone(),
-            failure: FailedExit::from(&output),
-        });
-    }
-
-    commit_listed(&output.standard_output, name, url)
-}
-
 fn commit_listed(
     listing: &str,
     name: &GitReferenceName,
@@ -358,23 +418,6 @@ fn references_in_the_order_git_resolves(name: &GitReferenceName) -> [String; 4] 
         format!("refs/tags/{name}"),
         format!("refs/heads/{name}"),
     ]
-}
-
-fn fetch(
-    mirror: &Path,
-    name: &GitReferenceName,
-    url: &GitRemoteUrl,
-    git: &impl Fn(&Path, &[&str]) -> Result<CommandOutput, ProgramStartFailure>,
-) -> Result<(), DartReadFailure> {
-    let output = git(mirror, &["fetch", "origin", name.as_ref()])?;
-    match output.exited.succeeded() {
-        true => Ok(()),
-        false => Err(DartReadFailure::OriginUnfetched {
-            mirror: mirror.to_path_buf(),
-            url: url.clone(),
-            failure: FailedExit::from(&output),
-        }),
-    }
 }
 
 fn subtree(

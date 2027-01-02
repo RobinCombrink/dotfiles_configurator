@@ -20,7 +20,6 @@ use {
                 MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
             },
             incoming_name,
-            invocation::without_terminal_prompts,
             package_commands::updating_winget_sources,
             placing::{RunningImages, failure_after},
             release_reading::{self, ReleaseAsset, ReleaseReadFailure, ReleaseReading},
@@ -32,7 +31,10 @@ use {
     },
     anyhow::{Context, Result, anyhow, bail},
     cargo_workspace::Fingerprint,
-    child_answer::search_path::{executable_extensions, find_program},
+    child_answer::{
+        git_environment::{INJECTING_VARIABLES, REDIRECTING_VARIABLES},
+        search_path::{executable_extensions, find_program},
+    },
     clock::Deadline,
     configuration::{
         Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
@@ -267,6 +269,21 @@ fn rendered_invocation(program: &Path, arguments: &[String]) -> String {
     }
 }
 
+fn child(program: &Path, arguments: &[String], environment: &[(String, String)]) -> ProcessCommand {
+    let mut command = ProcessCommand::new(launchable(program, environment));
+    for redirecting in REDIRECTING_VARIABLES {
+        command.env_remove(redirecting);
+    }
+    if program == Path::new(Tool::Git.program()) {
+        for injecting in INJECTING_VARIABLES {
+            command.env_remove(injecting);
+        }
+    }
+    hand_over(&mut command, program, arguments);
+    command.envs(environment.iter().map(|(name, value)| (name, value)));
+    command
+}
+
 fn capture(
     program: &Path,
     arguments: &[String],
@@ -283,10 +300,7 @@ fn capture_with(
 ) -> Result<CommandOutput, ProgramStartFailure> {
     report.note(&rendered_invocation(program, arguments));
 
-    let mut command = ProcessCommand::new(launchable(program, environment));
-    hand_over(&mut command, program, arguments);
-    let output = command
-        .envs(environment.iter().map(|(name, value)| (name, value)))
+    let output = child(program, arguments, environment)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| ProgramStartFailure::of(program, error))?;
@@ -318,9 +332,7 @@ fn capture_within(
         VersionReportFailure::NotStarted(ProgramStartFailure::of(program, error))
     };
 
-    let mut command = ProcessCommand::new(launchable(program, &[]));
-    hand_over(&mut command, program, arguments);
-    let mut child = command
+    let mut child = child(program, arguments, &[])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -436,13 +448,11 @@ async fn stream(
         &rendered_invocation(program, arguments),
     );
 
-    let mut command = tokio::process::Command::new(launchable(program, environment));
+    let mut command = tokio::process::Command::from(child(program, arguments, environment));
     if let Some(directory) = working_directory {
         command.current_dir(directory);
     }
-    hand_over(command.as_std_mut(), program, arguments);
     let mut child = command
-        .envs(environment.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1195,13 +1205,8 @@ impl ReadMachine for LocalMachine<'_> {
             &self.dart_locations(),
             package,
             mirrors,
-            &|directory, arguments| {
-                capture_with(
-                    Path::new(Tool::Git.program()),
-                    &git_arguments(directory, arguments),
-                    &without_terminal_prompts(),
-                    self.report,
-                )
+            &dart::MirrorsAskedOfGit {
+                report: self.report,
             },
         )
     }

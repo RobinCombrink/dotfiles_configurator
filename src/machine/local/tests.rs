@@ -1002,6 +1002,23 @@ fn a_batch_file_on_the_search_path_is_launched_by_its_bare_name_with_its_argumen
     assert_eq!(output.standard_output.trim(), argument);
 }
 
+fn cleared_for(program: &str) -> BTreeSet<String> {
+    child(Path::new(program), &[], &[])
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn no_child_inherits_what_points_git_at_the_repository_whose_hook_started_the_configurator() {
+    let redirecting = BTreeSet::from(REDIRECTING_VARIABLES.map(str::to_owned));
+    let injecting = BTreeSet::from(INJECTING_VARIABLES.map(str::to_owned));
+
+    assert_eq!(cleared_for("cargo"), redirecting);
+    assert_eq!(cleared_for("git"), &redirecting | &injecting);
+}
+
 fn silent_report(directory: &Path) -> RunReport {
     RunReport::open_showing(
         directory,

@@ -1,18 +1,22 @@
 use {
+    crate::{declarations::Reporting, process_of_its_own},
     configuration::{
-        DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitRemoteUrl,
-        RepositorySubdirectory,
+        DartPackage, DartPackageName, DartReference, DartSource, GitCommit, GitReferenceName,
+        GitRemoteUrl, RepositorySubdirectory,
     },
-    dotfiles_configurator::machine::{
-        CommandOutput, Exited,
-        dart_reading::{
-            DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
-            UnreadMirror,
+    dotfiles_configurator::{
+        machine::{
+            Exited, FailedExit,
+            dart_reading::{
+                DartDrift, DartLocations, DartMirrors, DartReadFailure, DartReading, OtherSource,
+                UnreadMirror,
+            },
+            local::dart::{self, MirrorsAskedOfGit, PubMirrors, Unanswered},
         },
-        local::dart,
+        reporting::RunKind,
     },
-    git_seeding::{git, head_of, initialised, isolated_git},
-    seeding::{Seeding, seeding},
+    git_reading::{RepositoryFault, Unreadable},
+    git_seeding::{a_repository, git, head_of},
     std::{
         fs,
         path::{Path, PathBuf},
@@ -26,15 +30,41 @@ const EXECUTABLES: [&str; 2] = ["findings", "findings-server"];
 const DECLARING_TWO_EXECUTABLES: &str = "name: coderabbit_findings\nversion: 1.0.0\n\
                                          executables:\n  findings:\n  findings-server: server\n";
 
-fn git_in(directory: &Path, arguments: &[&str]) -> CommandOutput {
-    let output = isolated_git(directory, arguments)
-        .output()
-        .expect("git runs");
-    CommandOutput {
-        exited: Exited::from(output.status),
-        standard_output: String::from_utf8_lossy(&output.stdout).into_owned(),
-        standard_error: String::from_utf8_lossy(&output.stderr).into_owned(),
+struct NeverAsked;
+
+impl PubMirrors for NeverAsked {
+    fn listing(&self, _: &Path, name: &GitReferenceName) -> Result<String, Unanswered> {
+        panic!("the listing of {name} was asked for")
     }
+
+    fn fetch(&self, _: &Path, name: &GitReferenceName) -> Result<(), Unanswered> {
+        panic!("{name} was fetched")
+    }
+}
+
+struct Listing(Result<String, Unanswered>);
+
+impl Listing {
+    fn of_main_at(commit: &GitCommit) -> Self {
+        Self(Ok(format!("{commit}\trefs/heads/main\n")))
+    }
+}
+
+impl PubMirrors for Listing {
+    fn listing(&self, _: &Path, _: &GitReferenceName) -> Result<String, Unanswered> {
+        self.0.clone()
+    }
+
+    fn fetch(&self, _: &Path, _: &GitReferenceName) -> Result<(), Unanswered> {
+        Err(refused())
+    }
+}
+
+fn refused() -> Unanswered {
+    Unanswered::Refused(FailedExit {
+        exited: Exited::Code(128),
+        standard_error: "the remote end hung up".to_owned(),
+    })
 }
 
 fn forward_slashed(path: &Path) -> String {
@@ -46,11 +76,10 @@ struct Origin {
 }
 
 impl Origin {
-    fn holding(seeding: &mut Seeding, files: &[(&str, &str)]) -> Self {
+    fn holding(files: &[(&str, &str)]) -> Self {
         let origin = Self {
-            directory: tempfile::tempdir().expect("a directory for the origin"),
+            directory: a_repository(&mut seeding::seeding!()),
         };
-        initialised(seeding, origin.path());
         origin.commit(files);
         origin
     }
@@ -72,11 +101,7 @@ impl Origin {
         }
         git(self.path(), &["add", "--all"]);
         git(self.path(), &["commit", "--quiet", "--message", "a change"]);
-        self.head()
-    }
-
-    fn head(&self) -> GitCommit {
-        GitCommit::try_from(head_of(self.path()).as_str()).expect("git names a full commit")
+        head_of(self.path())
     }
 
     fn tag_annotated(&self, name: &str) {
@@ -142,27 +167,54 @@ impl Machine {
         fs::remove_file(self.locations().shim_of(executable)).expect("the shim is removable");
     }
 
-    fn read(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
+    fn read_through_git(&self, package: &DartPackage) -> Result<DartReading, DartReadFailure> {
+        let mirrors = dart::mirrors(&self.locations()).expect("the pub cache lists");
         dart::read(
             &self.locations(),
             package,
-            &self.mirrors_held(),
-            &|directory, arguments| Ok(git_in(directory, arguments)),
+            &mirrors,
+            &MirrorsAskedOfGit {
+                report: Reporting::opening(RunKind::Plan).report(),
+            },
         )
     }
 
     fn read_from_files(&self) -> Result<DartReading, DartReadFailure> {
+        self.read_holding(vec![], "main", &NeverAsked)
+    }
+
+    fn read_holding(
+        &self,
+        copies: Vec<(PathBuf, Result<Option<GitRemoteUrl>, Unreadable>)>,
+        reference: &str,
+        asked: &impl PubMirrors,
+    ) -> Result<DartReading, DartReadFailure> {
         dart::read(
             &self.locations(),
-            &declared(elsewhere(), "main"),
-            &self.mirrors_held(),
-            &|_, arguments| panic!("git was asked {arguments:?}"),
+            &declared(elsewhere(), reference),
+            &DartMirrors::of(self.locations().mirrors(), copies),
+            asked,
         )
     }
 
-    fn mirrors_held(&self) -> DartMirrors {
-        dart::mirrors(&self.locations()).expect("the pub cache lists")
+    fn installed_at(commit: &GitCommit) -> Self {
+        let machine = Self::new();
+        machine.bundle(commit, &lock_installing(&elsewhere(), commit));
+        machine
     }
+}
+
+fn a_copy() -> (PathBuf, Result<Option<GitRemoteUrl>, Unreadable>) {
+    (PathBuf::from("findings-0a1b2c"), Ok(Some(elsewhere())))
+}
+
+fn an_unreadable_mirror() -> (PathBuf, Result<Option<GitRemoteUrl>, Unreadable>) {
+    let mirror = PathBuf::from("a_broken-000000");
+    let unreadable = Unreadable::Repository {
+        holding: mirror.clone(),
+        fault: RepositoryFault::OwnedByAnotherUser,
+    };
+    (mirror, Err(unreadable))
 }
 
 fn elsewhere() -> GitRemoteUrl {
@@ -210,96 +262,127 @@ fn declared(url: GitRemoteUrl, reference: &str) -> DartPackage {
     }
 }
 
-fn the_package_alone(seeding: &mut Seeding) -> Origin {
-    Origin::holding(
-        seeding,
-        &[
-            (
-                &format!("{SUBDIRECTORY}/pubspec.yaml"),
-                "name: coderabbit_findings\n",
-            ),
-            ("README.md", "the first readme\n"),
-        ],
-    )
-}
-
-fn installed_from_head(machine: &Machine, origin: &Origin) -> GitCommit {
-    let installed = origin.head();
-    machine.bundle(&installed, &lock_installing(&origin.url(), &installed));
-    machine.mirror(origin, "coderabbit_findings-0a1b2c");
-    installed
+fn the_package_alone() -> Origin {
+    Origin::holding(&[
+        (
+            &format!("{SUBDIRECTORY}/pubspec.yaml"),
+            "name: coderabbit_findings\n",
+        ),
+        ("README.md", "the first readme\n"),
+    ])
 }
 
 #[test]
-fn a_package_whose_directory_is_unchanged_at_a_later_commit_is_current() {
-    let mut seeding = seeding!();
-    let origin = the_package_alone(&mut seeding);
-    let another = Origin::holding(&mut seeding, &[("README.md", "another repository\n")]);
-    let machine = Machine::new();
-    machine.mirror(&another, "a_decoy-000000");
-    installed_from_head(&machine, &origin);
-    origin.commit(&[("README.md", "a later readme\n")]);
+fn a_package_is_judged_by_its_directory_at_what_its_own_origin_names_from_a_hook_of_another() {
+    let scenario = async || {
+        let origin = the_package_alone();
+        let installed = head_of(origin.path());
+        origin.tag_annotated("v1.0.0");
+        let another = Origin::holding(&[("README.md", "another repository\n")]);
+        let machine = Machine::new();
+        let broken = machine.mirror(&another, "a_broken-000000");
+        fs::write(broken.join("config"), "[remote \"origin\"\n").expect("the mirror is writable");
+        machine.mirror(&another, "a_decoy-000000");
+        machine.bundle(&installed, &lock_installing(&origin.url(), &installed));
+        machine.mirror(&origin, "coderabbit_findings-0a1b2c");
+        let read = |reference| {
+            machine
+                .read_through_git(&declared(origin.url(), reference))
+                .expect("it is read")
+        };
+
+        let at_an_annotated_tag = read("v1.0.0");
+        origin.commit(&[("README.md", "a later readme\n")]);
+        let its_directory_unchanged = read("main");
+        let desired = origin.commit(&[(
+            &format!("{SUBDIRECTORY}/lib/findings.dart"),
+            "void main() {}\n",
+        )]);
+        let its_directory_changed = read("main");
+
+        assert_eq!(
+            [
+                at_an_annotated_tag,
+                its_directory_unchanged,
+                its_directory_changed
+            ],
+            [
+                DartReading::Current,
+                DartReading::Current,
+                DartReading::Drifted(DartDrift::AtAnotherCommit { installed, desired }),
+            ]
+        );
+    };
+    let Some(apart) = process_of_its_own::running(
+        "dart_installation::a_package_is_judged_by_its_directory_at_what_its_own_origin_names_from_a_hook_of_another",
+        scenario,
+    ) else {
+        return;
+    };
+    let hooked = a_repository(&mut seeding::seeding!());
+
+    apart
+        .with("GIT_DIR", hooked.path().join(".git"))
+        .with("GIT_WORK_TREE", hooked.path())
+        .succeeds();
+}
+
+#[test]
+fn a_package_installed_from_the_commit_its_branch_names_is_current_with_nothing_fetched() {
+    let machine = Machine::installed_at(&a_commit('a'));
+
+    let reading =
+        machine.read_holding(vec![a_copy()], "main", &Listing::of_main_at(&a_commit('a')));
+
+    assert_eq!(reading.expect("it is read"), DartReading::Current);
+}
+
+#[test]
+fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted_with_git_unasked() {
+    let machine = Machine::installed_at(&a_commit('a'));
+
+    let reading = machine.read_holding(vec![a_copy()], a_commit('b').as_str(), &NeverAsked);
 
     assert_eq!(
-        machine.read(&declared(origin.url(), "main")).unwrap(),
-        DartReading::Current
+        reading.expect("it is read"),
+        DartReading::Drifted(DartDrift::AtAnotherCommit {
+            installed: a_commit('a'),
+            desired: a_commit('b'),
+        })
     );
 }
 
 #[test]
-fn a_package_whose_directory_changed_at_a_later_commit_is_behind_it() {
-    let mut seeding = seeding!();
-    let origin = the_package_alone(&mut seeding);
-    let machine = Machine::new();
-    let installed = installed_from_head(&machine, &origin);
-    let desired = origin.commit(&[(
-        &format!("{SUBDIRECTORY}/lib/findings.dart"),
-        "void main() {}\n",
-    )]);
-
-    assert_eq!(
-        machine.read(&declared(origin.url(), "main")).unwrap(),
-        DartReading::Drifted(DartDrift::AtAnotherCommit { installed, desired })
-    );
-}
-
-#[test]
-fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted() {
-    let mut seeding = seeding!();
-    let origin = the_package_alone(&mut seeding);
-    let machine = Machine::new();
-    let installed = installed_from_head(&machine, &origin);
-    let desired = origin.commit(&[("README.md", "a later readme\n")]);
-
-    assert_eq!(
+fn an_origin_that_refuses_to_be_listed_or_fetched_is_named_with_what_git_said() {
+    let machine = Machine::installed_at(&a_commit('a'));
+    let read = |asked: Listing| {
         machine
-            .read(&declared(origin.url(), desired.as_str()))
-            .unwrap(),
-        DartReading::Drifted(DartDrift::AtAnotherCommit { installed, desired })
-    );
-}
+            .read_holding(vec![a_copy()], "main", &asked)
+            .expect_err("the origin refuses")
+    };
 
-#[test]
-fn a_package_installed_from_the_commit_an_annotated_tag_was_made_on_is_current() {
-    let mut seeding = seeding!();
-    let origin = the_package_alone(&mut seeding);
-    origin.tag_annotated("v1.0.0");
-    let machine = Machine::new();
-    installed_from_head(&machine, &origin);
+    let unlisted = read(Listing(Err(refused())));
+    let unfetched = read(Listing::of_main_at(&a_commit('b')));
 
+    let DartReadFailure::OriginUnlisted { failure, url, .. } = unlisted else {
+        panic!("{unlisted:?}");
+    };
     assert_eq!(
-        machine.read(&declared(origin.url(), "v1.0.0")).unwrap(),
-        DartReading::Current
+        (failure.standard_error.as_str(), url),
+        ("the remote end hung up", elsewhere())
+    );
+    let DartReadFailure::OriginUnfetched { failure, url, .. } = unfetched else {
+        panic!("{unfetched:?}");
+    };
+    assert_eq!(
+        (failure.standard_error.as_str(), url),
+        ("the remote end hung up", elsewhere())
     );
 }
 
 #[test]
 fn a_bundle_without_a_copy_of_its_repository_in_the_pub_cache_has_drifted() {
-    let machine = Machine::new();
-    machine.bundle(
-        &a_commit('a'),
-        &lock_installing(&elsewhere(), &a_commit('a')),
-    );
+    let machine = Machine::installed_at(&a_commit('a'));
 
     assert_eq!(
         machine.read_from_files().unwrap(),
@@ -307,42 +390,29 @@ fn a_bundle_without_a_copy_of_its_repository_in_the_pub_cache_has_drifted() {
     );
 }
 
-fn a_mirror_whose_configuration_is_broken(seeding: &mut Seeding, machine: &Machine) -> PathBuf {
-    let another = Origin::holding(seeding, &[("README.md", "another repository\n")]);
-    let mirror = machine.mirror(&another, "a_broken-000000");
-    fs::write(mirror.join("config"), "[remote \"origin\"\n").expect("the mirror is writable");
-    mirror
-}
-
 #[test]
 fn a_mirror_that_cannot_be_read_is_named_when_no_other_is_a_copy_of_the_repository() {
-    let machine = Machine::new();
-    machine.bundle(
-        &a_commit('a'),
-        &lock_installing(&elsewhere(), &a_commit('a')),
-    );
-    let broken = a_mirror_whose_configuration_is_broken(&mut seeding!(), &machine);
+    let machine = Machine::installed_at(&a_commit('a'));
 
-    let reading = machine.read_from_files();
+    let reading = machine.read_holding(vec![an_unreadable_mirror()], "main", &NeverAsked);
 
     let Err(DartReadFailure::MirrorUnread(UnreadMirror { mirror, .. })) = reading else {
         panic!("expected the mirror to be unreadable, got {reading:?}");
     };
-    assert_eq!(mirror, broken);
+    assert_eq!(mirror, an_unreadable_mirror().0);
 }
 
 #[test]
 fn an_unrelated_mirror_that_cannot_be_read_blocks_no_package() {
-    let mut seeding = seeding!();
-    let origin = the_package_alone(&mut seeding);
-    let machine = Machine::new();
-    a_mirror_whose_configuration_is_broken(&mut seeding, &machine);
-    installed_from_head(&machine, &origin);
+    let machine = Machine::installed_at(&a_commit('a'));
 
-    assert_eq!(
-        machine.read(&declared(origin.url(), "main")).unwrap(),
-        DartReading::Current
+    let reading = machine.read_holding(
+        vec![an_unreadable_mirror(), a_copy()],
+        "main",
+        &Listing::of_main_at(&a_commit('a')),
     );
+
+    assert_eq!(reading.expect("it is read"), DartReading::Current);
 }
 
 #[test]
