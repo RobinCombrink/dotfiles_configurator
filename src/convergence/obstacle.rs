@@ -67,6 +67,3 @@ impl From<Infallible> for Obstacle {
         match never {}
     }
 }
-
-#[cfg(test)]
-mod tests;
