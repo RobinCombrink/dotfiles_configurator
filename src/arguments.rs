@@ -204,19 +204,11 @@ impl From<TaskFlags> for Task {
 struct Flags {
     #[command(subcommand)]
     task: TaskFlags,
-    #[arg(
-        global = true,
-        long = "debug",
-        num_args = 0,
-        help = "Enable debug logging"
-    )]
-    debug: bool,
 }
 
 #[derive(Debug)]
 pub struct Arguments {
     pub task: Task,
-    pub debug: bool,
 }
 
 impl Arguments {
@@ -226,7 +218,6 @@ impl Arguments {
         let flags = Flags::try_parse_from(arguments)?;
         Ok(Self {
             task: flags.task.into(),
-            debug: flags.debug,
         })
     }
 }
