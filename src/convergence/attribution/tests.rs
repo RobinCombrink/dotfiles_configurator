@@ -267,21 +267,14 @@ fn a_binary_built_from_a_commit_no_declared_clone_holds_is_kept_and_named_with_h
     let path = binary.path.clone();
     let decided = decided(vec![binary], &declaring(&["stop-gate"]));
 
-    let said: Vec<String> = decided.notices.iter().map(ToString::to_string).collect();
-    assert!(
-        said.iter()
-            .all(|notice| notice.contains("remove it with: rm")),
-        "{said:?}"
-    );
-    assert_decided(
-        &decided,
-        &[],
-        &[Notice::UnattributedBinary {
-            path,
-            binary: BinaryName::try_from("session-census").expect("a binary name"),
-            commit: COMMIT.to_owned(),
-        }],
-    );
+    let removal_command = format!("rm \"{}\"", path.display());
+    let kept = UnattributedBinary {
+        path,
+        binary: BinaryName::try_from("session-census").expect("a binary name"),
+        commit: COMMIT.to_owned(),
+    };
+    assert_eq!(kept.removal_command(), removal_command);
+    assert_decided(&decided, &[], &[Notice::UnattributedBinary(kept)]);
 }
 
 #[test]

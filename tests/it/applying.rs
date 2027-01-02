@@ -29,8 +29,9 @@ use {
         Application, ApplicationName, ApplicationSource, AssetPattern, CargoPackage, CargoSource,
         CargoWorkspace, CloneDepth, Command, DeclaredNotice, GitHubRepository, Installer,
         MachineManifest, Notice, Package, PackageCurrency, PresenceCheck, PythonInterpreter,
-        RepositoryClone, Resource, SearchPathDirectory, Shell, Tool, UvToolName, UvToolPackage,
-        UvToolVersion, VariableValue, Version, WingetPackageId, WingetVersion,
+        RepositoryClone, Resource, SearchPathDirectory, Shell, Tool, UnattributedBinary,
+        UvToolName, UvToolPackage, UvToolVersion, VariableValue, Version, WingetPackageId,
+        WingetVersion,
     },
     dotfiles_configurator::{
         confirmation::Operator,
@@ -1001,11 +1002,11 @@ async fn applying_keeps_a_binary_built_from_a_commit_no_declared_clone_holds_and
     assert_converged(&outcome);
     assert!(machine.holds_cargo_binary("session-census"));
     let [
-        Notice::UnattributedBinary {
+        Notice::UnattributedBinary(UnattributedBinary {
             binary,
             commit: named,
             ..
-        },
+        }),
     ] = outcome.work.notices.as_slice()
     else {
         panic!("{:?}", outcome.work.notices);

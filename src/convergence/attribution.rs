@@ -11,7 +11,7 @@ use {
             workspace_reading::WorkspaceReadFailure,
         },
     },
-    configuration::{BinaryName, Notice},
+    configuration::{BinaryName, Notice, UnattributedBinary},
     git_names::Commit,
     git_reading::{Presence, Unreadable},
     std::{
@@ -169,11 +169,13 @@ pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>)
                 });
             }
             Attribution::NotInAnyClone { commit } => {
-                decided.notices.push(Notice::UnattributedBinary {
-                    path,
-                    binary,
-                    commit: commit.to_string(),
-                });
+                decided
+                    .notices
+                    .push(Notice::UnattributedBinary(UnattributedBinary {
+                        path,
+                        binary,
+                        commit: commit.to_string(),
+                    }));
             }
             Attribution::Undecided(_) | Attribution::Unstamped => {}
         }

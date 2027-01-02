@@ -150,11 +150,20 @@ pub enum Notice {
         from: Generation,
     },
     // ADR 0046
-    UnattributedBinary {
-        path: std::path::PathBuf,
-        binary: BinaryName,
-        commit: String,
-    },
+    UnattributedBinary(UnattributedBinary),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnattributedBinary {
+    pub path: std::path::PathBuf,
+    pub binary: BinaryName,
+    pub commit: String,
+}
+
+impl UnattributedBinary {
+    pub fn removal_command(&self) -> String {
+        format!("rm \"{}\"", self.path.display())
+    }
 }
 
 impl From<DeclaredNotice> for Notice {
@@ -186,17 +195,14 @@ impl Display for Notice {
                  generation {BUILD_GENERATION}. This source cannot be written, so rewrite it \
                  there before generation {OLDEST_READABLE_GENERATION} stops being read."
             ),
-            Notice::UnattributedBinary {
-                path,
-                binary,
-                commit,
-            } => write!(
+            Notice::UnattributedBinary(unattributed) => write!(
                 formatter,
-                "{} reports \"{binary} {commit}\", a commit no declared workspace's clone holds, \
-                 so it is kept rather than removed on a guess. If nothing needs it, remove it \
-                 with: rm \"{}\"",
-                path.display(),
-                path.display()
+                "{} reports \"{} {}\", a commit no declared workspace's clone holds, so it is \
+                 kept rather than removed on a guess. If nothing needs it, remove it with: {}",
+                unattributed.path.display(),
+                unattributed.binary,
+                unattributed.commit,
+                unattributed.removal_command()
             ),
         }
     }
