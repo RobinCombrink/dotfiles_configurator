@@ -37,9 +37,9 @@ use {
     },
     clock::{Clock, Deadline, SystemClock},
     configuration::{
-        Answer, ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
-        GitHubRepository, Installer, Migration, PackageName, PresenceCheck, ReleasedBinary,
-        RepositoryClone, ShellCommand, VariableName, VariableValue,
+        ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
+        GitHubRepository, Installer, Migration, PackageName, ReleasedBinary, RepositoryClone,
+        ShellCommand, VariableName, VariableValue,
     },
     estates::ReadAnswer,
     futures::StreamExt,
@@ -1070,33 +1070,20 @@ impl ReadMachine for LocalMachine<'_> {
         self.cargo_home.join("bin")
     }
 
-    fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure> {
-        match check {
-            PresenceCheck::PathExists { paths } => Ok(paths
-                .first_found(|candidate| self.path_exists(&self.resolve_against_home(candidate)))),
-            PresenceCheck::CommandOnPath { command } => {
-                Ok(program_is_on_path(command).then_some(Answer::TheCheckItself))
-            }
-            PresenceCheck::CommandOutputContains {
-                shell,
-                arguments,
-                contains,
-            } => {
-                let command_line = CommandLine::from(ShellCommand {
-                    shell: *shell,
-                    arguments,
-                });
-                let output = capture(
-                    Path::new(command_line.program),
-                    &command_line.arguments,
-                    self.report,
-                )?;
-                Ok(output
-                    .standard_output
-                    .contains(contains)
-                    .then_some(Answer::TheCheckItself))
-            }
-        }
+    fn program_is_on_path(&self, program: &str) -> bool {
+        program_is_on_path(program)
+    }
+
+    fn run_declared_check(
+        &self,
+        command: ShellCommand<'_>,
+    ) -> Result<CommandOutput, ProgramStartFailure> {
+        let command_line = CommandLine::from(command);
+        capture(
+            Path::new(command_line.program),
+            &command_line.arguments,
+            self.report,
+        )
     }
 
     fn clone_is_shallow(&self, clone_directory: &Path) -> Result<bool, CloneReadFailure> {

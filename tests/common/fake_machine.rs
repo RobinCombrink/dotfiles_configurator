@@ -2,12 +2,12 @@ use {
     anyhow::{Result, anyhow, bail},
     cargo_workspace::Fingerprint,
     configuration::{
-        Answer, ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource,
-        ClaudeMcpServer, CloneDepth, CrateVersion, DartPackage, DartPackageName, DotnetToolId,
-        DotnetToolVersion, FlutterVersion, GitHubRepository, Installer, MachineClass,
-        MachineManifest, McpServerName, Migration, PackageName, PresenceCheck, PythonInterpreter,
-        ReleasedBinary, RepositoryClone, ShellCommand, Tool, UvToolName, UvToolVersion,
-        VariableName, VariableValue, Version, WingetPackageId, WingetVersion,
+        ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer,
+        CloneDepth, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
+        FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest, McpServerName,
+        Migration, PackageName, PythonInterpreter, ReleasedBinary, RepositoryClone, Shell,
+        ShellCommand, Tool, UvToolName, UvToolVersion, VariableName, VariableValue, Version,
+        WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         configuration_source::WriteSource,
@@ -103,8 +103,8 @@ struct MachineState {
     repository_contents: BTreeSet<PathBuf>,
     reads: Vec<ReadInvocation>,
     reads_answered_with: Vec<(ReadInvocation, CommandOutput)>,
-    presence_check_answers: Vec<(PresenceCheck, bool)>,
-    unreadable_presence_checks: Vec<PresenceCheck>,
+    printed_by_checks: Vec<((Shell, Vec<String>), String)>,
+    checks_failing_to_run: Vec<(Shell, Vec<String>)>,
     unreadable_releases: BTreeSet<GitHubRepository>,
     cargo_workspaces: BTreeMap<PathBuf, WorkspaceReading>,
     cargo_workspaces_once_deepened: BTreeMap<PathBuf, WorkspaceReading>,
@@ -1202,18 +1202,18 @@ impl FakeMachine {
         );
     }
 
-    pub fn answer_presence_check(&self, check: PresenceCheck, answer: bool) {
+    pub fn print_when_checked(&self, shell: Shell, arguments: Vec<String>, printed: &str) {
         self.state
             .borrow_mut()
-            .presence_check_answers
-            .push((check, answer));
+            .printed_by_checks
+            .push(((shell, arguments), printed.to_owned()));
     }
 
-    pub fn make_presence_check_fail_to_run(&self, check: PresenceCheck) {
+    pub fn make_check_fail_to_run(&self, shell: Shell, arguments: Vec<String>) {
         self.state
             .borrow_mut()
-            .unreadable_presence_checks
-            .push(check);
+            .checks_failing_to_run
+            .push((shell, arguments));
     }
 
     pub fn clones(&self) -> Vec<(GitHubRepository, ReadAnswer)> {
@@ -1684,8 +1684,8 @@ impl FakeMachine {
             repository_contents,
             reads: _,
             reads_answered_with: _,
-            presence_check_answers: _,
-            unreadable_presence_checks,
+            printed_by_checks: _,
+            checks_failing_to_run,
             unreadable_releases,
             cargo_workspaces,
             cargo_workspaces_once_deepened,
@@ -1765,7 +1765,7 @@ impl FakeMachine {
              {flutter_install_refusal:?}|{flutter_global_refusal:?}|{failing_applications:?}|\
              {silent_applications:?}|\
              {install_attempts:?}|{installed_as:?}|{commands_run:?}|{repository_contents:?}|\
-             {unreadable_presence_checks:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
+             {checks_failing_to_run:?}|{unreadable_releases:?}|{cargo_workspaces:?}|\
              {cargo_workspaces_once_deepened:?}|{hosts_of_members:?}|{earlier_cargo_workspaces:?}|{install_records:?}|{uninstalls_refused:?}|{commits_in_clones:?}|{unopenable_clones:?}|{executing_binaries:?}|{superseded_images:?}|{cargo_installs:?}|{displacing_installs:?}|\
              {cargo_commands:?}|{workspaces_unreadable:?}|{workspace_builds_fail:?}|{placing_members_fails:?}|{members_failing_to_build:?}|\
              {registry_crates:?}|{crates_in_folders:?}|{folder_crates:?}|\
@@ -1779,14 +1779,6 @@ impl FakeMachine {
              {installers_demanding_elevation:?}|{elevated:?}|{elevation_declined:?}|\
              {elevated_batch_unrunnable:?}|{remote_tips:?}|{failing_fetches:?}|{sign_ins:?}"
         )
-    }
-}
-
-fn program_running(check: &PresenceCheck) -> PathBuf {
-    match check {
-        PresenceCheck::CommandOutputContains { shell, .. } => PathBuf::from(shell.program()),
-        PresenceCheck::CommandOnPath { command } => PathBuf::from(command),
-        PresenceCheck::PathExists { .. } => panic!("a path check runs no program"),
     }
 }
 
@@ -2375,39 +2367,38 @@ impl ReadMachine for FakeMachine {
         Ok(Presence::Absent)
     }
 
-    fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure> {
-        let declared = {
-            let state = self.state.borrow();
-            if state.unreadable_presence_checks.contains(check) {
-                return Err(ProgramStartFailure::of(
-                    &program_running(check),
-                    std::io::Error::from(std::io::ErrorKind::NotFound),
-                ));
-            }
-            state
-                .presence_check_answers
-                .iter()
-                .find(|(declared, _)| declared == check)
-                .map(|(_, answer)| *answer)
-        };
-        if let Some(answer) = declared {
-            return Ok(answer.then_some(Answer::TheCheckItself));
-        }
+    fn program_is_on_path(&self, program: &str) -> bool {
+        self.state
+            .borrow()
+            .installed_applications
+            .iter()
+            .any(|installed| installed.to_string() == program)
+    }
 
-        match check {
-            PresenceCheck::PathExists { paths } => Ok(paths
-                .first_found(|candidate| self.path_exists(&self.resolve_against_home(candidate)))),
-            PresenceCheck::CommandOnPath { command } => Ok(self
-                .state
-                .borrow()
-                .installed_applications
-                .iter()
-                .any(|installed| installed.to_string() == *command)
-                .then_some(Answer::TheCheckItself)),
-            PresenceCheck::CommandOutputContains { .. } => {
-                panic!("no scenario declared what {check} answers on this machine")
-            }
+    fn run_declared_check(
+        &self,
+        command: ShellCommand<'_>,
+    ) -> Result<CommandOutput, ProgramStartFailure> {
+        let asked = (command.shell, command.arguments.to_vec());
+        let state = self.state.borrow();
+        if state.checks_failing_to_run.contains(&asked) {
+            return Err(ProgramStartFailure::of(
+                Path::new(command.shell.program()),
+                std::io::Error::from(std::io::ErrorKind::NotFound),
+            ));
         }
+        let Some((_, printed)) = state
+            .printed_by_checks
+            .iter()
+            .find(|(declared, _)| *declared == asked)
+        else {
+            panic!("no scenario declared what {asked:?} prints on this machine");
+        };
+        Ok(CommandOutput {
+            exited: Exited::Code(0),
+            standard_output: printed.clone(),
+            standard_error: String::new(),
+        })
     }
 
     fn clone_is_shallow(&self, clone_directory: &Path) -> Result<bool, CloneReadFailure> {

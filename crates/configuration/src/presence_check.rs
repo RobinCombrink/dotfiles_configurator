@@ -1,5 +1,8 @@
 use {
-    crate::{requirement::Requirement, resource::Shell},
+    crate::{
+        requirement::Requirement,
+        resource::{Shell, ShellCommand},
+    },
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -79,7 +82,7 @@ impl Candidates {
         self.0.iter().map(PathBuf::as_path)
     }
 
-    pub fn first_found(&self, exists: impl Fn(&Path) -> bool) -> Option<Answer> {
+    fn first_found(&self, exists: impl Fn(&Path) -> bool) -> Option<Answer> {
         self.iter()
             .find(|candidate| exists(candidate))
             .map(|candidate| Answer::Candidate(candidate.to_path_buf()))
@@ -97,6 +100,47 @@ impl PresenceCheck {
         match self {
             PresenceCheck::CommandOutputContains { shell, .. } => shell.requirement(),
             PresenceCheck::PathExists { .. } | PresenceCheck::CommandOnPath { .. } => None,
+        }
+    }
+
+    /// ```
+    /// use configuration::{Answer, PresenceCheck, Shell};
+    /// use std::convert::Infallible;
+    ///
+    /// let check = PresenceCheck::CommandOutputContains {
+    ///     shell: Shell::Bash,
+    ///     arguments: vec!["completions".to_owned(), "--status".to_owned()],
+    ///     contains: "ready".to_owned(),
+    /// };
+    /// let printing = |printed: &str| {
+    ///     check.answer(|_| false, |_| false, |_| Ok::<_, Infallible>(printed.to_owned()))
+    /// };
+    ///
+    /// assert_eq!(printing("completions: ready"), Ok(Some(Answer::TheCheckItself)));
+    /// assert_eq!(printing("completions: absent"), Ok(None));
+    /// ```
+    pub fn answer<Failure>(
+        &self,
+        path_exists: impl Fn(&Path) -> bool,
+        program_is_on_path: impl FnOnce(&str) -> bool,
+        standard_output_of: impl FnOnce(ShellCommand<'_>) -> Result<String, Failure>,
+    ) -> Result<Option<Answer>, Failure> {
+        match self {
+            PresenceCheck::PathExists { paths } => Ok(paths.first_found(path_exists)),
+            PresenceCheck::CommandOnPath { command } => {
+                Ok(program_is_on_path(command).then_some(Answer::TheCheckItself))
+            }
+            PresenceCheck::CommandOutputContains {
+                shell,
+                arguments,
+                contains,
+            } => {
+                let printed = standard_output_of(ShellCommand {
+                    shell: *shell,
+                    arguments,
+                })?;
+                Ok(printed.contains(contains).then_some(Answer::TheCheckItself))
+            }
         }
     }
 

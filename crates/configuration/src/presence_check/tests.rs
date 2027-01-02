@@ -60,6 +60,59 @@ fn an_answered_path_check_names_the_candidate_that_answered_and_every_one_that_d
     );
 }
 
+fn answer_where(
+    check: &PresenceCheck,
+    found: &str,
+    printed: Result<&str, &'static str>,
+) -> Result<Option<Answer>, &'static str> {
+    check.answer(
+        |candidate| candidate == Path::new(found),
+        |program| program == found,
+        |_| printed.map(str::to_owned),
+    )
+}
+
+#[test]
+fn a_path_check_is_answered_by_the_first_candidate_that_exists() {
+    let check = PresenceCheck::PathExists {
+        paths: candidates(&["C:/Program Files/Docker", "D:/Docker"]),
+    };
+
+    assert_eq!(
+        ["D:/Docker", "E:/Docker"].map(|found| answer_where(&check, found, Err("not asked"))),
+        [
+            Ok(Some(Answer::Candidate(PathBuf::from("D:/Docker")))),
+            Ok(None)
+        ]
+    );
+}
+
+#[test]
+fn a_program_check_is_answered_only_where_that_program_is_on_the_path() {
+    let check = PresenceCheck::CommandOnPath {
+        command: "git".to_owned(),
+    };
+
+    assert_eq!(
+        ["git", "gh"].map(|found| answer_where(&check, found, Err("not asked"))),
+        [Ok(Some(Answer::TheCheckItself)), Ok(None)]
+    );
+}
+
+#[test]
+fn an_output_check_whose_command_cannot_be_run_is_neither_answered_nor_unanswered() {
+    let check = PresenceCheck::CommandOutputContains {
+        shell: Shell::Bash,
+        arguments: vec!["completions".to_owned()],
+        contains: "ready".to_owned(),
+    };
+
+    assert_eq!(
+        answer_where(&check, "bash", Err("bash did not start")),
+        Err("bash did not start")
+    );
+}
+
 #[test]
 fn a_check_answering_with_itself_names_no_candidate() {
     let check = PresenceCheck::CommandOnPath {

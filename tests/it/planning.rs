@@ -169,11 +169,10 @@ async fn an_application_at_none_of_its_paths_is_reported_as_a_change_naming_ever
 #[tokio::test]
 async fn an_application_whose_presence_check_cannot_be_run_is_blocked_rather_than_drifted() {
     let machine = FakeMachine::default();
-    machine.make_presence_check_fail_to_run(PresenceCheck::CommandOnPath {
-        command: "Neovim".to_owned(),
-    });
+    machine.make_check_fail_to_run(Shell::Bash, asking_after_completions());
+    let declared = application_checked_by("Neovim", completions_are_ready(Shell::Bash));
 
-    let change_set = planned_declaring(vec![declared_application("Neovim")], &machine).await;
+    let change_set = planned_declaring(vec![Resource::Application(declared)], &machine).await;
 
     assert!(matches!(
         only_impediment(&change_set),
@@ -933,10 +932,14 @@ fn refreshing_completions_in(shell: Shell, presence_check: Option<PresenceCheck>
     })
 }
 
+fn asking_after_completions() -> Vec<String> {
+    vec!["completions".to_owned(), "--status".to_owned()]
+}
+
 fn completions_are_ready(shell: Shell) -> PresenceCheck {
     PresenceCheck::CommandOutputContains {
         shell,
-        arguments: vec!["completions".to_owned(), "--status".to_owned()],
+        arguments: asking_after_completions(),
         contains: "ready".to_owned(),
     }
 }
@@ -960,7 +963,11 @@ async fn a_command_without_a_presence_check_is_reported_as_changing_on_every_run
 #[tokio::test]
 async fn a_command_whose_declared_check_already_passes_is_reported_as_converged() {
     let machine = FakeMachine::default();
-    machine.answer_presence_check(completions_are_ready(Shell::Bash), true);
+    machine.print_when_checked(
+        Shell::Bash,
+        asking_after_completions(),
+        "completions: ready",
+    );
 
     let change_set = planned_declaring(
         vec![refreshing_completions_checked_through(Shell::Bash)],
@@ -974,7 +981,11 @@ async fn a_command_whose_declared_check_already_passes_is_reported_as_converged(
 #[tokio::test]
 async fn a_command_whose_declared_check_does_not_pass_yet_is_reported_as_a_change() {
     let machine = FakeMachine::default();
-    machine.answer_presence_check(completions_are_ready(Shell::Bash), false);
+    machine.print_when_checked(
+        Shell::Bash,
+        asking_after_completions(),
+        "completions: absent",
+    );
 
     let change_set = planned_declaring(
         vec![refreshing_completions_checked_through(Shell::Bash)],
@@ -991,7 +1002,7 @@ async fn a_command_whose_declared_check_does_not_pass_yet_is_reported_as_a_chang
 #[tokio::test]
 async fn a_command_whose_presence_check_cannot_be_run_is_blocked_rather_than_drifted() {
     let machine = FakeMachine::default();
-    machine.make_presence_check_fail_to_run(completions_are_ready(Shell::Bash));
+    machine.make_check_fail_to_run(Shell::Bash, asking_after_completions());
 
     let change_set = planned_declaring(
         vec![refreshing_completions_checked_through(Shell::Bash)],
@@ -1007,7 +1018,7 @@ async fn a_command_whose_presence_check_cannot_be_run_is_blocked_rather_than_dri
 
 fn machine_whose_completions_are_ready_through_wsl() -> FakeMachine {
     let machine = FakeMachine::default();
-    machine.answer_presence_check(completions_are_ready(Shell::Wsl), true);
+    machine.print_when_checked(Shell::Wsl, asking_after_completions(), "completions: ready");
     machine
 }
 

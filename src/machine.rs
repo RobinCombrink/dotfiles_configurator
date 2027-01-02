@@ -401,7 +401,24 @@ pub trait ReadMachine {
 
     fn cargo_binaries_directory(&self) -> PathBuf;
 
-    fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure>;
+    fn program_is_on_path(&self, program: &str) -> bool;
+
+    // ADR 0006
+    fn run_declared_check(
+        &self,
+        command: ShellCommand<'_>,
+    ) -> Result<CommandOutput, ProgramStartFailure>;
+
+    fn check_presence(&self, check: &PresenceCheck) -> Result<Option<Answer>, ProgramStartFailure> {
+        check.answer(
+            |candidate| self.path_exists(&self.resolve_against_home(candidate)),
+            |program| self.program_is_on_path(program),
+            |command| {
+                self.run_declared_check(command)
+                    .map(|output| output.standard_output)
+            },
+        )
+    }
 
     fn clone_is_shallow(&self, clone_directory: &Path) -> Result<bool, CloneReadFailure>;
 
