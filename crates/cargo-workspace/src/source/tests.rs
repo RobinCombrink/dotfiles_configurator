@@ -10,8 +10,11 @@ use crate::{
     Workspace,
 };
 
-pub(crate) const LOCATED: [(Written, &str); 3] = [
+pub(crate) const LOCATED: [(Written, &str); 6] = [
+    (a_workspace_globbing_one_package, "tools/gate/src"),
+    (a_package_beneath_no_workspace, "gate/src"),
     (a_workspace_excluding_a_package, "alone"),
+    (a_workspace_excluding_a_package, "alone/src/../src"),
     (a_globbing_workspace_excluding_a_package, "tools/parked"),
     (
         a_package_beneath_a_listed_member_an_exclusion_covers,
@@ -19,12 +22,15 @@ pub(crate) const LOCATED: [(Written, &str); 3] = [
     ),
 ];
 
+fn a_workspace_globbing_one_package(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/gate", &package(seeding, "gate"))
+}
+
 #[test]
 fn the_root_containing_a_member_is_the_nearest_manifest_declaring_a_workspace() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package("tools/gate", &package(&mut seeding, "gate"));
+    let fixture = a_workspace_globbing_one_package(&mut seeding::seeding!());
 
     let found =
         WorkingTree::containing(&fixture.path().join("tools/gate/src")).expect("a root is found");
@@ -240,10 +246,13 @@ fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusio
     assert_eq!(found.root(), fixture.path());
 }
 
+fn a_package_beneath_no_workspace(seeding: &mut Seeding) -> Fixture {
+    Fixture::new().package("gate", &package(seeding, "gate"))
+}
+
 #[test]
 fn a_package_beneath_no_workspace_is_its_own_root() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package("gate", &package(&mut seeding, "gate"));
+    let fixture = a_package_beneath_no_workspace(&mut seeding::seeding!());
 
     let found = WorkingTree::containing(&fixture.path().join("gate/src")).expect("a root");
 

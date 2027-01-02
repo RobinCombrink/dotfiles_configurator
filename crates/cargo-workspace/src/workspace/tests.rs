@@ -7,11 +7,44 @@ use crate::files::{Disk, Files, Listing, Undecodable};
 use crate::loading::load;
 use crate::seeders::{Fixture, Written, locked, named, package, package_with};
 use crate::{
-    Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, Member, MemberDirectory,
-    Reached, Resolver, TargetSource, Test, UnsupportedLayout,
+    Binding, Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, Member,
+    MemberDirectory, Reached, Resolver, TargetSource, Test, UnsupportedLayout,
 };
 
-pub(crate) const WRITTEN: [Written; 14] = [
+pub(crate) const WRITTEN: [Written; 47] = [
+    |seeding| a_lone_package(seeding, "gate"),
+    a_path_dependency_beneath_the_root_unlisted,
+    a_member_git_is_told_to_ignore,
+    members_nested_in_a_root_package,
+    a_virtual_root_listing_one_member,
+    a_gate_depending_on_each_kind,
+    a_gate_depending_on_a_package_with_a_dev_dependency,
+    a_locked_gate,
+    |seeding| a_locked_gate_before_and_after_its_dev_dependency_moves(seeding).1,
+    a_gate_inheriting_its_lints,
+    a_root_package_stating_no_resolver,
+    a_virtual_root_stating_resolver_two,
+    |_| a_gate_inheriting_the_version("0.1.0"),
+    |seeding| a_root_setting_the_release_level(&package(seeding, "gate"), 2),
+    a_member_declaring_one_of_its_binaries,
+    a_gate_stating_its_metadata,
+    a_gate_stating_metadata_its_reader_does_not_know,
+    |_| a_manifest_that_is_not_toml(),
+    |_| a_listed_member_holding_no_manifest(),
+    a_lock_that_does_not_parse,
+    a_gate_locked_without_its_entry,
+    |seeding| a_gate_naming_the_dependency(seeding, "ghost"),
+    |seeding| a_gate_naming_the_dependency(seeding, "itoa 1.0.14"),
+    |seeding| a_gate_naming_the_dependency(seeding, "itoa"),
+    |_| a_package_stating_the_edition("2077"),
+    |_| a_package_inheriting_the_edition("2077"),
+    |_| a_package_inheriting_the_edition(EDITION),
+    a_dependency_inheriting_a_key_the_workspace_does_not_hold,
+    a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold,
+    a_gate_inheriting_lints_the_workspace_does_not_hold,
+    a_path_dependency_on_a_directory_holding_no_manifest,
+    a_binary_named_for_a_directory_cargo_builds_into,
+    a_gate_reaching_a_package_inheriting_from_a_nested_workspace,
     a_glob_excluding_one_of_three_directories,
     a_glob_excluding_all_but_one_package,
     a_virtual_root_stating_no_resolver,
@@ -35,11 +68,15 @@ fn directories(reached: &[Reached<'_>]) -> Vec<String> {
         .collect()
 }
 
+fn a_lone_package(seeding: &mut Seeding, name: &str) -> Fixture {
+    Fixture::new().package("", &package(seeding, name))
+}
+
 #[test]
 fn a_lone_package_loads_as_a_workspace_of_one() {
     let mut seeding = seeding::seeding!();
     let name = seeding::a_file_name(&mut seeding);
-    let fixture = Fixture::new().package("", &package(&mut seeding, &name));
+    let fixture = a_lone_package(&mut seeding, &name);
 
     let workspace = fixture.workspace();
 
@@ -50,14 +87,6 @@ fn a_lone_package_loads_as_a_workspace_of_one() {
             .collect::<Vec<_>>(),
         [name]
     );
-}
-
-fn directories_of_the_members(fixture: &Fixture) -> Vec<String> {
-    fixture
-        .workspace()
-        .members()
-        .map(|member| member.directory().as_str().to_owned())
-        .collect()
 }
 
 fn a_glob_excluding_one_of_three_directories(seeding: &mut Seeding) -> Fixture {
@@ -76,10 +105,7 @@ fn a_glob_excluding_one_of_three_directories(seeding: &mut Seeding) -> Fixture {
 fn a_member_glob_admits_every_directory_beneath_it_but_the_excluded_ones() {
     let fixture = a_glob_excluding_one_of_three_directories(&mut seeding::seeding!());
 
-    assert_eq!(
-        directories_of_the_members(&fixture),
-        ["tools/gate", "tools/ledger"]
-    );
+    assert_eq!(fixture.member_directories(), ["tools/gate", "tools/ledger"]);
 }
 
 fn a_glob_excluding_all_but_one_package(seeding: &mut Seeding) -> Fixture {
@@ -96,53 +122,66 @@ fn a_glob_excluding_all_but_one_package(seeding: &mut Seeding) -> Fixture {
 fn a_package_an_exclusion_names_beneath_a_member_glob_is_no_member() {
     let fixture = a_glob_excluding_all_but_one_package(&mut seeding::seeding!());
 
-    assert_eq!(directories_of_the_members(&fixture), ["crates/gate"]);
+    assert_eq!(fixture.member_directories(), ["crates/gate"]);
 }
 
-#[test]
-fn a_path_dependency_beneath_the_root_becomes_a_member_unlisted() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_path_dependency_on_a_directory_holding_no_manifest(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
         .package(
             "tools/gate",
             &format!(
                 "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
-        .package("tools/shared", &package(&mut seeding, "shared"));
+}
+
+fn a_path_dependency_beneath_the_root_unlisted(seeding: &mut Seeding) -> Fixture {
+    a_path_dependency_on_a_directory_holding_no_manifest(seeding)
+        .package("tools/shared", &package(seeding, "shared"))
+}
+
+#[test]
+fn a_path_dependency_beneath_the_root_becomes_a_member_unlisted() {
+    let fixture = a_path_dependency_beneath_the_root_unlisted(&mut seeding::seeding!());
 
     let workspace = fixture.workspace();
 
     assert!(workspace.member(&named("shared")).is_some());
 }
 
-#[test]
-fn a_directory_git_is_told_to_ignore_is_a_member_of_the_working_tree() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_member_git_is_told_to_ignore(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(".gitignore", "/tools/\n")
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package("tools/gate", &package(&mut seeding, "gate"));
-
-    assert_eq!(directories_of_the_members(&fixture), ["tools/gate"]);
+        .package("tools/gate", &package(seeding, "gate"))
 }
 
 #[test]
-fn a_path_is_owned_by_the_member_whose_directory_holds_it_most_nearly() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_directory_git_is_told_to_ignore_is_a_member_of_the_working_tree() {
+    let fixture = a_member_git_is_told_to_ignore(&mut seeding::seeding!());
+
+    assert_eq!(fixture.member_directories(), ["tools/gate"]);
+}
+
+fn members_nested_in_a_root_package(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             &format!(
                 "{}[workspace]\nmembers = [\"tools/gate\", \"tools/gate/inner\"]\n",
-                package(&mut seeding, "root")
+                package(seeding, "root")
             ),
         )
         .holding("src/lib.rs", "")
-        .package("tools/gate", &package(&mut seeding, "gate"))
-        .package("tools/gate/inner", &package(&mut seeding, "inner"));
+        .package("tools/gate", &package(seeding, "gate"))
+        .package("tools/gate/inner", &package(seeding, "inner"))
+}
+
+#[test]
+fn a_path_is_owned_by_the_member_whose_directory_holds_it_most_nearly() {
+    let fixture = members_nested_in_a_root_package(&mut seeding::seeding!());
     let workspace = fixture.workspace();
     let owner = |path: &str| {
         workspace
@@ -158,12 +197,15 @@ fn a_path_is_owned_by_the_member_whose_directory_holds_it_most_nearly() {
     assert_eq!(owner("tools/gateway/notes.md").as_deref(), Some("root"));
 }
 
+fn a_virtual_root_listing_one_member(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .package("tools/gate", &package(seeding, "gate"))
+}
+
 #[test]
 fn a_path_beneath_no_member_of_a_virtual_workspace_has_no_owner() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
-        .package("tools/gate", &package(&mut seeding, "gate"));
+    let fixture = a_virtual_root_listing_one_member(&mut seeding::seeding!());
 
     assert!(
         fixture
@@ -241,26 +283,29 @@ fn a_test_closure_adds_the_members_own_dev_dependencies() {
     );
 }
 
-#[test]
-fn a_test_closure_leaves_out_the_dev_dependencies_of_what_it_reaches() {
-    let mut seeding = seeding::seeding!();
-    let gate = Fixture::new()
+fn a_gate_depending_on_a_package_with_a_dev_dependency(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
         .package(
             "tools/gate",
             &format!(
                 "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
         .package(
             "tools/shared",
             &format!(
                 "{}[dev-dependencies]\nfixtures = {{ path = \"../fixtures\" }}\n",
-                package(&mut seeding, "shared")
+                package(seeding, "shared")
             ),
         )
-        .package("tools/fixtures", &package(&mut seeding, "fixtures"));
+        .package("tools/fixtures", &package(seeding, "fixtures"))
+}
+
+#[test]
+fn a_test_closure_leaves_out_the_dev_dependencies_of_what_it_reaches() {
+    let gate = a_gate_depending_on_a_package_with_a_dev_dependency(&mut seeding::seeding!());
     let reaching = gate.workspace();
 
     assert_eq!(
@@ -394,18 +439,21 @@ fn a_lock_closure_serialises_each_package_with_the_dependencies_it_locks() {
     );
 }
 
-#[test]
-fn a_binding_serialises_its_resolver_and_what_its_member_inherits() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_gate_inheriting_its_lints(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/gate\"]\n\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n",
         )
         .package(
             "tools/gate",
-            &package_with(&mut seeding, "gate", "\n[lints]\nworkspace = true\n"),
-        );
+            &package_with(seeding, "gate", "\n[lints]\nworkspace = true\n"),
+        )
+}
+
+#[test]
+fn a_binding_serialises_its_resolver_and_what_its_member_inherits() {
+    let fixture = a_gate_inheriting_its_lints(&mut seeding::seeding!());
     let workspace = fixture.workspace();
 
     let serialised = serde_json::to_value(
@@ -446,8 +494,7 @@ fn a_build_lock_closure_follows_a_renamed_dependency_by_the_package_it_names() {
 
 #[test]
 fn a_workspace_without_a_lock_offers_no_lock_closure() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package("", &package(&mut seeding, "gate"));
+    let fixture = a_lone_package(&mut seeding::seeding!(), "gate");
 
     assert!(
         fixture
@@ -480,111 +527,103 @@ fn a_virtual_root_stating_no_resolver_binds_every_member_to_resolver_one() {
     assert_eq!(resolver_of_the_gate(&fixture), Resolver::V1);
 }
 
+fn a_root_package_stating_no_resolver(seeding: &mut Seeding) -> Fixture {
+    Fixture::new().package("", &package_with(seeding, "gate", "\n[workspace]\n"))
+}
+
 #[test]
 fn a_root_package_stating_no_resolver_binds_the_resolver_its_edition_implies() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package(
-        "",
-        &package_with(
-            &mut seeding,
-            "gate",
-            "\n[workspace]\nmembers = [\"tools/*\"]\n",
-        ),
-    );
+    let fixture = a_root_package_stating_no_resolver(&mut seeding::seeding!());
 
     assert_eq!(resolver_of_the_gate(&fixture), Resolver::V3);
 }
 
-#[test]
-fn a_resolver_the_root_states_binds_every_member() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_virtual_root_stating_resolver_two(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/*\"]\nresolver = \"2\"\n",
         )
-        .package("tools/gate", &package(&mut seeding, "gate"));
+        .package("tools/gate", &package(seeding, "gate"))
+}
 
-    let workspace = fixture.workspace();
+#[test]
+fn a_resolver_the_root_states_binds_every_member() {
+    let fixture = a_virtual_root_stating_resolver_two(&mut seeding::seeding!());
 
-    assert_eq!(
-        workspace
-            .member(&named("gate"))
-            .expect("the gate")
-            .binding()
-            .resolver(),
-        Resolver::V2
-    );
+    assert_eq!(resolver_of_the_gate(&fixture), Resolver::V2);
+}
+
+fn binding_of_the_gate(fixture: &Fixture) -> Binding {
+    fixture
+        .workspace()
+        .member(&named("gate"))
+        .expect("the gate")
+        .binding()
+        .clone()
+}
+
+fn a_gate_inheriting_the_version(version: &str) -> Fixture {
+    Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"tools/*\"]\nresolver = \"3\"\n\n\
+                 [workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n"
+            ),
+        )
+        .package(
+            "tools/gate",
+            "[package]\nname = \"gate\"\nversion.workspace = true\nedition.workspace = true\n",
+        )
 }
 
 #[test]
 fn a_member_inheriting_a_key_is_bound_by_the_value_its_workspace_holds() {
-    let fixture = |version: &str| {
-        Fixture::new()
-            .holding(
-                "Cargo.toml",
-                &format!(
-                    "[workspace]\nmembers = [\"tools/*\"]\nresolver = \"3\"\n\n\
-                     [workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n"
-                ),
-            )
-            .package(
-                "tools/gate",
-                "[package]\nname = \"gate\"\nversion.workspace = true\nedition.workspace = true\n",
-            )
-    };
-    let binding = |fixture: Fixture| {
-        fixture
-            .workspace()
-            .member(&named("gate"))
-            .expect("the gate")
-            .binding()
-            .clone()
-    };
+    assert_ne!(
+        binding_of_the_gate(&a_gate_inheriting_the_version("0.1.0")),
+        binding_of_the_gate(&a_gate_inheriting_the_version("0.2.0"))
+    );
+}
 
-    assert_ne!(binding(fixture("0.1.0")), binding(fixture("0.2.0")));
+fn a_root_setting_the_release_level(gate: &str, level: u8) -> Fixture {
+    Fixture::new()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"tools/*\"]\n\n[profile.release]\nopt-level = {level}\n"
+            ),
+        )
+        .package("tools/gate", gate)
 }
 
 #[test]
 fn a_profile_set_at_the_root_binds_every_member() {
-    let mut seeding = seeding::seeding!();
-    let gate = package(&mut seeding, "gate");
-    let fixture = |level: u8| {
-        Fixture::new()
-            .holding(
-                "Cargo.toml",
-                &format!(
-                    "[workspace]\nmembers = [\"tools/*\"]\n\n[profile.release]\nopt-level = {level}\n"
-                ),
-            )
-            .package("tools/gate", &gate)
-    };
-    let binding = |fixture: Fixture| {
-        fixture
-            .workspace()
-            .member(&named("gate"))
-            .expect("the gate")
-            .binding()
-            .clone()
-    };
+    let gate = package(&mut seeding::seeding!(), "gate");
 
-    assert_ne!(binding(fixture(2)), binding(fixture(3)));
+    assert_ne!(
+        binding_of_the_gate(&a_root_setting_the_release_level(&gate, 2)),
+        binding_of_the_gate(&a_root_setting_the_release_level(&gate, 3))
+    );
 }
 
-#[test]
-fn a_member_declaring_binaries_has_them_and_the_one_its_main_file_implies() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_member_declaring_one_of_its_binaries(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .package(
             "",
             &format!(
                 "{}[[bin]]\nname = \"census\"\npath = \"src/bin/census.rs\"\n",
-                package(&mut seeding, "mining")
+                package(seeding, "mining")
             ),
         )
         .holding("src/main.rs", "fn main() {}")
         .holding("src/bin/census.rs", "fn main() {}")
-        .holding("src/bin/sweep.rs", "fn main() {}");
+        .holding("src/bin/sweep.rs", "fn main() {}")
+}
+
+#[test]
+fn a_member_declaring_binaries_has_them_and_the_one_its_main_file_implies() {
+    let fixture = a_member_declaring_one_of_its_binaries(&mut seeding::seeding!());
 
     let workspace = fixture.workspace();
 
@@ -647,16 +686,20 @@ struct Entry {
     entry: bool,
 }
 
+fn a_gate_stating_its_metadata(seeding: &mut Seeding) -> Fixture {
+    Fixture::new().package(
+        "",
+        &package_with(
+            seeding,
+            "gate",
+            "[package.metadata.factory]\nentry = true\n",
+        ),
+    )
+}
+
 #[test]
 fn a_members_metadata_reads_as_the_table_its_reader_names() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package(
-        "",
-        &format!(
-            "{}[package.metadata.factory]\nentry = true\n",
-            package(&mut seeding, "gate")
-        ),
-    );
+    let fixture = a_gate_stating_its_metadata(&mut seeding::seeding!());
     let workspace = fixture.workspace();
 
     let metadata = workspace
@@ -675,8 +718,7 @@ fn a_members_metadata_reads_as_the_table_its_reader_names() {
 
 #[test]
 fn a_member_declaring_no_metadata_answers_none() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package("", &package(&mut seeding, "gate"));
+    let fixture = a_lone_package(&mut seeding::seeding!(), "gate");
     let workspace = fixture.workspace();
 
     let metadata = workspace
@@ -688,16 +730,20 @@ fn a_member_declaring_no_metadata_answers_none() {
     assert_eq!(metadata, None);
 }
 
+fn a_gate_stating_metadata_its_reader_does_not_know(seeding: &mut Seeding) -> Fixture {
+    Fixture::new().package(
+        "",
+        &package_with(
+            seeding,
+            "gate",
+            "[package.metadata.factory]\nentry = true\nextra = 1\n",
+        ),
+    )
+}
+
 #[test]
 fn metadata_that_does_not_read_as_its_table_is_refused_naming_the_member() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new().package(
-        "",
-        &format!(
-            "{}[package.metadata.factory]\nentry = true\nextra = 1\n",
-            package(&mut seeding, "gate")
-        ),
-    );
+    let fixture = a_gate_stating_metadata_its_reader_does_not_know(&mut seeding::seeding!());
     let workspace = fixture.workspace();
 
     let refused = workspace
@@ -709,18 +755,24 @@ fn metadata_that_does_not_read_as_its_table_is_refused_naming_the_member() {
     assert_eq!(refused.member, named("gate"));
 }
 
+fn a_manifest_that_is_not_toml() -> Fixture {
+    Fixture::new().holding("Cargo.toml", "[package\n")
+}
+
 #[test]
 fn a_manifest_that_is_not_toml_is_unparsable() {
-    let fixture = Fixture::new().holding("Cargo.toml", "[package\n");
+    assert!(a_manifest_that_is_not_toml().refused_as_unparsable());
+}
 
-    assert!(fixture.refused_as_unparsable());
+fn a_listed_member_holding_no_manifest() -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
+        .holding("tools/gate/src/lib.rs", "")
 }
 
 #[test]
 fn a_listed_member_holding_no_manifest_is_unreadable() {
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
-        .holding("tools/gate/src/lib.rs", "");
+    let fixture = a_listed_member_holding_no_manifest();
 
     assert!(matches!(
         fixture.loaded(),
@@ -737,12 +789,13 @@ fn a_gate_locked_without_its_entry(seeding: &mut Seeding) -> Fixture {
         )
 }
 
+fn a_lock_that_does_not_parse(seeding: &mut Seeding) -> Fixture {
+    a_lone_package(seeding, "gate").holding("Cargo.lock", "version = 4\n[[package]]\nname = 7\n")
+}
+
 #[test]
 fn a_lock_that_does_not_parse_is_refused_by_the_lock_alone() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .package("", &package(&mut seeding, "gate"))
-        .holding("Cargo.lock", "version = 4\n[[package]]\nname = 7\n");
+    let fixture = a_lock_that_does_not_parse(&mut seeding::seeding!());
     let workspace = fixture.workspace();
 
     assert!(matches!(
@@ -825,16 +878,23 @@ fn edition_refused(fixture: &Fixture, manifest: &str, stated: Option<&str>) -> b
     )
 }
 
+fn a_package_stating_the_edition(edition: &str) -> Fixture {
+    Fixture::new().package(
+        "",
+        &format!("[package]\nname = \"gate\"\nedition = \"{edition}\"\n"),
+    )
+}
+
 #[test]
 fn a_package_stating_another_edition_is_refused() {
-    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\nedition = \"2021\"\n");
+    let fixture = a_package_stating_the_edition("2021");
 
     assert!(edition_refused(&fixture, "Cargo.toml", Some("2021")));
 }
 
 #[test]
 fn a_package_stating_an_edition_cargo_does_not_know_is_refused_as_unsupported() {
-    let fixture = Fixture::new().package("", "[package]\nname = \"gate\"\nedition = \"2077\"\n");
+    let fixture = a_package_stating_the_edition("2077");
 
     assert!(edition_refused(&fixture, "Cargo.toml", Some("2077")));
 }
@@ -856,17 +916,23 @@ fn a_package_stating_no_edition_is_refused() {
     assert!(edition_refused(&fixture, "Cargo.toml", None));
 }
 
-#[test]
-fn a_package_inheriting_another_edition_is_refused() {
-    let fixture = Fixture::new()
+fn a_package_inheriting_the_edition(edition: &str) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
-            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2021\"\n",
+            &format!(
+                "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"{edition}\"\n"
+            ),
         )
         .package(
             "tools/gate",
             "[package]\nname = \"gate\"\nedition.workspace = true\n",
-        );
+        )
+}
+
+#[test]
+fn a_package_inheriting_another_edition_is_refused() {
+    let fixture = a_package_inheriting_the_edition("2021");
 
     assert!(edition_refused(
         &fixture,
@@ -877,32 +943,14 @@ fn a_package_inheriting_another_edition_is_refused() {
 
 #[test]
 fn a_package_inheriting_the_supported_edition_loads() {
-    let fixture = Fixture::new()
-        .holding(
-            "Cargo.toml",
-            &format!(
-                "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"{EDITION}\"\n"
-            ),
-        )
-        .package(
-            "tools/gate",
-            "[package]\nname = \"gate\"\nedition.workspace = true\n",
-        );
+    let fixture = a_package_inheriting_the_edition(EDITION);
 
     assert!(fixture.workspace().member(&named("gate")).is_some());
 }
 
 #[test]
 fn a_package_inheriting_an_edition_cargo_does_not_know_is_refused_as_unsupported() {
-    let fixture = Fixture::new()
-        .holding(
-            "Cargo.toml",
-            "[workspace]\nmembers = [\"tools/*\"]\n\n[workspace.package]\nedition = \"2077\"\n",
-        )
-        .package(
-            "tools/gate",
-            "[package]\nname = \"gate\"\nedition.workspace = true\n",
-        );
+    let fixture = a_package_inheriting_the_edition("2077");
 
     assert!(edition_refused(
         &fixture,
@@ -987,18 +1035,20 @@ fn an_outside_package_stating_another_edition_is_refused() {
     ));
 }
 
+fn a_gate_beneath_a_bare_workspace(seeding: &mut Seeding, rest: &str) -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/gate", &package_with(seeding, "gate", rest))
+}
+
+fn a_dependency_inheriting_a_key_the_workspace_does_not_hold(seeding: &mut Seeding) -> Fixture {
+    a_gate_beneath_a_bare_workspace(seeding, "[dependencies]\nserde.workspace = true\n")
+}
+
 #[test]
 fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package(
-            "tools/gate",
-            &format!(
-                "{}[dependencies]\nserde.workspace = true\n",
-                package(&mut seeding, "gate")
-            ),
-        );
+    let fixture =
+        a_dependency_inheriting_a_key_the_workspace_does_not_hold(&mut seeding::seeding!());
 
     assert!(matches!(
         fixture.loaded(),
@@ -1007,19 +1057,20 @@ fn inheriting_a_key_the_workspace_does_not_hold_refuses_the_whole_load() {
     ));
 }
 
+fn a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold(
+    seeding: &mut Seeding,
+) -> Fixture {
+    a_gate_beneath_a_bare_workspace(
+        seeding,
+        "\n[target.'cfg(windows)'.dependencies]\nwindows.workspace = true\n",
+    )
+}
+
 #[test]
 fn a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold_refuses_the_load() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package(
-            "tools/gate",
-            &package_with(
-                &mut seeding,
-                "gate",
-                "\n[target.'cfg(windows)'.dependencies]\nwindows.workspace = true\n",
-            ),
-        );
+    let fixture = a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold(
+        &mut seeding::seeding!(),
+    );
 
     assert!(matches!(
         fixture.loaded(),
@@ -1028,18 +1079,13 @@ fn a_platform_dependency_inheriting_a_key_the_workspace_does_not_hold_refuses_th
     ));
 }
 
+fn a_gate_inheriting_lints_the_workspace_does_not_hold(seeding: &mut Seeding) -> Fixture {
+    a_gate_beneath_a_bare_workspace(seeding, "[lints]\nworkspace = true\n")
+}
+
 #[test]
 fn inheriting_lints_the_workspace_does_not_hold_refuses_the_whole_load() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package(
-            "tools/gate",
-            &format!(
-                "{}[lints]\nworkspace = true\n",
-                package(&mut seeding, "gate")
-            ),
-        );
+    let fixture = a_gate_inheriting_lints_the_workspace_does_not_hold(&mut seeding::seeding!());
 
     assert!(matches!(
         fixture.loaded(),
@@ -1050,16 +1096,7 @@ fn inheriting_lints_the_workspace_does_not_hold_refuses_the_whole_load() {
 
 #[test]
 fn a_path_dependency_on_a_directory_holding_no_manifest_is_missing() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/gate\"]\n")
-        .package(
-            "tools/gate",
-            &format!(
-                "{}[dependencies]\nshared = {{ path = \"../shared\" }}\n",
-                package(&mut seeding, "gate")
-            ),
-        );
+    let fixture = a_path_dependency_on_a_directory_holding_no_manifest(&mut seeding::seeding!());
 
     assert!(matches!(
         fixture.loaded(),
@@ -1085,18 +1122,21 @@ fn a_path_climbing_out_of_the_root_is_refused() {
     ));
 }
 
-#[test]
-fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_binary_named_for_a_directory_cargo_builds_into(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .package(
             "",
             &format!(
                 "{}[[bin]]\nname = \"deps\"\npath = \"src/main.rs\"\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
-        .holding("src/main.rs", "fn main() {}");
+        .holding("src/main.rs", "fn main() {}")
+}
+
+#[test]
+fn a_binary_named_for_a_directory_cargo_builds_into_is_unparsable() {
+    let fixture = a_binary_named_for_a_directory_cargo_builds_into(&mut seeding::seeding!());
 
     assert!(fixture.refused_as_unparsable());
 }
@@ -1291,7 +1331,7 @@ fn a_path_dependency_beneath_a_listed_member_is_a_member_though_an_exclusion_hol
         a_path_dependency_beneath_a_listed_member_an_exclusion_holds(&mut seeding::seeding!());
 
     assert_eq!(
-        directories_of_the_members(&fixture),
+        fixture.member_directories(),
         ["vendor/gate", "vendor/gate/macros"]
     );
 }
@@ -1316,7 +1356,7 @@ fn a_path_dependency_an_exclusion_holds_beneath_a_glob(seeding: &mut Seeding) ->
 fn a_path_dependency_an_exclusion_holds_stays_outside_though_a_glob_lists_its_parent() {
     let fixture = a_path_dependency_an_exclusion_holds_beneath_a_glob(&mut seeding::seeding!());
 
-    assert_eq!(directories_of_the_members(&fixture), ["vendor/gate"]);
+    assert_eq!(fixture.member_directories(), ["vendor/gate"]);
 }
 
 fn a_root_excluding_itself(seeding: &mut Seeding) -> Fixture {
@@ -1412,22 +1452,23 @@ fn a_gate_reaching_a_nested_package_inheriting(
     }
 }
 
-#[test]
-fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_reaching_a_nested_package_inheriting(
-        &mut seeding,
+fn a_gate_reaching_a_package_inheriting_from_a_nested_workspace(seeding: &mut Seeding) -> Fixture {
+    a_gate_reaching_a_nested_package_inheriting(
+        seeding,
         Some(
             "[workspace]\nmembers = [\"crates/a\"]\n\n\
          [workspace.dependencies]\nb = { path = \"crates/b\" }\n",
         ),
-    );
-    let workspace = fixture.workspace();
+    )
+}
 
-    let reached = workspace.closure::<Build>(workspace.member(&named("gate")).expect("the gate"));
+#[test]
+fn a_closure_reaches_what_an_outside_package_inherits_from_its_own_workspace() {
+    let fixture =
+        a_gate_reaching_a_package_inheriting_from_a_nested_workspace(&mut seeding::seeding!());
 
     assert_eq!(
-        directories(&reached),
+        directories_the_gate_builds_on(&fixture),
         ["nested/crates/a", "nested/crates/b"]
     );
 }

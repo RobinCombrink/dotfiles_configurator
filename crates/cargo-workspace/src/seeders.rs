@@ -51,6 +51,19 @@ impl Fixture {
         &self.root
     }
 
+    #[track_caller]
+    pub fn root_manifest(&self) -> String {
+        std::fs::read_to_string(self.path().join("Cargo.toml")).expect("a manifest at the root")
+    }
+
+    #[track_caller]
+    pub fn member_directories(&self) -> Vec<String> {
+        self.workspace()
+            .members()
+            .map(|member| member.directory().as_str().to_owned())
+            .collect()
+    }
+
     pub fn loaded(&self) -> Result<Workspace<WorkingTree>, LoadRefusal> {
         Workspace::load(WorkingTree::at(self.path()))
     }
@@ -67,6 +80,7 @@ impl Fixture {
         )
     }
 
+    #[track_caller]
     pub fn workspace(&self) -> Workspace<WorkingTree> {
         self.loaded()
             .unwrap_or_else(|refusal| panic!("the fixture does not load: {refusal}"))

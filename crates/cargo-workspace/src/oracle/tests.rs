@@ -5,24 +5,28 @@ use crate::WorkingTree;
 use crate::seeders::{Fixture, root_cargo_locates_from};
 use crate::{source, targets, workspace};
 
+fn workspace_of_this_crate() -> WorkingTree {
+    WorkingTree::containing(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("a root is found")
+}
+
+#[test]
+fn the_root_holding_this_crate_is_the_one_cargo_locates() {
+    assert_eq!(
+        workspace_of_this_crate().root(),
+        root_cargo_locates_from(Path::new(env!("CARGO_MANIFEST_DIR")))
+    );
+}
+
 #[test]
 fn the_model_reads_this_workspace_as_cargo_does() {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = WorkingTree::containing(here).expect("a root is found");
+    let differences = compare(workspace_of_this_crate().root())
+        .unwrap_or_else(|unanswered| panic!("{unanswered}"));
 
-    let differences = compare(root.root()).unwrap_or_else(|unanswered| panic!("{unanswered}"));
-
-    assert_eq!(root.root(), root_cargo_locates_from(here));
     assert_eq!(differences, []);
 }
 
-#[track_caller]
-fn manifest_of(fixture: &Fixture) -> String {
-    std::fs::read_to_string(fixture.path().join("Cargo.toml")).expect("a manifest at the root")
-}
-
 #[test]
-fn every_written_case_reads_as_cargo_reads_it() {
+fn every_written_case_but_those_only_the_model_refuses_reads_as_cargo_reads_it() {
     let mut seeding = seeding::seeding!();
     for written in [&targets::tests::WRITTEN[..], &workspace::tests::WRITTEN].concat() {
         let fixture = written(&mut seeding);
@@ -31,7 +35,7 @@ fn every_written_case_reads_as_cargo_reads_it() {
             fixture.differences_from_cargo(),
             [],
             "{}",
-            manifest_of(&fixture)
+            fixture.root_manifest()
         );
     }
     for (written, directory) in source::tests::LOCATED {
@@ -44,7 +48,7 @@ fn every_written_case_reads_as_cargo_reads_it() {
             found.root(),
             root_cargo_locates_from(&directory),
             "{}",
-            manifest_of(&fixture)
+            directory.display()
         );
     }
 }
