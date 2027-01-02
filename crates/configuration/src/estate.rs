@@ -6,7 +6,9 @@ use {
     },
     estates::{EstateFile, Estates, EstatesRefused, Misfit},
     github_owner::Owner,
-    machine_manifest_document::{EstateName, MANIFEST_DIRECTORY, RepositoriesRoot},
+    machine_manifest_document::{
+        ESTATE_FILE, ESTATES_DIRECTORY, EstateName, MANIFEST_DIRECTORY, RepositoriesRoot,
+    },
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -106,8 +108,6 @@ impl WithinTheRepository {
     }
 }
 
-const ESTATES_DIRECTORY: &str = "estates";
-
 impl EstateDeclaration {
     pub fn link_path_of(name: &EstateName) -> PathBuf {
         Path::new(MANIFEST_DIRECTORY)
@@ -170,8 +170,6 @@ impl Display for EstateConflict {
 }
 
 impl std::error::Error for EstateConflict {}
-
-pub const ESTATE_FILE: &str = "estate.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]

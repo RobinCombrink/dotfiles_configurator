@@ -5,7 +5,8 @@ use std::{
 
 use github_owner::Owner;
 use machine_manifest_document::{
-    EitherGeneration, EstateName, MANIFEST_DIRECTORY, MachineManifest, RepositoriesRoot,
+    ESTATE_FILE, ESTATES_DIRECTORY, EitherGeneration, EstateName, MANIFEST_DIRECTORY,
+    MachineManifest, RepositoriesRoot,
 };
 use persisted_file::Unread;
 use platform::Platform;
@@ -14,9 +15,6 @@ use crate::{
     Access, Account, Directory, EstateFile, Reach, Reached, Subject, access::answered,
     directory::at_or_beneath,
 };
-
-const ESTATES_DIRECTORY: &str = "estates";
-const ESTATE_FILE: &str = "estate.json";
 
 /// Each estate a machine carries, its owners and the account that reaches them, beneath the
 /// machine's repositories root. An estate's root is derived from that root and its name.

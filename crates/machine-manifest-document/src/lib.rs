@@ -24,6 +24,8 @@ pub use slots_per_bank::{SlotsPerBank, UnsupportedSlotsPerBank};
 
 pub const MANIFEST_DIRECTORY: &str = ".dotconfig";
 pub const MANIFEST_FILE: &str = "machine.json";
+pub const ESTATES_DIRECTORY: &str = "estates";
+pub const ESTATE_FILE: &str = "estate.json";
 
 const VERSION: u64 = 2;
 
