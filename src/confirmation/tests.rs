@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
 #[test]
 fn a_run_answered_in_advance_is_not_asked_even_where_it_could_have_been() {
@@ -37,12 +37,21 @@ fn an_answer_given_in_advance_is_taken_without_reading_the_terminal() {
     );
 }
 
-#[test]
-fn an_answer_of_something_other_than_yes_declines() {
-    assert_eq!(Confirmation::from("maybe"), Confirmation::Declined);
-}
+proptest! {
+    #[test]
+    fn an_answer_of_anything_but_a_plain_yes_declines(
+        answer in prop_oneof![".*", r"\s{0,2}[yY][a-zA-Z]{0,4}\s{0,2}"].prop_filter(
+            "a plain yes has a rule of its own",
+            |answer| !["y", "yes"].contains(&answer.trim().to_lowercase().as_str()),
+        ),
+    ) {
+        prop_assert_eq!(Confirmation::from(answer.as_str()), Confirmation::Declined);
+    }
 
-#[test]
-fn an_answer_surrounded_by_whitespace_is_read_as_the_word_it_holds() {
-    assert_eq!(Confirmation::from("  y \n"), Confirmation::Proceed);
+    #[test]
+    fn a_plain_yes_proceeds_however_it_is_capitalised_and_surrounded_by_whitespace(
+        answer in r"\s{0,3}([yY]|[yY][eE][sS])\s{0,3}",
+    ) {
+        prop_assert_eq!(Confirmation::from(answer.as_str()), Confirmation::Proceed);
+    }
 }

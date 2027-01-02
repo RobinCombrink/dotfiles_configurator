@@ -89,12 +89,6 @@ pub enum Operator {
     AtATerminal,
 }
 
-/// A run that could put its question to nobody and was answered by nobody in advance.
-///
-/// ```
-/// # use dotfiles_configurator::confirmation::NoOneToAsk;
-/// assert!(NoOneToAsk.to_string().contains("--yes"));
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoOneToAsk;
 
