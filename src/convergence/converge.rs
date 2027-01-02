@@ -1,11 +1,14 @@
 use {
     crate::{
-        convergence::{Change, Obstacle, SourceReadings, search_path_directory, symlink_location},
+        convergence::{
+            Change, DriftReason, Obstacle, SourceReadings, VersionDrift, search_path_directory,
+            symlink_location,
+        },
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
             CargoInstall, DartInstall, DotnetToolUpdate, Downloaded, FvmCommand, InstallerDownload,
             MemberInstall, Placement, PrivilegeRefusal, Removal, UnmovedProgram, UnmovedPrograms,
-            UvCommand, UvObstacle, WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
+            UvCommand, WingetCommand, WorkspaceSource, WriteMachine,
             release_reading::{NoReleaseSeen, ReleaseReading},
             workspace_reading::MemberReading,
         },
@@ -14,8 +17,8 @@ use {
     configuration::{
         Application, ApplicationSource, CargoPackage, ClaudeMcpServer, EnvironmentVariable,
         FlutterSdkPackage, GitHubRepository, Installer, LinkSource, MachineManifest, McpServerName,
-        Package, PackageCurrency, Registration, ReleasedBinary, RepositoryClone, Resource, Symlink,
-        UvToolPackage, WingetPackage,
+        Package, Registration, ReleasedBinary, RepositoryClone, Resource, Symlink, UvToolPackage,
+        UvToolVersion, WingetPackage, WingetVersion,
     },
     estates::ReadAnswer,
     std::{
@@ -77,12 +80,20 @@ pub async fn converge(
                 .await;
         }
         Resource::Package(Package::Winget(package)) => {
-            return converge_winget_package(package, machine, readings)
+            let DriftReason::Winget(drift) = &drifted.reason else {
+                bail!("{resource} was planned for no drift winget can close");
+            };
+            return machine
+                .run_winget(&winget_command_closing(drift, package))
                 .await
                 .map(Placement::widened);
         }
         Resource::Package(Package::UvTool(package)) => {
-            return converge_uv_tool(package, machine, readings)
+            let DriftReason::Uv { drift, held_pinned } = &drifted.reason else {
+                bail!("{resource} was planned for no drift uv can close");
+            };
+            return machine
+                .run_uv(&uv_command_closing(drift, *held_pinned, package))
                 .await
                 .map(Placement::widened);
         }
@@ -98,7 +109,7 @@ pub async fn converge(
             return machine
                 .update_dotnet_tool(&DotnetToolUpdate {
                     id: package.id.clone(),
-                    version: package.version.exact().cloned(),
+                    version: package.version.clone(),
                 })
                 .await
                 .map(Placement::widened);
@@ -368,31 +379,21 @@ pub struct RegistrationLost {
     pub server: McpServerName,
 }
 
-async fn converge_winget_package(
+fn winget_command_closing(
+    drift: &VersionDrift<WingetVersion>,
     package: &WingetPackage,
-    machine: &impl WriteMachine,
-    readings: &SourceReadings,
-) -> Result<Placement<WingetObstacle>> {
-    let command = match &package.version {
-        PackageCurrency::Exactly(version) => WingetCommand::Install {
+) -> WingetCommand {
+    match drift {
+        VersionDrift::NewerOffered { .. } => WingetCommand::Upgrade {
             id: package.id.clone(),
-            version: Some(version.clone()),
         },
-        PackageCurrency::Latest => match readings
-            .winget_upgrade_of(&package.id)
-            .map_err(|impediment| anyhow!("{impediment}"))?
-        {
-            Some(_) => WingetCommand::Upgrade {
+        VersionDrift::NotInstalled | VersionDrift::AtAnotherVersion { .. } => {
+            WingetCommand::Install {
                 id: package.id.clone(),
-            },
-            None => WingetCommand::Install {
-                id: package.id.clone(),
-                version: None,
-            },
-        },
-    };
-
-    machine.run_winget(&command).await
+                version: package.version.clone(),
+            }
+        }
+    }
 }
 
 // ADR 0061
@@ -416,41 +417,25 @@ async fn converge_flutter_sdk(
         .await
 }
 
-async fn converge_uv_tool(
+fn uv_command_closing(
+    drift: &VersionDrift<UvToolVersion>,
+    held_pinned: bool,
     package: &UvToolPackage,
-    machine: &impl WriteMachine,
-    readings: &SourceReadings,
-) -> Result<Placement<UvObstacle>> {
-    let installed = readings
-        .installed_uv_tool(&package.name)
-        .map_err(|impediment| anyhow!("{impediment}"))?;
-    let command = match (&package.version, installed) {
-        (PackageCurrency::Latest, Some(_))
-            if readings
-                .uv_tool_is_pinned(&package.name)
-                .map_err(|impediment| anyhow!("{impediment}"))? =>
-        {
-            UvCommand::ReinstallAtLatest {
-                name: package.name.clone(),
-                python: package.python.clone(),
-            }
-        }
-        (PackageCurrency::Latest, Some(_)) => UvCommand::Upgrade {
-            name: package.name.clone(),
-        },
-        (PackageCurrency::Latest, None) => UvCommand::Install {
+) -> UvCommand {
+    match drift {
+        VersionDrift::NewerOffered { .. } if held_pinned => UvCommand::ReinstallAtLatest {
             name: package.name.clone(),
             python: package.python.clone(),
-            version: None,
         },
-        (PackageCurrency::Exactly(version), _) => UvCommand::Install {
+        VersionDrift::NewerOffered { .. } => UvCommand::Upgrade {
+            name: package.name.clone(),
+        },
+        VersionDrift::NotInstalled | VersionDrift::AtAnotherVersion { .. } => UvCommand::Install {
             name: package.name.clone(),
             python: package.python.clone(),
-            version: Some(version.clone()),
+            version: package.version.clone(),
         },
-    };
-
-    machine.run_uv(&command).await
+    }
 }
 
 async fn converge_cargo_package(

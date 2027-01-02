@@ -4,7 +4,7 @@ use {
     },
     anyhow::Result,
     configuration::{
-        DartPackage, DartSource, DotnetToolId, DotnetToolVersion, FlutterVersion,
+        DartPackage, DartSource, DotnetToolId, DotnetToolVersion, FlutterVersion, PackageCurrency,
         PythonInterpreter, Tool, UvToolName, UvToolVersion, WingetPackageId, WingetVersion,
     },
     std::{convert::Infallible, path::PathBuf},
@@ -65,7 +65,7 @@ pub fn updating_winget_sources() -> CommandLine {
 pub enum WingetCommand {
     Install {
         id: WingetPackageId,
-        version: Option<WingetVersion>,
+        version: PackageCurrency<WingetVersion>,
     },
     Upgrade {
         id: WingetPackageId,
@@ -106,7 +106,7 @@ impl PackageCommand for WingetCommand {
                     "--id".to_owned(),
                     id.to_string(),
                 ];
-                if let Some(version) = version {
+                if let PackageCurrency::Exactly(version) = version {
                     arguments.extend([
                         "--version".to_owned(),
                         version.to_string(),
@@ -171,7 +171,7 @@ pub enum UvCommand {
     Install {
         name: UvToolName,
         python: Option<PythonInterpreter>,
-        version: Option<UvToolVersion>,
+        version: PackageCurrency<UvToolVersion>,
     },
     Upgrade {
         name: UvToolName,
@@ -212,8 +212,8 @@ impl PackageCommand for UvCommand {
                 version,
             } => {
                 let specification = match version {
-                    None => name.to_string(),
-                    Some(version) => format!("{name}=={version}"),
+                    PackageCurrency::Latest => name.to_string(),
+                    PackageCurrency::Exactly(version) => format!("{name}=={version}"),
                 };
                 installing_with(python.as_ref(), specification)
             }
@@ -343,7 +343,7 @@ impl PackageCommand for DartInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DotnetToolUpdate {
     pub id: DotnetToolId,
-    pub version: Option<DotnetToolVersion>,
+    pub version: PackageCurrency<DotnetToolVersion>,
 }
 
 impl PackageCommand for DotnetToolUpdate {
@@ -360,7 +360,7 @@ impl PackageCommand for DotnetToolUpdate {
             "--global".to_owned(),
             self.id.to_string(),
         ];
-        if let Some(version) = &self.version {
+        if let PackageCurrency::Exactly(version) = &self.version {
             arguments.extend([
                 "--version".to_owned(),
                 version.to_string(),

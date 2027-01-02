@@ -5,9 +5,9 @@ use {
         ApplicationName, ApplicationSource, BinaryName, CargoPackage, CargoSource, ClaudeMcpServer,
         CloneDepth, CrateVersion, DartPackage, DartPackageName, DotnetToolId, DotnetToolVersion,
         FlutterVersion, GitHubRepository, Installer, MachineClass, MachineManifest, McpServerName,
-        Migration, PackageName, PythonInterpreter, ReleasedBinary, RepositoryClone, Shell,
-        ShellCommand, Tool, UvToolName, UvToolVersion, VariableName, VariableValue, Version,
-        WingetPackageId, WingetVersion,
+        Migration, PackageCurrency, PackageName, PythonInterpreter, ReleasedBinary,
+        RepositoryClone, Shell, ShellCommand, Tool, UvToolName, UvToolVersion, VariableName,
+        VariableValue, Version, WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         configuration_source::WriteSource,
@@ -701,7 +701,8 @@ impl FakeMachine {
             WingetCommand::Install { id, version } => {
                 state.winget_packages.insert(id.clone());
                 let installed = version
-                    .clone()
+                    .exact()
+                    .cloned()
                     .or_else(|| state.winget_offers.get(id).cloned());
                 if let Some(installed) = installed {
                     state.winget_versions.insert(id.clone(), installed);
@@ -731,7 +732,7 @@ impl FakeMachine {
             UvCommand::Install {
                 name,
                 python,
-                version: Some(version),
+                version: PackageCurrency::Exactly(version),
             } => {
                 state.uv_tools.insert(name.clone(), version.clone());
                 state.uv_pinned_tools.insert(name.clone());
@@ -743,7 +744,7 @@ impl FakeMachine {
             UvCommand::Install {
                 name,
                 python,
-                version: None,
+                version: PackageCurrency::Latest,
             } => {
                 if !state.uv_tools.contains_key(name) {
                     let Some(newest) = state.uv_newest_versions.get(name).cloned() else {
@@ -817,22 +818,23 @@ impl FakeMachine {
         match command {
             DotnetToolUpdate {
                 id,
-                version: Some(version),
+                version: PackageCurrency::Exactly(version),
             } => {
                 state.dotnet_tools.insert(id.clone(), version.clone());
             }
-            DotnetToolUpdate { id, version: None } => {
-                match state.dotnet_newest_versions.get(id).cloned() {
-                    Some(newest) => {
-                        state.dotnet_tools.insert(id.clone(), newest);
-                    }
-                    None => {
-                        standard_error = format!(
-                            "{id} is not found in NuGet feeds https://api.nuget.org/v3/index.json."
-                        );
-                    }
+            DotnetToolUpdate {
+                id,
+                version: PackageCurrency::Latest,
+            } => match state.dotnet_newest_versions.get(id).cloned() {
+                Some(newest) => {
+                    state.dotnet_tools.insert(id.clone(), newest);
                 }
-            }
+                None => {
+                    standard_error = format!(
+                        "{id} is not found in NuGet feeds https://api.nuget.org/v3/index.json."
+                    );
+                }
+            },
         }
         Ok(having_said(standard_error))
     }

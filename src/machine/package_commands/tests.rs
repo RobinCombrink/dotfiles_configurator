@@ -14,7 +14,7 @@ fn a_uv_tool_declaring_no_interpreter_leaves_the_choice_of_one_to_uv() {
     let installing = UvCommand::Install {
         name: UvToolName::from("serena-agent"),
         python: None,
-        version: None,
+        version: PackageCurrency::Latest,
     };
 
     assert_eq!(
@@ -28,7 +28,7 @@ fn a_uv_tool_kept_at_one_version_is_installed_at_exactly_that_version() {
     let installing = UvCommand::Install {
         name: UvToolName::from("serena-agent"),
         python: None,
-        version: Some(UvToolVersion::from("1.5.3")),
+        version: PackageCurrency::Exactly(UvToolVersion::from("1.5.3")),
     };
 
     assert_eq!(
@@ -123,7 +123,7 @@ fn shfmt() -> WingetPackageId {
 fn a_winget_package_kept_at_the_latest_is_installed_at_whatever_winget_offers() {
     let arguments = WingetCommand::Install {
         id: shfmt(),
-        version: None,
+        version: PackageCurrency::Latest,
     }
     .command_line()
     .arguments;
@@ -138,7 +138,7 @@ fn a_winget_package_kept_at_the_latest_is_installed_at_whatever_winget_offers() 
 fn a_winget_package_kept_at_one_version_is_installed_over_whatever_version_it_is_at() {
     let arguments = WingetCommand::Install {
         id: shfmt(),
-        version: Some(WingetVersion::from("3.13.1")),
+        version: PackageCurrency::Exactly(WingetVersion::from("3.13.1")),
     }
     .command_line()
     .arguments;
