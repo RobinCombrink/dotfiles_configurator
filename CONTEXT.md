@@ -99,10 +99,7 @@ _Avoid_: mutex, pid file, run lock
 **Confirmation**:
 A question put to a person before this program changes anything: whether to enact the change set
 it has just shown, and — where a configuration cannot be read until this build is replaced —
-whether to obtain that newer build. Each is put once, and a change set that would enact nothing is
-put to nobody. Later passes converge what became ready once earlier changes landed and are not put
-again. `--yes` answers every one of them in advance, which suppresses the questions and never the
-change set.
+whether to obtain that newer build.
 _Avoid_: prompt, approval, consent, acknowledgement
 
 **Declined**:
@@ -141,8 +138,7 @@ _Avoid_: locked, busy, in use, pinned
 **Elevated batch**:
 The entries a pass was refused for want of elevation or a privilege, run together at the end of
 that pass by one elevated relaunch of the configurator, so that the pass asks for elevation at most
-once. Each is a link, an installer, or a directory put first on the Machine PATH. Defined by
-`ElevatedWork`.
+once. Defined by `ElevatedWork`.
 _Avoid_: sudo, admin run, UAC batch
 
 ### Resources
@@ -164,9 +160,8 @@ the questions its origin decides, so no resource can be read against another con
 _Avoid_: settings, provenance, scope, context
 
 **Resource kind**:
-The category a resource belongs to, which determines how its actual state is read. Symlink,
-directory links, repository, application, package, environment variable, registration, notice, and
-command.
+The category a resource belongs to, which determines how its actual state is read. Defined by
+`ResourceKind`.
 _Avoid_: type, category, variant
 
 **Application**:
@@ -258,9 +253,7 @@ down in free text is `DeclaredNotice`.
 _Avoid_: reminder, warning, message
 
 **Command**:
-An arbitrary shell invocation, and the resource kind of last resort. Deliberately retained as
-the place new capabilities first appear: a capability is expressed as a command until enough
-instances accumulate to justify promoting it to a resource kind of its own.
+An arbitrary shell invocation, and the resource kind of last resort.
 _Avoid_: script, hook, action
 
 ### Configuration
@@ -279,9 +272,8 @@ _Avoid_: source, file name, path, identifier
 
 **Generation**:
 The lowest build of this program that can read a given configuration, stated by the configuration
-itself. A build reads its own generation and the one below it, migrating the older shape as it
-reads, and refuses anything above or further below. A floor belongs to each document rather than
-to the set, so configurations read together may state different ones.
+itself. A floor belongs to each document rather than to the set, so configurations read together may
+state different ones.
 _Avoid_: schema version, format version, revision
 
 **Unreadable**:
@@ -323,8 +315,6 @@ _Avoid_: tag, attribute, fact, grain
 **Selector**:
 Which machines a configuration is for, declared by the configuration itself as `applies_to`: for
 each axis it names, the label a machine must carry, every axis it leaves out matching any label.
-`{}` selects every machine. A run applies every configuration whose selector selects the machine,
-with no precedence between them, and refuses only a machine none selects.
 _Avoid_: context, environment, mode, tier, scope, everywhere
 
 **Machine class**:
@@ -394,9 +384,8 @@ configuration can declare. An estate's owners and account are not in it: they ar
 _Avoid_: machine config, machine state, dotconfig
 
 **Slots per bank**:
-How many session slots one bank of this machine's screen holds, two or three, recorded in the
-machine manifest for the session daemon to read. Declared by exactly one of the configurations a
-run applies; two declaring it are refused, and so is a set declaring none.
+How many session slots one bank of this machine's screen holds, recorded in the machine manifest
+for the session daemon to read. Defined by `SlotsPerBank`.
 _Avoid_: bank size, slot count, panes
 
 **Recorded run**:
@@ -406,13 +395,7 @@ _Avoid_: last run, saved arguments, defaults
 
 **Estate**:
 A named body of work: its owners and the **GitHub account** that reaches them, both declared only
-in its `estate.json`, the same on every machine carrying it. A configuration declares at most one
-estate, the one it applies, by its name and the folder of the dotfiles repository holding that
-file, which is linked at `.dotconfig/estates/<name>`. The owners of a configuration's workspaces
-are among its estate's owners, or the configuration is refused; a workspace of a checkout names no
-owner. Each estate is declared by one
-configuration, and each owner belongs to one estate. The owner of a repository a configuration only
-clones belongs to none unless the file keys it.
+in its `estate.json`.
 _Avoid_: context, organisation, owner, tenant
 
 **Tool directory**:
@@ -443,8 +426,8 @@ root and no estate keys the owner.
 _Avoid_: route, routing, mapping
 
 **Repositories root**:
-The per-platform directory every estate root sits in, `C:/Repositories` on Windows and
-`<home>/Repositories` on Linux, recorded in the machine manifest. A fact about the machine.
+The per-platform directory every estate root sits in, recorded in the machine manifest. A fact about
+the machine.
 _Avoid_: base directory
 
 **Estate root**:
