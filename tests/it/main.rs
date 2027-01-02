@@ -29,5 +29,6 @@ mod prerequisites;
 mod reading;
 mod real_cargo;
 mod schema;
+mod undecided_removals;
 mod workspace_repository;
 mod workspace_sources;

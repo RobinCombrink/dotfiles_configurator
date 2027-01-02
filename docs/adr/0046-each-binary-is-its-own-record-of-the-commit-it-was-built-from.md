@@ -52,6 +52,10 @@ unreadable clone may be the one the others belong to. An unstamped binary is lef
 workspace withdrawn from the configuration is never read, so nothing built from it is withdrawn,
 per ADR 0005.
 
+Where cargo's list cannot be read, no binary and no cargo record is removed. Every plan and apply
+names a removal left undecided with its cause, and the run is not converged, as ADR 0004 has it for
+a resource that could not be assessed.
+
 **Switch-over.** A machine whose members cargo recorded under ADR 0041 still holds those
 records. Every cargo git record whose source is a declared workspace's repository, whichever
 account fetched it, is uninstalled, with the files it names kept in place, so the binaries pass

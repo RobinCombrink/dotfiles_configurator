@@ -2,7 +2,7 @@ use {
     crate::{
         convergence::{
             member_currency::{Stamp, stamp_at},
-            withdrawal::{Withdrawal, claimed_binary_files},
+            withdrawal::{UndecidedRemoval, Withdrawal, claimed_binary_files},
         },
         desired_state::SourceTree,
         machine::{INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION},
@@ -79,10 +79,20 @@ pub struct UnclaimedBinary {
     pub attribution: Attribution,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Decided {
     pub withdrawals: Vec<Withdrawal>,
     pub notices: Vec<Notice>,
+    pub undecided: Vec<UndecidedRemoval>,
+}
+
+impl From<UndecidedRemoval> for Decided {
+    fn from(undecided: UndecidedRemoval) -> Self {
+        Self {
+            undecided: vec![undecided],
+            ..Self::default()
+        }
+    }
 }
 
 pub fn decided(unclaimed: Vec<UnclaimedBinary>, declared: &BTreeSet<BinaryName>) -> Decided {

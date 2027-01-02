@@ -373,6 +373,7 @@ fn a_converged_change_set() -> ChangeSet {
     ChangeSet {
         changes: Vec::new(),
         withdrawals: Vec::new(),
+        undecided: Vec::new(),
         blocked: Vec::new(),
         uncloned: Vec::new(),
         unfetched: Vec::new(),

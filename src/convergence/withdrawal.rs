@@ -161,6 +161,23 @@ impl Display for Withdrawal {
     }
 }
 
+// ADR 0004
+#[derive(Debug, Clone)]
+pub enum UndecidedRemoval {
+    CargoRecordsUnread(UnreadableReason),
+}
+
+impl Display for UndecidedRemoval {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UndecidedRemoval::CargoRecordsUnread(reason) => write!(
+                formatter,
+                "which binaries and cargo records to remove ({reason})"
+            ),
+        }
+    }
+}
+
 pub fn dangling_links<'link>(
     declared_links: impl IntoIterator<Item = &'link Path>,
     repositories: &BTreeSet<PathBuf>,

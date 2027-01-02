@@ -76,6 +76,12 @@ Something an assessment noticed about a converged resource that a person should 
 candidate answered a path check or which other file shadows an installed binary. Not drift, so
 nothing is changed for it. Defined by `Finding`.
 
+**Undecided removal**:
+A removal that could be neither planned nor ruled out, because a reading it rests on failed. Carries
+that failure. Distinct from a blocked resource, which a configuration declares. Defined by
+`UndecidedRemoval`.
+_Avoid_: blocked removal, skipped removal
+
 **Change set**:
 The ordered set of changes that would close every drift. Produced by comparing desired
 against actual, and inspectable without being enacted.

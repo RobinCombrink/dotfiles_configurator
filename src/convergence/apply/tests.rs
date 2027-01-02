@@ -7,6 +7,7 @@ fn nothing_left_standing() -> LeftStanding {
         unfetched: Vec::new(),
         unverified: Vec::new(),
         unremoved: Vec::new(),
+        undecided: Vec::new(),
     }
 }
 

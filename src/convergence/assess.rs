@@ -409,8 +409,8 @@ impl SourceReadings {
         }
     }
 
-    pub fn cargo_listing(&self) -> Result<&str, Impediment> {
-        self.cargo_crates.read().map(String::as_str)
+    pub fn cargo_listing(&self) -> &SourceReading<String> {
+        &self.cargo_crates
     }
 
     fn installed_dotnet_tool(

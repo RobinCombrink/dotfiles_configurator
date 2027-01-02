@@ -44,7 +44,7 @@ pub use {
     obstacle::{HeldReason, Obstacle},
     resolve::{Resolution, resolve},
     source_reading::{ReadSource, SourceReading, UnreadableReason},
-    withdrawal::{Withdrawal, dangling_links},
+    withdrawal::{UndecidedRemoval, Withdrawal, dangling_links},
 };
 
 #[derive(Debug, Clone)]
@@ -405,6 +405,7 @@ pub struct Found {
 pub struct ChangeSet {
     pub changes: Vec<Change>,
     pub withdrawals: Vec<Withdrawal>,
+    pub undecided: Vec<UndecidedRemoval>,
     pub blocked: Vec<Blocked>,
     pub uncloned: Vec<ResolvedWorkspace>,
     pub unfetched: Vec<Unfetched>,
@@ -418,6 +419,7 @@ impl ChangeSet {
     pub fn is_converged(&self) -> bool {
         self.changes.is_empty()
             && self.withdrawals.is_empty()
+            && self.undecided.is_empty()
             && self.blocked.is_empty()
             && self.uncloned.is_empty()
     }
@@ -505,6 +507,7 @@ pub async fn plan(
     let Decided {
         withdrawals,
         notices: unattributed,
+        undecided,
     } = planned_withdrawals(desired_state, &readings, machine);
     notices.extend(unattributed);
 
@@ -512,6 +515,7 @@ pub async fn plan(
         ChangeSet {
             changes,
             withdrawals: [withdrawals, planned_unlinks(desired_state, machine)].concat(),
+            undecided,
             blocked,
             uncloned,
             unfetched: Vec::new(),
@@ -530,11 +534,16 @@ fn planned_withdrawals(
     readings: &SourceReadings,
     machine: &impl crate::machine::ReadMachine,
 ) -> Decided {
-    let Ok(listing) = readings.cargo_listing() else {
-        return Decided::default();
+    let listing = match readings.cargo_listing() {
+        SourceReading::Read(listing) => listing,
+        SourceReading::Unreadable(reason) => {
+            return UndecidedRemoval::CargoRecordsUnread(reason.clone()).into();
+        }
+        SourceReading::NotRequested(_) => return Decided::default(),
     };
-    let Ok(records) = withdrawal::install_records(listing) else {
-        return Decided::default();
+    let records = match withdrawal::install_records(listing) {
+        Ok(records) => records,
+        Err(reason) => return UndecidedRemoval::CargoRecordsUnread(reason).into(),
     };
     let mut clones = Vec::new();
     let mut declared = BTreeSet::new();
@@ -621,6 +630,9 @@ impl Display for ChangeSet {
         for withdrawal in &self.withdrawals {
             writeln!(formatter, "  remove  {withdrawal}")?;
         }
+        for undecided in &self.undecided {
+            writeln!(formatter, "  undecided {undecided}")?;
+        }
         for blocked in &self.blocked {
             writeln!(
                 formatter,
@@ -652,10 +664,11 @@ impl Display for ChangeSet {
         }
         write!(
             formatter,
-            "\n{} to change, {} to remove, {} blocked, {} uncloned, {} unfetched, {} already \
-             converged, {} to migrate",
+            "\n{} to change, {} to remove, {} undecided, {} blocked, {} uncloned, {} unfetched, \
+             {} already converged, {} to migrate",
             self.changes.len(),
             self.withdrawals.len(),
+            self.undecided.len(),
             self.blocked.len(),
             self.uncloned.len(),
             self.unfetched.len(),

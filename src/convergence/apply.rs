@@ -10,7 +10,7 @@ use {
             clones_fetched::ClonesFetched,
             converge::{Download, Fetched, converge},
             plan,
-            withdrawal::{Withdrawal, Withdrawn, withdraw},
+            withdrawal::{UndecidedRemoval, Withdrawal, Withdrawn, withdraw},
         },
         currency::{self, SelfReplacement},
         desired_state::{ChangeSetResource, DesiredState, ResolvedWorkspace, SourceTree},
@@ -78,6 +78,7 @@ pub struct LeftStanding {
     pub unfetched: Vec<Unfetched>,
     pub unverified: Vec<Change>,
     pub unremoved: Vec<Withdrawal>,
+    pub undecided: Vec<UndecidedRemoval>,
 }
 
 #[derive(Debug)]
@@ -132,6 +133,7 @@ impl LeftStanding {
             && self.uncloned.is_empty()
             && self.unverified.is_empty()
             && self.unremoved.is_empty()
+            && self.undecided.is_empty()
     }
 
     fn still_standing(&self) -> StillStanding {
@@ -143,6 +145,7 @@ impl LeftStanding {
                 .collect(),
             uncloned: self.uncloned.iter().map(ToString::to_string).collect(),
             unfetched: self.unfetched.iter().map(ToString::to_string).collect(),
+            undecided: self.undecided.iter().map(ToString::to_string).collect(),
             did_not_take: self
                 .unverified
                 .iter()
@@ -403,6 +406,7 @@ pub async fn apply(
             unfetched: change_set.unfetched,
             unverified,
             unremoved: change_set.withdrawals,
+            undecided: change_set.undecided,
         },
     };
     report.conclude(outcome.closing());

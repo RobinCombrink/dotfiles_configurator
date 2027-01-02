@@ -1,0 +1,115 @@
+use {
+    crate::{
+        declarations::{
+            LAST_KNOWN, Reporting, dotfiles_repository, enacted, planned,
+            read_out_of_the_dotfiles_repository, workspace_at,
+        },
+        fake_machine::{FakeMachine, dotfiles_repository_path},
+    },
+    configuration::CargoWorkspace,
+    dotfiles_configurator::{
+        convergence::{ChangeSet, UndecidedRemoval},
+        desired_state::DesiredState,
+        ending::Convergence,
+        machine::{CommandOutput, Exited, ReadInvocation},
+        reporting::RunKind,
+    },
+};
+
+fn declaring_the_workspace() -> DesiredState {
+    read_out_of_the_dotfiles_repository(
+        Vec::new(),
+        vec![CargoWorkspace::from(dotfiles_repository())],
+        Vec::new(),
+    )
+}
+
+fn machine_holding_an_empty_workspace() -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.holds_path(&dotfiles_repository_path());
+    machine.holds_path(&dotfiles_repository_path().join(".git"));
+    machine.hold_cargo_workspace(dotfiles_repository_path(), workspace_at(LAST_KNOWN, &[]));
+    machine
+}
+
+async fn converged(desired_state: &DesiredState, machine: FakeMachine) -> FakeMachine {
+    let outcome = enacted(desired_state, &machine, &Reporting::opening(RunKind::Apply)).await;
+    assert_eq!(outcome.convergence(), Convergence::Converged);
+    machine
+}
+
+fn undecided_alone_keeping_it_unconverged(change_set: &ChangeSet) -> &[UndecidedRemoval] {
+    assert!(!change_set.is_converged(), "{change_set}");
+    let decided = ChangeSet {
+        undecided: Vec::new(),
+        ..change_set.clone()
+    };
+    assert!(decided.is_converged(), "{change_set}");
+    &change_set.undecided
+}
+
+#[tokio::test]
+async fn cargos_list_that_cannot_be_read_leaves_removals_undecided_and_the_machine_unconverged() {
+    let desired_state = declaring_the_workspace();
+    let machine = converged(&desired_state, machine_holding_an_empty_workspace()).await;
+    machine.make_reading_fail(ReadInvocation::CargoInstalledCrates, "corrupt metadata");
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    let undecided = undecided_alone_keeping_it_unconverged(&change_set);
+    assert!(
+        matches!(undecided, [UndecidedRemoval::CargoRecordsUnread(_)]),
+        "{undecided:?}"
+    );
+}
+
+#[tokio::test]
+async fn cargos_list_holding_a_line_that_names_no_crate_leaves_removals_undecided() {
+    let desired_state = declaring_the_workspace();
+    let machine = converged(&desired_state, machine_holding_an_empty_workspace()).await;
+    machine.answer_reading_with(
+        ReadInvocation::CargoInstalledCrates,
+        CommandOutput {
+            exited: Exited::Code(0),
+            standard_output: "no crate is named here\n".to_owned(),
+            standard_error: String::new(),
+        },
+    );
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    let undecided = undecided_alone_keeping_it_unconverged(&change_set);
+    assert!(
+        matches!(undecided, [UndecidedRemoval::CargoRecordsUnread(_)]),
+        "{undecided:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_configuration_with_no_cargo_work_leaves_no_removal_undecided() {
+    let desired_state = read_out_of_the_dotfiles_repository(Vec::new(), Vec::new(), Vec::new());
+    let machine = converged(&desired_state, FakeMachine::default()).await;
+    machine.make_reading_fail(ReadInvocation::CargoInstalledCrates, "corrupt metadata");
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    assert!(change_set.undecided.is_empty(), "{change_set}");
+    assert!(change_set.is_converged(), "{change_set}");
+}
+
+#[tokio::test]
+async fn an_apply_that_leaves_a_removal_undecided_ends_unconverged_and_says_which() {
+    let desired_state = declaring_the_workspace();
+    let machine = converged(&desired_state, machine_holding_an_empty_workspace()).await;
+    machine.make_reading_fail(ReadInvocation::CargoInstalledCrates, "corrupt metadata");
+    let reporting = Reporting::opening(RunKind::Apply);
+
+    let outcome = enacted(&desired_state, &machine, &reporting).await;
+
+    let [undecided] = outcome.left.undecided.as_slice() else {
+        panic!("expected one undecided removal, got {outcome:?}");
+    };
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+    let shown = reporting.shown();
+    assert!(shown.contains(&undecided.to_string()), "{shown}");
+}

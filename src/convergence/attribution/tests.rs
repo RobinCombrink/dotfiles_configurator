@@ -157,6 +157,15 @@ fn declaring(binaries: &[&str]) -> BTreeSet<BinaryName> {
         .collect()
 }
 
+#[track_caller]
+fn assert_decided(decided: &Decided, withdrawals: &[Withdrawal], notices: &[Notice]) {
+    assert!(decided.undecided.is_empty(), "{decided:?}");
+    assert_eq!(
+        (decided.withdrawals.as_slice(), decided.notices.as_slice()),
+        (withdrawals, notices)
+    );
+}
+
 #[test]
 fn an_attributed_binary_no_member_declares_is_withdrawn() {
     let decided = decided(
@@ -164,16 +173,14 @@ fn an_attributed_binary_no_member_declares_is_withdrawn() {
         &declaring(&["stop-gate"]),
     );
 
-    assert_eq!(
-        decided,
-        Decided {
-            withdrawals: vec![Withdrawal::Remove {
-                binary: BinaryName::try_from("session-census").expect("a binary name"),
-                workspace: cloned("dotfiles"),
-                commit: Commit::try_from(COMMIT).expect("a full commit"),
-            }],
-            notices: Vec::new(),
-        }
+    assert_decided(
+        &decided,
+        &[Withdrawal::Remove {
+            binary: BinaryName::try_from("session-census").expect("a binary name"),
+            workspace: cloned("dotfiles"),
+            commit: Commit::try_from(COMMIT).expect("a full commit"),
+        }],
+        &[],
     );
 }
 
@@ -184,7 +191,7 @@ fn an_attributed_binary_a_member_declares_is_kept() {
         &declaring(&["session-census"]),
     );
 
-    assert_eq!(decided, Decided::default());
+    assert_decided(&decided, &[], &[]);
 }
 
 #[test]
@@ -193,16 +200,14 @@ fn a_binary_in_no_clone_is_kept_and_named_with_its_stamp() {
     let path = binary.path.clone();
     let decided = decided(vec![binary], &declaring(&["stop-gate"]));
 
-    assert_eq!(
-        decided,
-        Decided {
-            withdrawals: Vec::new(),
-            notices: vec![Notice::UnattributedBinary {
-                path,
-                binary: BinaryName::try_from("session-census").expect("a binary name"),
-                commit: COMMIT.to_owned(),
-            }],
-        }
+    assert_decided(
+        &decided,
+        &[],
+        &[Notice::UnattributedBinary {
+            path,
+            binary: BinaryName::try_from("session-census").expect("a binary name"),
+            commit: COMMIT.to_owned(),
+        }],
     );
 }
 
@@ -217,7 +222,7 @@ fn an_unreadable_clone_beside_any_binary_decides_nothing_for_every_binary() {
         &declaring(&["stop-gate"]),
     );
 
-    assert_eq!(decided, Decided::default());
+    assert_decided(&decided, &[], &[]);
 }
 
 #[test]
@@ -227,7 +232,7 @@ fn an_unstamped_binary_is_left_alone_and_unnamed() {
         &declaring(&["stop-gate"]),
     );
 
-    assert_eq!(decided, Decided::default());
+    assert_decided(&decided, &[], &[]);
 }
 
 #[test]
