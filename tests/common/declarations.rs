@@ -592,14 +592,14 @@ pub fn serena() -> ClaudeMcpServer {
         name: McpServerName::from("serena"),
         scope: McpScope::User,
         command: "serena".to_owned(),
-        args: vec!["start-mcp-server".to_owned()],
+        arguments: vec!["start-mcp-server".to_owned()],
         environment: BTreeMap::from([("MCP_LOG_LEVEL".to_owned(), "info".to_owned())]),
     }
 }
 
 pub fn serena_started_for_an_ide() -> ClaudeMcpServer {
     ClaudeMcpServer {
-        args: ["start-mcp-server", "--context", "ide"]
+        arguments: ["start-mcp-server", "--context", "ide"]
             .map(str::to_owned)
             .to_vec(),
         ..serena()

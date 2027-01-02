@@ -44,7 +44,7 @@ fn serena() -> ClaudeMcpServer {
         name: McpServerName::from("serena"),
         scope: McpScope::User,
         command: "serena".to_owned(),
-        args: vec!["start-mcp-server".to_owned()],
+        arguments: vec!["start-mcp-server".to_owned()],
         environment,
     }
 }

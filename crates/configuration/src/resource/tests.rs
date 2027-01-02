@@ -358,7 +358,7 @@ fn a_symlink_sourced_in_a_repository_shows_its_path_in_that_repository() {
 fn command_run_in(shell: Shell, presence_check: Option<PresenceCheck>) -> Resource {
     Resource::Command(Command {
         shell,
-        args: vec!["refresh-completions".to_owned()],
+        arguments: vec!["refresh-completions".to_owned()],
         presence_check,
     })
 }
@@ -366,7 +366,7 @@ fn command_run_in(shell: Shell, presence_check: Option<PresenceCheck>) -> Resour
 fn output_check_in(shell: Shell) -> PresenceCheck {
     PresenceCheck::CommandOutputContains {
         shell,
-        args: vec!["completions".to_owned(), "--status".to_owned()],
+        arguments: vec!["completions".to_owned(), "--status".to_owned()],
         contains: "ready".to_owned(),
     }
 }

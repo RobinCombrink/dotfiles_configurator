@@ -63,7 +63,7 @@ pub fn adding(server: &ClaudeMcpServer) -> CommandLine {
         arguments.extend(["--env".to_owned(), format!("{key}={value}")]);
     }
     arguments.extend(["--".to_owned(), server.command.clone()]);
-    arguments.extend(server.args.iter().cloned());
+    arguments.extend(server.arguments.iter().cloned());
     CommandLine::of(Tool::Claude.program(), arguments)
 }
 

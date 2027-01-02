@@ -928,7 +928,7 @@ async fn planning_leaves_the_machine_exactly_as_it_was() {
 fn refreshing_completions_in(shell: Shell, presence_check: Option<PresenceCheck>) -> Resource {
     Resource::Command(Command {
         shell,
-        args: vec!["refresh-completions".to_owned()],
+        arguments: vec!["refresh-completions".to_owned()],
         presence_check,
     })
 }
@@ -936,7 +936,7 @@ fn refreshing_completions_in(shell: Shell, presence_check: Option<PresenceCheck>
 fn completions_are_ready(shell: Shell) -> PresenceCheck {
     PresenceCheck::CommandOutputContains {
         shell,
-        args: vec!["completions".to_owned(), "--status".to_owned()],
+        arguments: vec!["completions".to_owned(), "--status".to_owned()],
         contains: "ready".to_owned(),
     }
 }

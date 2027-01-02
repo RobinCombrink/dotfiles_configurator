@@ -434,7 +434,7 @@ fn notice_of_an_environment_change(converged: &[ChangeSetResource]) -> Option<No
 /// let declared = |argument: &str, shell: Shell| {
 ///     Resource::Command(Command {
 ///         shell,
-///         args: vec![argument.to_owned()],
+///         arguments: vec![argument.to_owned()],
 ///         presence_check: None,
 ///     })
 /// };
@@ -478,7 +478,7 @@ impl From<&Resource> for Invocation {
 /// # };
 /// let refresh = Resource::Command(Command {
 ///     shell: Shell::Bash,
-///     args: vec!["refresh-completions".to_owned()],
+///     arguments: vec!["refresh-completions".to_owned()],
 ///     presence_check: None,
 /// });
 /// assert_eq!(

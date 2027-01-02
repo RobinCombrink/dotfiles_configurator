@@ -41,7 +41,8 @@ pub enum PresenceCheck {
     )]
     CommandOutputContains {
         shell: Shell,
-        args: Vec<String>,
+        #[serde(rename = "args")]
+        arguments: Vec<String>,
         contains: String,
     },
 }
@@ -145,11 +146,15 @@ impl Display for PresenceCheck {
             PresenceCheck::CommandOnPath { command } => {
                 write!(formatter, "{command} is not on the path")
             }
-            PresenceCheck::CommandOutputContains { args, contains, .. } => {
+            PresenceCheck::CommandOutputContains {
+                arguments,
+                contains,
+                ..
+            } => {
                 write!(
                     formatter,
                     "the output of `{}` does not contain {contains:?}",
-                    args.join(" ")
+                    arguments.join(" ")
                 )
             }
         }

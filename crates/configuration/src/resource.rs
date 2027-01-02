@@ -1116,8 +1116,8 @@ pub struct ClaudeMcpServer {
     pub name: McpServerName,
     pub scope: McpScope,
     pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
+    #[serde(default, rename = "args")]
+    pub arguments: Vec<String>,
     #[serde(default)]
     pub environment: BTreeMap<String, String>,
 }
@@ -1197,20 +1197,21 @@ impl McpScope {
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub shell: Shell,
-    pub args: Vec<String>,
+    #[serde(rename = "args")]
+    pub arguments: Vec<String>,
     #[serde(default)]
     pub presence_check: Option<PresenceCheck>,
 }
 
 impl Command {
     pub fn rendered(&self) -> String {
-        self.args.join(" ")
+        self.arguments.join(" ")
     }
 
     pub fn shell_command(&self) -> ShellCommand<'_> {
         ShellCommand {
             shell: self.shell,
-            arguments: &self.args,
+            arguments: &self.arguments,
         }
     }
 }

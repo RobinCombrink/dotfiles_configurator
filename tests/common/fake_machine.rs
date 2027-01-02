@@ -1830,7 +1830,7 @@ fn claude_mcp_get_output(server: &ClaudeMcpServer) -> String {
          Type: stdio\n  Command: {}\n  Args: {}\n",
         server.name,
         server.command,
-        server.args.join(" ")
+        server.arguments.join(" ")
     );
 
     if !server.environment.is_empty() {

@@ -1494,9 +1494,9 @@ fn first_difference(
     // than printing it empty — the output for an http server carries no Command and no Args
     // line at all. Claude Code 2.1.278 on Windows 11.
     match field("Args") {
-        Some(registered) if registered == server.args.join(" ") => {}
+        Some(registered) if registered == server.arguments.join(" ") => {}
         Some(registered) => return Ok(Some(ServerDifference::OtherArguments(registered))),
-        None if server.args.is_empty() => {}
+        None if server.arguments.is_empty() => {}
         None => return Ok(Some(ServerDifference::NoArguments)),
     }
 

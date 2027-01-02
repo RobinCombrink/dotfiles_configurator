@@ -264,7 +264,7 @@ fn probe_server() -> ClaudeMcpServer {
         name: McpServerName::from("probe-server"),
         scope: McpScope::Local,
         command: "my-program".to_owned(),
-        args: vec!["start".to_owned(), "--port".to_owned(), "1234".to_owned()],
+        arguments: vec!["start".to_owned(), "--port".to_owned(), "1234".to_owned()],
         environment: BTreeMap::from([
             ("ALPHA".to_owned(), "one".to_owned()),
             ("BETA".to_owned(), "two".to_owned()),
@@ -295,7 +295,7 @@ fn a_registration_running_another_program_drifts_and_names_the_one_it_runs() {
 #[test]
 fn a_server_claude_starts_with_other_arguments_is_a_change_naming_the_ones_it_holds() {
     let declared = ClaudeMcpServer {
-        args: vec!["start".to_owned(), "--port".to_owned(), "9999".to_owned()],
+        arguments: vec!["start".to_owned(), "--port".to_owned(), "9999".to_owned()],
         ..probe_server()
     };
 
@@ -355,7 +355,7 @@ fn a_registration_reporting_no_arguments_for_a_server_declaring_some_names_that_
 #[test]
 fn a_registration_reporting_no_arguments_for_a_server_declaring_none_has_not_drifted() {
     let declared = ClaudeMcpServer {
-        args: Vec::new(),
+        arguments: Vec::new(),
         environment: BTreeMap::new(),
         ..probe_server()
     };

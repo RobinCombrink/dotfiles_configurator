@@ -16,7 +16,7 @@ const COMPLETIONS: &str = ".completions";
 fn command(argument: &str, presence_check: Option<PresenceCheck>) -> Resource {
     Resource::Command(Command {
         shell: Shell::Bash,
-        args: vec![argument.to_owned()],
+        arguments: vec![argument.to_owned()],
         presence_check,
     })
 }

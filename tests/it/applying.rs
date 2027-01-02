@@ -1120,7 +1120,7 @@ async fn a_command_without_a_presence_check_is_attempted_once_rather_than_on_eve
     let machine = FakeMachine::default();
     let refresh_completions = Resource::Command(Command {
         shell: Shell::Bash,
-        args: vec!["refresh-completions".to_owned()],
+        arguments: vec!["refresh-completions".to_owned()],
         presence_check: None,
     });
 

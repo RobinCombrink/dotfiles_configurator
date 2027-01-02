@@ -1060,12 +1060,12 @@ impl ReadMachine for LocalMachine<'_> {
             }
             PresenceCheck::CommandOutputContains {
                 shell,
-                args,
+                arguments,
                 contains,
             } => {
                 let command_line = CommandLine::from(ShellCommand {
                     shell: *shell,
-                    arguments: args,
+                    arguments,
                 });
                 let output = capture(
                     Path::new(command_line.program),

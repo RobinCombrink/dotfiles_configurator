@@ -87,12 +87,12 @@ fn one_entry_of_every_kind() -> Vec<Resource> {
             name: McpServerName::from("context7"),
             scope: McpScope::User,
             command: "context7".to_owned(),
-            args: vec!["start-mcp-server".to_owned()],
+            arguments: vec!["start-mcp-server".to_owned()],
             environment: BTreeMap::new(),
         })),
         Resource::Command(Command {
             shell: Shell::Bash,
-            args: vec!["refresh-completions".to_owned()],
+            arguments: vec!["refresh-completions".to_owned()],
             presence_check: None,
         }),
     ]
