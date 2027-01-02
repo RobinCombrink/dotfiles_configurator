@@ -32,6 +32,7 @@ mod pinned_source;
 mod planned_run;
 mod planning;
 mod prerequisites;
+mod process;
 mod process_of_its_own;
 mod reading;
 mod real_cargo;
