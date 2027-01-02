@@ -222,8 +222,8 @@ fn a_workspace_member_is_built_untracked_from_its_own_directory_of_the_workspace
             "--locked".to_owned(),
             "--no-track".to_owned(),
             "--root".to_owned(),
-            install
-                .staging_directory(&build_cache())
+            build_cache()
+                .join("dotfiles-staging-stop-gate")
                 .display()
                 .to_string(),
             "--path".to_owned(),
