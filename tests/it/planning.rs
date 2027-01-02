@@ -309,10 +309,18 @@ async fn a_released_binary_that_refuses_the_version_request_is_blocked_in_its_ow
 
     let change_set = planned_declaring(vec![released_binary("rg.exe", RIPGREP)], &machine).await;
 
-    let said = only_impediment(&change_set).to_string();
-    assert!(
-        said.contains("--version` failed, exited with 2: error: unexpected argument"),
-        "{said}"
+    let Impediment::ActualStateUnreadable(UnreadableReason::VersionRequestFailed {
+        failure, ..
+    }) = only_impediment(&change_set)
+    else {
+        panic!("{change_set}");
+    };
+    assert_eq!(
+        *failure,
+        FailedExit {
+            exited: Exited::Code(2),
+            standard_error: "error: unexpected argument".to_owned(),
+        }
     );
 }
 

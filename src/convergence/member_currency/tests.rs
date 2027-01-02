@@ -3,7 +3,7 @@ use {
     crate::machine::{Exited, FailedExit, workspace_reading::tests::an_empty_crates_fingerprint},
     git_names::Commit,
     git_reading::Presence,
-    member_currency::{Staleness, currency_of},
+    member_currency::{Staleness, UnreadableStamp, currency_of},
 };
 
 fn stop_gate() -> BinaryName {
@@ -38,10 +38,6 @@ fn copy_answering(binary: &BinaryName, asked: Result<&str, VersionReportFailure>
     )
 }
 
-fn lines_naming(drifts: &[BinaryDrift]) -> Vec<String> {
-    drifts.iter().map(BinaryDrift::to_string).collect()
-}
-
 #[test]
 fn a_workspace_crate_cargo_installed_from_content_the_dotfiles_repository_cannot_account_for_is_a_change()
  {
@@ -52,13 +48,21 @@ fn a_workspace_crate_cargo_installed_from_content_the_dotfiles_repository_cannot
 
     let drifts = binary_drifts(judging(copy, Resolution::Ours));
 
-    assert_eq!(
-        lines_naming(&drifts),
-        [format!(
-            "stop-gate is stale: it reports {NOT_IN_THIS_CLONE}, which this clone cannot answer \
-             for: {NOT_IN_THIS_CLONE} is not in this clone"
-        )]
-    );
+    let [
+        BinaryDrift {
+            binary,
+            copy:
+                CopyDrift::Stale(Staleness::UnreadableCommit {
+                    commit,
+                    failure: WorkspaceReadFailure::NotACommitHere { .. },
+                }),
+            shadowed_by: None,
+        },
+    ] = drifts.as_slice()
+    else {
+        panic!("{drifts:?}");
+    };
+    assert_eq!((binary, commit.as_str()), (&stop_gate(), NOT_IN_THIS_CLONE));
 }
 
 #[test]
@@ -87,23 +91,31 @@ fn a_workspace_crate_whose_binary_does_not_report_the_build_it_was_made_from_is_
 
 #[test]
 fn a_workspace_crate_whose_binary_refuses_the_version_request_is_a_change() {
-    let refused = VersionReportFailure::Refused(FailedExit {
+    let refused = FailedExit {
         exited: Exited::Code(2),
         standard_error: "error: unexpected argument".to_owned(),
-    });
-
-    let drifts = binary_drifts(judging(
-        copy_answering(&stop_gate(), Err(refused)),
-        Resolution::Ours,
-    ));
-
-    assert_eq!(
-        lines_naming(&drifts),
-        [
-            "stop-gate is stale: `--version` failed, exited with 2: error: unexpected argument"
-                .to_owned()
-        ]
+    };
+    let copy = copy_answering(
+        &stop_gate(),
+        Err(VersionReportFailure::Refused(refused.clone())),
     );
+
+    let drifts = binary_drifts(judging(copy, Resolution::Ours));
+
+    let [
+        BinaryDrift {
+            binary,
+            copy:
+                CopyDrift::Stale(Staleness::Unreadable(UnreadableStamp::RunFailed(
+                    VersionReportFailure::Refused(failed),
+                ))),
+            shadowed_by: None,
+        },
+    ] = drifts.as_slice()
+    else {
+        panic!("{drifts:?}");
+    };
+    assert_eq!((binary, failed), (&stop_gate(), &refused));
 }
 
 #[test]

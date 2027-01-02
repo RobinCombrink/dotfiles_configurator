@@ -7,7 +7,9 @@ use {
         fake_machine::FakeMachine,
     },
     configuration::Resource,
-    dotfiles_configurator::{convergence::ApplyOutcome, machine::ReadMachine, reporting::RunKind},
+    dotfiles_configurator::{
+        convergence::ApplyOutcome, ending::Convergence, machine::ReadMachine, reporting::RunKind,
+    },
 };
 
 async fn applied(
@@ -48,8 +50,10 @@ async fn a_run_that_finds_no_drift_is_still_written_down() {
     machine.install_application(&neovim());
     let reporting = Reporting::opening(RunKind::Apply);
 
-    applied(&machine, vec![declared_application("Neovim")], &reporting).await;
+    let outcome = applied(&machine, vec![declared_application("Neovim")], &reporting).await;
 
+    assert!(outcome.work.converged.is_empty(), "{outcome:?}");
+    assert_eq!(outcome.convergence(), Convergence::Converged);
     let logged = reporting.logged();
     assert!(logged.contains("reading application Neovim"), "{logged}");
 }
