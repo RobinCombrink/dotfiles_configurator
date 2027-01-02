@@ -1,5 +1,5 @@
 use {
-    crate::resource::Shell,
+    crate::{requirement::Requirement, resource::Shell},
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::{
@@ -93,6 +93,13 @@ pub enum Answer {
 }
 
 impl PresenceCheck {
+    pub(crate) fn requirement(&self) -> Option<Requirement> {
+        match self {
+            PresenceCheck::CommandOutputContains { shell, .. } => shell.requirement(),
+            PresenceCheck::PathExists { .. } | PresenceCheck::CommandOnPath { .. } => None,
+        }
+    }
+
     pub fn answered(&self, answer: &Answer) -> Option<AnsweringCandidate> {
         let (PresenceCheck::PathExists { paths }, Answer::Candidate(answering)) = (self, answer)
         else {

@@ -125,7 +125,7 @@ impl Resource {
         match self {
             Resource::Repository(_) => Vec::new(),
             Resource::Application(Application::Installer(installer)) => {
-                check_requirements(Some(&installer.presence_check))
+                installer.presence_check.requirement().into_iter().collect()
             }
             Resource::Application(Application::ReleasedBinary(_)) => Vec::new(),
             Resource::Package(Package::Winget(_)) => vec![Requirement::Tool(Tool::Winget)],
@@ -146,26 +146,15 @@ impl Resource {
             Resource::Registration(Registration::ClaudeMcpServer(_)) => {
                 vec![Requirement::Tool(Tool::Claude)]
             }
-            Resource::Command(command) => {
-                let mut requirements = check_requirements(command.presence_check.as_ref());
-                requirements.extend(shell_requirement(command.shell));
-                requirements
-            }
+            Resource::Command(command) => command
+                .presence_check
+                .as_ref()
+                .and_then(PresenceCheck::requirement)
+                .into_iter()
+                .chain(command.shell.requirement())
+                .collect(),
         }
     }
-}
-
-fn check_requirements(check: Option<&PresenceCheck>) -> Vec<Requirement> {
-    match check {
-        Some(PresenceCheck::CommandOutputContains { shell, .. }) => {
-            shell_requirement(*shell).into_iter().collect()
-        }
-        Some(_) | None => Vec::new(),
-    }
-}
-
-fn shell_requirement(shell: Shell) -> Option<Requirement> {
-    shell.tool().map(Requirement::Tool)
 }
 
 impl Display for Resource {
@@ -1242,6 +1231,10 @@ impl Shell {
             Shell::Wsl => Some(Tool::Wsl),
             Shell::CommandPrompt => None,
         }
+    }
+
+    pub(crate) fn requirement(self) -> Option<Requirement> {
+        self.tool().map(Requirement::Tool)
     }
 
     pub fn program(self) -> &'static str {
