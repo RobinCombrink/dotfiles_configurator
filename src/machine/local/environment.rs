@@ -8,11 +8,12 @@ use {
 };
 #[cfg(target_family = "windows")]
 use {
-    crate::machine::environment_reading::{
-        RegistryKey, RegistryValueName, carrying, entries_of, fronting,
+    crate::machine::{
+        environment_reading::{RegistryKey, RegistryValueName, carrying, entries_of, fronting},
+        local::wide::wide,
     },
     anyhow::Context,
-    std::{iter::once, path::PathBuf, ptr, sync::Arc},
+    std::{ffi::OsStr, path::PathBuf, ptr, sync::Arc},
     windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type, Value},
     windows_sys::Win32::{
         System::Environment::ExpandEnvironmentStringsW,
@@ -258,7 +259,7 @@ fn stored(key: &Key, name: &str) -> windows_registry::Result<Option<Value>> {
 // ADR 0029
 #[cfg(target_family = "windows")]
 fn expanded(entry: &str) -> String {
-    let source: Vec<u16> = entry.encode_utf16().chain(once(0)).collect();
+    let source = wide(OsStr::new(entry));
 
     // SAFETY: source is NUL-terminated and outlives the call. A null destination with a zero
     // size is the documented form that asks only for the length it would need.
@@ -280,7 +281,7 @@ fn expanded(entry: &str) -> String {
 
 #[cfg(target_family = "windows")]
 fn broadcast_environment_change() {
-    let key: Vec<u16> = USER_ENVIRONMENT.encode_utf16().chain(once(0)).collect();
+    let key = wide(OsStr::new(USER_ENVIRONMENT));
 
     // SAFETY: key is NUL-terminated and outlives the call, which the timeout bounds. The
     // result is not read, so a null pointer is passed for it.

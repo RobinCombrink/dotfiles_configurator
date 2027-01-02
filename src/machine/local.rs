@@ -73,6 +73,8 @@ pub mod git;
 pub mod member_build;
 #[cfg(target_family = "windows")]
 pub mod privileges;
+#[cfg(target_family = "windows")]
+mod wide;
 pub mod workspace;
 
 const SILENCE_ENDING_A_DOWNLOAD: Duration = Duration::from_secs(60);
@@ -864,15 +866,15 @@ fn sweep(superseded_images: &[Result<PathBuf, FileReadFailure>], report: &RunRep
     }
 }
 
+fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
+    persisted_file::read_if_present(path).map_err(|error| FileReadFailure::of(path, error))
+}
+
 fn git_arguments(directory: &Path, arguments: &[&str]) -> Vec<String> {
     ["-C".to_owned(), directory.display().to_string()]
         .into_iter()
         .chain(arguments.iter().map(|argument| (*argument).to_owned()))
         .collect()
-}
-
-fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
-    persisted_file::read_if_present(path).map_err(|error| FileReadFailure::of(path, error))
 }
 
 fn program_is_on_path(program: &str) -> bool {

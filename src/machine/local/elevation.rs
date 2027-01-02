@@ -9,13 +9,11 @@ use {
 };
 #[cfg(target_family = "windows")]
 use {
-    crate::machine::{Answered, Elevation, Exited},
+    crate::machine::{Answered, Elevation, Exited, local::wide::wide},
     std::{
         env,
         ffi::OsStr,
-        iter::once,
         os::windows::{
-            ffi::OsStrExt,
             fs::OpenOptionsExt,
             io::{AsRawHandle, FromRawHandle, OwnedHandle},
         },
@@ -249,11 +247,6 @@ fn quoted(argument: &str) -> String {
     quoted.push_str(&"\\".repeat(backslashes * 2));
     quoted.push('"');
     quoted
-}
-
-#[cfg(target_family = "windows")]
-fn wide(text: &OsStr) -> Vec<u16> {
-    text.encode_wide().chain(once(0)).collect()
 }
 
 #[cfg(target_family = "windows")]
