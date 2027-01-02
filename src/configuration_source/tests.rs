@@ -1182,7 +1182,7 @@ async fn a_run_writes_a_version_2_manifest_naming_the_labels_it_was_given() {
             serde_json::json!({
                 "version": 2,
                 "labels": named,
-                "configuration_sources": [source.to_string()],
+                "configuration_sources": [format!("local:{}", checkout.join("config").display())],
                 "repositories_root": REPOSITORIES_ROOT,
                 "estates": ["personal"],
                 "slots_per_bank": 3
