@@ -3,10 +3,10 @@ use {
         convergence::{Change, Obstacle, SourceReadings, search_path_directory, symlink_location},
         desired_state::{ChangeSetResource, ResolvedResource, WorkspaceMember},
         machine::{
-            CargoInstall, DartInstall, DotnetToolUpdate, Downloaded, FvmCommand, MemberInstall,
-            Placement, PrivilegeRefusal, Removal, UnmovedProgram, UnmovedPrograms, UvCommand,
-            UvObstacle, WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
-            release_reading::{NoReleaseSeen, ReleaseAsset, ReleaseReading},
+            CargoInstall, DartInstall, DotnetToolUpdate, Downloaded, FvmCommand, InstallerDownload,
+            MemberInstall, Placement, PrivilegeRefusal, Removal, UnmovedProgram, UnmovedPrograms,
+            UvCommand, UvObstacle, WingetCommand, WingetObstacle, WorkspaceSource, WriteMachine,
+            release_reading::{NoReleaseSeen, ReleaseReading},
             workspace_reading::MemberReading,
         },
     },
@@ -192,22 +192,31 @@ impl Fetched {
     }
 }
 
-fn resolved_release_asset<'readings>(
+fn resolved_download(
     installer: &Installer,
-    readings: &'readings SourceReadings,
-) -> Result<Option<&'readings ReleaseAsset>> {
-    let ApplicationSource::GitHubRelease {
-        owner,
-        repository,
-        asset,
-    } = &installer.source
-    else {
-        return Ok(None);
-    };
-
-    let repository = GitHubRepository {
-        owner: owner.clone(),
-        repository: repository.clone(),
+    readings: &SourceReadings,
+) -> Result<InstallerDownload> {
+    let (repository, asset) = match &installer.source {
+        ApplicationSource::Uri {
+            uri,
+            installer_file_name,
+        } => {
+            return Ok(InstallerDownload {
+                url: uri.clone(),
+                file_name: installer_file_name.clone(),
+            });
+        }
+        ApplicationSource::GitHubRelease {
+            owner,
+            repository,
+            asset,
+        } => (
+            GitHubRepository {
+                owner: owner.clone(),
+                repository: repository.clone(),
+            },
+            asset,
+        ),
     };
     let released = readings
         .release_of(&repository)
@@ -217,7 +226,10 @@ fn resolved_release_asset<'readings>(
         .asset_matching(asset)
         .with_context(|| format!("Could not install {}", installer.name))?;
 
-    Ok(Some(matched))
+    Ok(InstallerDownload {
+        url: matched.download_url.clone(),
+        file_name: matched.name.clone(),
+    })
 }
 
 async fn download_installer(
@@ -225,9 +237,9 @@ async fn download_installer(
     machine: &impl WriteMachine,
     readings: &SourceReadings,
 ) -> Result<Downloaded<Installer>> {
-    let release_asset = resolved_release_asset(installer, readings)?;
+    let download = resolved_download(installer, readings)?;
     machine
-        .download_installer(installer, release_asset)
+        .download_installer(installer, &download)
         .await
         .with_context(|| format!("Could not install {}", installer.name))
 }

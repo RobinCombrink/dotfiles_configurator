@@ -4,11 +4,11 @@ use {
         machine::{
             CargoInstall, CommandLine, CommandOutput, ContentDigest, DartBundleInUse, DartInstall,
             DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch, ElevatedWork, Elevation,
-            Exited, FailedExit, FileReadFailure, FvmCommand, MemberInstall, OsError,
-            PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation,
-            ReadMachine, RecordUntracking, SUPERSEDED_EXTENSION, Tool, UnmovedProgram,
-            UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE, VersionReportFailure,
-            WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            Exited, FailedExit, FileReadFailure, FvmCommand, InstallerDownload, MemberInstall,
+            OsError, PackageCommand, Placement, PrivilegeRefusal, ProgramStartFailure,
+            ReadInvocation, ReadMachine, RecordUntracking, SUPERSEDED_EXTENSION, Tool,
+            UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle, VERSION_REPORT_DEADLINE,
+            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             claude_mcp::{self, Removal},
@@ -37,9 +37,9 @@ use {
     },
     clock::{Clock, Deadline, SystemClock},
     configuration::{
-        ApplicationSource, ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage,
-        GitHubRepository, Installer, Migration, PackageName, ReleasedBinary, RepositoryClone,
-        ShellCommand, VariableName, VariableValue,
+        ArchiveEntry, ClaudeMcpServer, CrateVersion, DartPackage, GitHubRepository, Installer,
+        Migration, PackageName, ReleasedBinary, RepositoryClone, ShellCommand, VariableName,
+        VariableValue,
     },
     estates::ReadAnswer,
     futures::StreamExt,
@@ -1369,26 +1369,9 @@ impl WriteMachine for LocalMachine<'_> {
     async fn download_installer(
         &self,
         installer: &Installer,
-        release_asset: Option<&ReleaseAsset>,
+        download: &InstallerDownload,
     ) -> Result<Downloaded<Installer>> {
-        let (url, file_name) = match (&installer.source, release_asset) {
-            (
-                ApplicationSource::Uri {
-                    uri,
-                    installer_file_name,
-                },
-                _,
-            ) => (uri.clone(), installer_file_name.clone()),
-            (ApplicationSource::GitHubRelease { .. }, Some(asset)) => {
-                (asset.download_url.clone(), asset.name.clone())
-            }
-            (ApplicationSource::GitHubRelease { .. }, None) => bail!(
-                "{} could not be installed: its release asset was not read",
-                installer.name
-            ),
-        };
-
-        let file = self.download(&url, &file_name).await?;
+        let file = self.download(&download.url, &download.file_name).await?;
         Ok(Downloaded::fetched(installer.clone(), file))
     }
 

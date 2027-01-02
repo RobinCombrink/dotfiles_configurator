@@ -30,6 +30,7 @@ use {
         time::Duration,
     },
     tempfile::TempDir,
+    url::Url,
 };
 
 pub mod build_cache;
@@ -236,6 +237,12 @@ pub enum HeadUnread {
     Unreadable(String),
     #[error("GitHub could not be asked: {0}")]
     Unasked(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallerDownload {
+    pub url: Url,
+    pub file_name: String,
 }
 
 #[derive(Debug)]
@@ -564,7 +571,7 @@ pub trait WriteMachine: ReadMachine {
     fn download_installer(
         &self,
         installer: &configuration::Installer,
-        release_asset: Option<&release_reading::ReleaseAsset>,
+        download: &InstallerDownload,
     ) -> impl std::future::Future<Output = Result<Downloaded<configuration::Installer>>>;
 
     fn install_application(

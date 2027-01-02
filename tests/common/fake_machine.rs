@@ -16,10 +16,11 @@ use {
             Answered, Batched, CargoInstall, CommandOutput, ContentDigest, DartBundleInUse,
             DartInstall, DotnetToolUpdate, Downloaded, DownloadedFile, ElevatedBatch,
             ElevatedOutcome, ElevatedWork, Elevation, Exited, FailedExit, FileReadFailure,
-            FvmCommand, HeadUnread, MemberInstall, OsError, PackageCommand, Placement,
-            PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine, RecordUntracking,
-            Removal, SourceHead, UnmovedProgram, UnmovedPrograms, UvCommand, UvObstacle,
-            VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild, WriteMachine,
+            FvmCommand, HeadUnread, InstallerDownload, MemberInstall, OsError, PackageCommand,
+            Placement, PrivilegeRefusal, ProgramStartFailure, ReadInvocation, ReadMachine,
+            RecordUntracking, Removal, SourceHead, UnmovedProgram, UnmovedPrograms, UvCommand,
+            UvObstacle, VersionReportFailure, WingetCommand, WingetObstacle, WorkspaceBuild,
+            WriteMachine,
             build_cache::KeptBuilds,
             build_reading::{BuiltMember, WorkspaceBuilt},
             clone_fetching::{FetchFailure, FetchFailureCause, FetchOutcome},
@@ -138,6 +139,7 @@ struct MachineState {
     sign_ins: BTreeMap<String, SignInStanding>,
     unassessable_sign_ins: BTreeSet<String>,
     gh_installs: Vec<PathBuf>,
+    installers_downloaded: Vec<InstallerDownload>,
     scripted_sign_ins: std::collections::VecDeque<ScriptedSignIn>,
     sign_in_attempts: Vec<std::time::Duration>,
     sign_in_checks: Vec<estates::Account>,
@@ -162,6 +164,7 @@ struct MachineState {
     winget_sources_fail_to_update: bool,
     links_refused_for_want_of_a_privilege: bool,
     installers_demanding_elevation: BTreeSet<ApplicationName>,
+    installers_awaiting_elevation: BTreeMap<PathBuf, ApplicationName>,
     elevated: bool,
     elevation_declined: bool,
     elevated_batch_unrunnable: bool,
@@ -643,13 +646,11 @@ impl FakeMachine {
                 ElevatedOutcome::Converged
             }
             ElevatedWork::Installer { installer_path, .. } => {
-                let name = ApplicationName::from(
-                    installer_path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .as_ref(),
-                );
+                let name = state
+                    .installers_awaiting_elevation
+                    .get(installer_path)
+                    .expect("only an installer refused for want of elevation is elevated")
+                    .clone();
                 state.install_attempts.push(name.clone());
                 if state.failing_applications.contains(&name) {
                     return ElevatedOutcome::Failed {
@@ -1120,6 +1121,10 @@ impl FakeMachine {
 
     pub fn sign_in_checks(&self) -> Vec<estates::Account> {
         self.state.borrow().sign_in_checks.clone()
+    }
+
+    pub fn installers_downloaded(&self) -> Vec<InstallerDownload> {
+        self.state.borrow().installers_downloaded.clone()
     }
 
     pub fn gh_installs(&self) -> Vec<PathBuf> {
@@ -1733,6 +1738,7 @@ impl FakeMachine {
             winget_sources_fail_to_update,
             links_refused_for_want_of_a_privilege,
             installers_demanding_elevation,
+            installers_awaiting_elevation: _,
             elevated,
             elevation_declined,
             elevated_batch_unrunnable,
@@ -1744,6 +1750,7 @@ impl FakeMachine {
             most_fetches_running: _,
             sign_ins,
             gh_installs: _,
+            installers_downloaded: _,
             scripted_sign_ins: _,
             unassessable_sign_ins: _,
             sign_in_attempts: _,
@@ -2780,16 +2787,20 @@ impl WriteMachine for FakeMachine {
     async fn download_installer(
         &self,
         installer: &Installer,
-        _release_asset: Option<&ReleaseAsset>,
+        download: &InstallerDownload,
     ) -> Result<Downloaded<Installer>> {
         let name = installer.name.to_string();
         self.working(format!("download {name}"), || {
             if self.state.borrow().failing_downloads.contains(&name) {
                 bail!("the download of {name} was cut off");
             }
+            self.state
+                .borrow_mut()
+                .installers_downloaded
+                .push(download.clone());
             Ok(Downloaded::fetched(
                 installer.clone(),
-                DownloadedFile::in_a_folder_of_its_own(&name)?,
+                DownloadedFile::in_a_folder_of_its_own(&download.file_name)?,
             ))
         })
         .await
@@ -2812,6 +2823,10 @@ impl WriteMachine for FakeMachine {
                     .map(|()| Placement::Placed);
             }
 
+            self.state
+                .borrow_mut()
+                .installers_awaiting_elevation
+                .insert(downloaded.path().to_path_buf(), installer.name.clone());
             Ok(refused(
                 ElevatedWork::Installer {
                     installer_path: downloaded.path().to_path_buf(),

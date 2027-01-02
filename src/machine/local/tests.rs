@@ -8,8 +8,8 @@ use {
     chrono::DateTime,
     clock::FakeClock,
     configuration::{
-        ApplicationName, CargoPackage, CargoSource, Package, PresenceCheck, Resource, Shell,
-        Version,
+        ApplicationName, ApplicationSource, CargoPackage, CargoSource, Package, PresenceCheck,
+        Resource, Shell, Version,
     },
     proptest::prelude::*,
     tokio::io::AsyncReadExt,

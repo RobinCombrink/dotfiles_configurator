@@ -22,6 +22,7 @@ mod elevating;
 mod fetched_workspaces;
 mod flutter_sdk;
 mod fresh_clone;
+mod installer_download;
 mod lanes;
 mod machine_manifest;
 mod member_build;
