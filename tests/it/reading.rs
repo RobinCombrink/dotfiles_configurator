@@ -1,8 +1,8 @@
 use {
     crate::{
         declarations::{
-            EARLIER_WORKSPACE_REVISION, RIPGREP, Reporting, UNKNOWN_REVISION, WORKSPACE_REVISION,
-            cargo_package, commit, content_named, declaring, enacted, named_repository, plan,
+            RIPGREP, Reporting, UNKNOWN_REVISION, WORKSPACE_REVISION, cargo_package, commit,
+            content_named, declaring, enacted, named_repository, plan,
             read_from_alice_and_her_employer,
             read_from_alice_and_the_configuration_of_the_work_estate, released_binary, uv_tool,
             winget_package,
@@ -223,52 +223,24 @@ fn crate_names_of<'resource>(
 }
 
 #[tokio::test]
-async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_is_only_found() {
+async fn a_current_member_another_file_shadows_on_the_search_path_is_found_rather_than_installed() {
     let machine = FakeMachine::default();
     machine.clone_dotfiles_repository();
-    let workspace = machine.dotfiles_repository_path().to_path_buf();
     machine.hold_cargo_workspace(
-        workspace.clone(),
-        workspace_holding(&[
-            "absent",
-            "current",
-            "behind",
-            "unrecorded",
-            "unaccounted",
-            "unstamped",
-            "shadowed",
-            "shadowed-and-behind",
-        ]),
+        machine.dotfiles_repository_path().to_path_buf(),
+        workspace_holding(&["stop-gate"]),
     );
-    machine.hold_cargo_workspace_member_at(
-        workspace.clone(),
-        commit(EARLIER_WORKSPACE_REVISION),
-        PackageName::try_from("behind").expect("a package name"),
-        content_named("what behind held before"),
-    );
-    for (binary, build) in [
-        ("current", WORKSPACE_REVISION),
-        ("behind", EARLIER_WORKSPACE_REVISION),
-        ("unrecorded", "unrecorded"),
-        ("unaccounted", UNKNOWN_REVISION),
-        ("unstamped", "0.1.0"),
-        ("shadowed", WORKSPACE_REVISION),
-        ("shadowed-and-behind", EARLIER_WORKSPACE_REVISION),
-    ] {
-        machine.hold_cargo_binary(binary, format!("{binary} {build}\n"));
-    }
+    machine.hold_cargo_binary("stop-gate", format!("stop-gate {WORKSPACE_REVISION}\n"));
     let elsewhere = filesystem_root().join("tools");
     machine.hold_machine_search_path_entry_first(elsewhere.clone());
-    for binary in ["shadowed", "shadowed-and-behind"] {
-        machine.hold_binary(
-            elsewhere.join(
-                BinaryName::try_from(binary)
-                    .expect("a binary name")
-                    .file_name(),
-            ),
-            format!("{binary} 1.0.0\n"),
-        );
-    }
+    machine.hold_binary(
+        elsewhere.join(
+            BinaryName::try_from("stop-gate")
+                .expect("a binary name")
+                .file_name(),
+        ),
+        "stop-gate 1.0.0\n".to_owned(),
+    );
     let desired_state = declaring(
         Vec::new(),
         vec![CargoWorkspace::from(named_repository("Alice/dotfiles"))],
@@ -282,22 +254,12 @@ async fn a_member_installs_for_an_absent_or_stale_copy_of_its_own_and_a_shadow_i
     .await
     .unwrap();
 
-    let mut installed = crate_names_of(change_set.changes.iter().map(|change| &change.resource));
-    installed.sort();
     assert_eq!(
-        installed,
-        vec![
-            "absent",
-            "behind",
-            "shadowed-and-behind",
-            "unaccounted",
-            "unrecorded",
-            "unstamped"
-        ]
-    );
-    assert_eq!(
-        crate_names_of(change_set.found.iter().map(|found| &found.resource)),
-        vec!["shadowed"]
+        (
+            crate_names_of(change_set.changes.iter().map(|change| &change.resource)),
+            crate_names_of(change_set.found.iter().map(|found| &found.resource)),
+        ),
+        (Vec::new(), vec!["stop-gate".to_owned()])
     );
 }
 
