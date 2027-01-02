@@ -89,12 +89,19 @@ async fn a_file_whose_content_the_response_omits_is_refused_by_name_rather_than_
         .expect("the listing is read");
 
     assert_eq!(contents.len(), 25);
-    let refused: Vec<String> = contents
+    let refused: Vec<NoContent> = contents
         .into_iter()
-        .filter_map(|content| content.err().map(|refusal| refusal.to_string()))
+        .filter_map(|content| content.err()?.downcast().ok())
         .collect();
     assert_eq!(refused.len(), 25);
-    assert!(refused[0].contains("cli/cli/docs/README.md"), "{refused:?}");
+    assert_eq!(
+        refused[0],
+        NoContent {
+            repository: gh_repository(),
+            path: "docs/README.md".to_owned(),
+            kind: "file".to_owned(),
+        }
+    );
 }
 
 #[test]

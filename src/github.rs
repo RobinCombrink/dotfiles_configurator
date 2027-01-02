@@ -1,6 +1,6 @@
 use {
     crate::{configuration_source::EnvironmentFailure, machine::HeadUnread},
-    anyhow::{Result, anyhow},
+    anyhow::Result,
     configuration::{GitCommit, GitHubRepository},
     octocrab::{Octocrab, models::repos::Content},
     serde::Deserialize,
@@ -93,17 +93,26 @@ pub async fn get_file_contents(
     Ok(contents
         .items
         .iter()
-        .map(|item| decoded_content_of(item, repository))
+        .map(|item| Ok(decoded_content_of(item, repository)?))
         .collect())
 }
 
-fn decoded_content_of(item: &Content, repository: &GitHubRepository) -> Result<String> {
-    item.decoded_content().ok_or_else(|| {
-        anyhow!(
-            "Could not read {}: GitHub reported it as a {} and carried no content for it",
-            repository.path_named(&item.path),
-            item.r#type
-        )
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "Could not read {}: GitHub reported it as a {kind} and carried no content for it",
+    repository.path_named(path)
+)]
+struct NoContent {
+    repository: GitHubRepository,
+    path: String,
+    kind: String,
+}
+
+fn decoded_content_of(item: &Content, repository: &GitHubRepository) -> Result<String, NoContent> {
+    item.decoded_content().ok_or_else(|| NoContent {
+        repository: repository.clone(),
+        path: item.path.clone(),
+        kind: item.r#type.clone(),
     })
 }
 
