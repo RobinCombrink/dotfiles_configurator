@@ -223,6 +223,15 @@ impl From<EntryOutcome> for Ending {
 }
 
 impl Ending {
+    fn is_converged(&self) -> bool {
+        match self {
+            Ending::Converged => true,
+            Ending::Failed(_) | Ending::Held(_) | Ending::Blocked(_) | Ending::DidNotTake(_) => {
+                false
+            }
+        }
+    }
+
     fn reason(&self) -> Option<&str> {
         match self {
             Ending::Converged => None,
@@ -408,10 +417,13 @@ impl Board {
     }
 
     fn did_not_take(&mut self, entry: &Entry, reason: String, at: Instant) -> &Row {
-        let converged = self
-            .rows
-            .iter()
-            .rposition(|row| row.entry == *entry && matches_converged(row.ending.as_ref()));
+        let converged = self.rows.iter().rposition(|row| {
+            row.entry == *entry
+                && row
+                    .ending
+                    .as_ref()
+                    .is_some_and(|(ending, _)| ending.is_converged())
+        });
         let Some(position) = converged else {
             return self.ended(entry, Ending::DidNotTake(reason), at);
         };
@@ -443,17 +455,6 @@ impl Board {
             }
         }
         Some(written)
-    }
-}
-
-fn matches_converged(ending: Option<&(Ending, Instant)>) -> bool {
-    match ending {
-        Some((Ending::Converged, _)) => true,
-        Some((
-            Ending::Failed(_) | Ending::Held(_) | Ending::Blocked(_) | Ending::DidNotTake(_),
-            _,
-        ))
-        | None => false,
     }
 }
 
