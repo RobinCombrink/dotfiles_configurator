@@ -11,5 +11,8 @@ cargo-names = { path = "../cargo-names" }
 cargo-workspace = { path = "../cargo-workspace", features = ["at-commit"] }
 git-names = { path = "../../shared/git-names" }
 
+[dev-dependencies]
+seeding = { path = "../../shared/seeding" }
+
 [lints]
 workspace = true

@@ -499,6 +499,7 @@ dependencies = [
  "proptest",
  "regex",
  "schemars",
+ "seeding",
  "semver",
  "serde",
  "serde_json",
@@ -2636,6 +2637,7 @@ dependencies = [
  "cargo-names",
  "cargo-workspace",
  "git-names",
+ "seeding",
 ]
 
 [[package]]

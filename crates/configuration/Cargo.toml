@@ -24,6 +24,7 @@ url = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 proptest.workspace = true
 regex.workspace = true
+seeding = { path = "../../shared/seeding" }
 
 [lints]
 workspace = true
