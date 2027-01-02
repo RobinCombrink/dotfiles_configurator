@@ -10,7 +10,7 @@ use {
         reporting::RunReport,
     },
     apply::Handled,
-    assess::{ServerDifference, WantedVersion},
+    assess::ServerDifference,
     attribution::{Decided, DeclaredClone, UnreadClone, decided, unclaimed_binaries},
     cargo_listing::InstalledFrom,
     configuration::{
@@ -35,6 +35,7 @@ pub mod member_currency;
 mod obstacle;
 pub mod resolve;
 pub mod source_reading;
+mod version_drift;
 pub mod withdrawal;
 
 pub use {
@@ -45,6 +46,7 @@ pub use {
     obstacle::{HeldReason, Obstacle},
     resolve::{Resolution, resolve},
     source_reading::{ReadSource, SourceReading, UnreadableReason},
+    version_drift::{VersionDrift, newer_of},
     withdrawal::{UndecidedRemoval, Withdrawal, dangling_links},
 };
 
@@ -55,6 +57,16 @@ pub enum Assessment {
     Found(Finding),
     Drifted(DriftReason),
     Unassessable(Impediment),
+}
+
+impl From<Result<Option<DriftReason>, Impediment>> for Assessment {
+    fn from(read: Result<Option<DriftReason>, Impediment>) -> Self {
+        match read {
+            Ok(None) => Assessment::Converged,
+            Ok(Some(drift)) => Assessment::Drifted(drift),
+            Err(impediment) => Assessment::Unassessable(impediment),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,38 +138,13 @@ pub enum DriftReason {
         repository: GitHubRepository,
         released: Version,
     },
-    WingetHoldsNothing,
-    WingetOffersNewer {
-        installed: String,
-        offered: WingetVersion,
+    Winget(VersionDrift<WingetVersion>),
+    Uv {
+        drift: VersionDrift<UvToolVersion>,
+        held_pinned: bool,
     },
-    WingetAtAnotherVersion {
-        installed: String,
-        declared: WingetVersion,
-    },
-    UvHoldsNothing,
-    UvAtAnotherVersion {
-        installed: UvToolVersion,
-        declared: UvToolVersion,
-    },
-    UvBehindNewest {
-        installed: UvToolVersion,
-        newest: UvToolVersion,
-    },
-    DotnetHoldsNothing,
-    DotnetAtAnotherVersion {
-        installed: DotnetToolVersion,
-        declared: DotnetToolVersion,
-    },
-    DotnetBehindNewest {
-        installed: DotnetToolVersion,
-        newest: DotnetToolVersion,
-    },
-    CargoHoldsNothing,
-    CargoAtAnotherVersion {
-        installed: CrateVersion,
-        wanted: WantedVersion,
-    },
+    Dotnet(VersionDrift<DotnetToolVersion>),
+    Cargo(VersionDrift<CrateVersion>),
     CargoInstalledFrom(InstalledFrom),
     Dart(DartDrift),
     Flutter(FlutterDrift),
@@ -229,52 +216,10 @@ impl Display for DriftReason {
                 formatter,
                 "{installed} is installed, and the latest release of {repository} is {released}"
             ),
-            DriftReason::WingetHoldsNothing => {
-                formatter.write_str("winget reports it as not installed")
-            }
-            DriftReason::WingetOffersNewer { installed, offered } => {
-                write!(
-                    formatter,
-                    "{installed} is installed, and winget offers {offered}"
-                )
-            }
-            DriftReason::WingetAtAnotherVersion {
-                installed,
-                declared,
-            } => write!(
-                formatter,
-                "{installed} is installed, and the version declared is {declared}"
-            ),
-            DriftReason::UvHoldsNothing => formatter.write_str("uv has not installed it"),
-            DriftReason::UvAtAnotherVersion {
-                installed,
-                declared,
-            } => write!(
-                formatter,
-                "{installed} is installed, and the version declared is {declared}"
-            ),
-            DriftReason::UvBehindNewest { installed, newest } => write!(
-                formatter,
-                "{installed} is installed, and the newest version that resolves is {newest}"
-            ),
-            DriftReason::DotnetHoldsNothing => {
-                formatter.write_str("dotnet has not installed it as a global tool")
-            }
-            DriftReason::DotnetAtAnotherVersion {
-                installed,
-                declared,
-            } => write!(
-                formatter,
-                "{installed} is installed, and the version declared is {declared}"
-            ),
-            DriftReason::DotnetBehindNewest { installed, newest } => write!(
-                formatter,
-                "{installed} is installed, and the newest version NuGet publishes is {newest}"
-            ),
-            DriftReason::CargoHoldsNothing => formatter.write_str("cargo has not installed it"),
-            DriftReason::CargoAtAnotherVersion { installed, wanted } => {
-                write!(formatter, "{installed} is installed, and {wanted}")
-            }
+            DriftReason::Winget(drift) => Display::fmt(drift, formatter),
+            DriftReason::Uv { drift, .. } => Display::fmt(drift, formatter),
+            DriftReason::Dotnet(drift) => Display::fmt(drift, formatter),
+            DriftReason::Cargo(drift) => Display::fmt(drift, formatter),
             DriftReason::CargoInstalledFrom(installed_from) => {
                 write!(formatter, "installed from {installed_from}")
             }

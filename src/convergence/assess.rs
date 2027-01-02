@@ -4,11 +4,11 @@ use {
     crate::{
         convergence::{
             Assessment, DriftReason, Finding, Impediment, ReadSource, SourceReading,
-            UnreadableReason,
+            UnreadableReason, VersionDrift,
             cargo_listing::{InstalledFrom, installed_crates},
             marked_folders::MarkedFolders,
             member_currency::{OwnCopies, OwnCopy, judged, own_copies_of, resolution_of},
-            search_path_directory, symlink_location,
+            newer_of, search_path_directory, symlink_location,
         },
         currency::{own_release, own_release_repository},
         desired_state::{ChangeSetResource, DesiredState, ResolvedResource, WorkspaceMember},
@@ -594,50 +594,31 @@ fn listed_dotnet_tool(
     }
 }
 
-fn assess_dotnet_tool(package: &DotnetToolPackage, readings: &SourceReadings) -> Assessment {
-    let installed = match readings.installed_dotnet_tool(&package.id) {
-        Ok(Some(installed)) => installed,
-        Ok(None) => return Assessment::Drifted(DriftReason::DotnetHoldsNothing),
-        Err(impediment) => return Assessment::Unassessable(impediment),
-    };
-
-    match &package.version {
-        PackageCurrency::Exactly(declared) if installed == *declared => Assessment::Converged,
-        PackageCurrency::Exactly(declared) => {
-            Assessment::Drifted(DriftReason::DotnetAtAnotherVersion {
-                installed,
-                declared: declared.clone(),
-            })
-        }
-        PackageCurrency::Latest => match readings.newest_dotnet_tool(&package.id) {
-            Ok(newest) if installed < *newest => {
-                Assessment::Drifted(DriftReason::DotnetBehindNewest {
-                    installed,
-                    newest: newest.clone(),
-                })
-            }
-            Ok(_) => Assessment::Converged,
-            Err(impediment) => Assessment::Unassessable(impediment),
+fn drift_of_dotnet_tool(
+    package: &DotnetToolPackage,
+    readings: &SourceReadings,
+) -> Result<Option<DriftReason>, Impediment> {
+    let drift = VersionDrift::between(
+        &package.version,
+        readings.installed_dotnet_tool(&package.id)?,
+        |installed| {
+            readings
+                .newest_dotnet_tool(&package.id)
+                .map(|newest| newer_of(installed, newest))
         },
-    }
+    )?;
+    Ok(drift.map(DriftReason::Dotnet))
 }
 
 // ADR 0061
-fn assess_flutter_sdk(
+fn drift_of_flutter_sdk(
     package: &FlutterSdkPackage,
     machine: &impl ReadMachine,
     readings: &SourceReadings,
-) -> Assessment {
-    let drift = readings.wanted_flutter(package).and_then(|wanted| {
-        readings
-            .flutter_in_use(machine)
-            .map(|in_use| wanted.drift_of(in_use))
-    });
-    match drift {
-        Ok(None) => Assessment::Converged,
-        Ok(Some(drift)) => Assessment::Drifted(DriftReason::Flutter(drift)),
-        Err(impediment) => Assessment::Unassessable(impediment),
-    }
+) -> Result<Option<DriftReason>, Impediment> {
+    let wanted = readings.wanted_flutter(package)?;
+    let in_use = readings.flutter_in_use(machine)?;
+    Ok(wanted.drift_of(in_use).map(DriftReason::Flutter))
 }
 
 pub fn assess(
@@ -695,16 +676,20 @@ fn assess_declared(
             assess_released_binary(binary, machine, readings)
         }
         Resource::Package(Package::Winget(package)) => {
-            assess_winget_package(package, machine, readings)
+            drift_of_winget_package(package, machine, readings).into()
         }
-        Resource::Package(Package::UvTool(package)) => assess_uv_tool(package, readings),
-        Resource::Package(Package::DotnetTool(package)) => assess_dotnet_tool(package, readings),
+        Resource::Package(Package::UvTool(package)) => drift_of_uv_tool(package, readings).into(),
+        Resource::Package(Package::DotnetTool(package)) => {
+            drift_of_dotnet_tool(package, readings).into()
+        }
         Resource::Package(Package::Dart(package)) => {
             assess_dart_package(package, machine, readings)
         }
-        Resource::Package(Package::Fvm(package)) => assess_flutter_sdk(package, machine, readings),
+        Resource::Package(Package::Fvm(package)) => {
+            drift_of_flutter_sdk(package, machine, readings).into()
+        }
         Resource::Package(Package::Cargo(package)) => {
-            assess_declared_cargo_package(package, machine, readings)
+            drift_of_cargo_package(package, machine, readings).into()
         }
         Resource::EnvironmentVariable(EnvironmentVariable::Variable(variable)) => {
             assess_variable(variable, machine)
@@ -889,45 +874,41 @@ fn installed_version(
         .map_err(UnreadableReason::VersionUnreported)
 }
 
-fn assess_winget_package(
+fn drift_of_winget_package(
     package: &WingetPackage,
     machine: &impl ReadMachine,
     readings: &SourceReadings,
-) -> Assessment {
-    let installed = match installed_winget_package(package, machine, readings) {
-        Ok(Some(row)) => row.version,
-        Ok(None) => return Assessment::Drifted(DriftReason::WingetHoldsNothing),
-        Err(impediment) => return Assessment::Unassessable(impediment),
-    };
-
-    match &package.version {
-        PackageCurrency::Latest => match readings.winget_upgrade_of(&package.id) {
-            Ok(None) => Assessment::Converged,
-            Ok(Some(offered)) => {
-                Assessment::Drifted(DriftReason::WingetOffersNewer { installed, offered })
-            }
-            Err(impediment) => Assessment::Unassessable(impediment),
-        },
-        PackageCurrency::Exactly(declared) => assess_winget_version(declared, &installed),
-    }
+) -> Result<Option<DriftReason>, Impediment> {
+    let installed = installed_winget_package(package, machine, readings)?
+        .map(|row| WingetVersion::from(row.version));
+    let drift = VersionDrift::between(&package.version, installed, |_| {
+        readings.winget_upgrade_of(&package.id)
+    })?;
+    Ok(drift
+        .map(from_one_listed_version)
+        .transpose()?
+        .map(DriftReason::Winget))
 }
 
-fn assess_winget_version(declared: &WingetVersion, installed: &str) -> Assessment {
-    if installed == declared.as_ref() {
-        return Assessment::Converged;
+fn from_one_listed_version(
+    drift: VersionDrift<WingetVersion>,
+) -> Result<VersionDrift<WingetVersion>, Impediment> {
+    match &drift {
+        VersionDrift::AtAnotherVersion { installed, .. }
+            if !installed
+                .as_ref()
+                .starts_with(|character: char| character.is_ascii_digit()) =>
+        {
+            Err(Impediment::ActualStateUnreadable(
+                UnreadableReason::WingetListsNoOneVersion {
+                    listed: installed.to_string(),
+                },
+            ))
+        }
+        VersionDrift::NotInstalled
+        | VersionDrift::AtAnotherVersion { .. }
+        | VersionDrift::NewerOffered { .. } => Ok(drift),
     }
-    if !installed.starts_with(|character: char| character.is_ascii_digit()) {
-        return Assessment::Unassessable(Impediment::ActualStateUnreadable(
-            UnreadableReason::WingetListsNoOneVersion {
-                listed: installed.to_owned(),
-            },
-        ));
-    }
-
-    Assessment::Drifted(DriftReason::WingetAtAnotherVersion {
-        installed: installed.to_owned(),
-        declared: declared.clone(),
-    })
 }
 
 fn installed_winget_package(
@@ -1113,29 +1094,17 @@ fn winget_row(listing: &str, id: &str) -> Result<Option<WingetRow>, UnreadableRe
     }
 }
 
-fn assess_uv_tool(package: &UvToolPackage, readings: &SourceReadings) -> Assessment {
-    let installed = match readings.installed_uv_tool(&package.name) {
-        Ok(Some(installed)) => installed,
-        Ok(None) => return Assessment::Drifted(DriftReason::UvHoldsNothing),
-        Err(impediment) => return Assessment::Unassessable(impediment),
-    };
-
-    match &package.version {
-        PackageCurrency::Exactly(declared) if installed == *declared => Assessment::Converged,
-        PackageCurrency::Exactly(declared) => {
-            Assessment::Drifted(DriftReason::UvAtAnotherVersion {
-                installed,
-                declared: declared.clone(),
-            })
-        }
-        PackageCurrency::Latest => match readings.newer_uv_tool(&package.name) {
-            Ok(None) => Assessment::Converged,
-            Ok(Some(newest)) => {
-                Assessment::Drifted(DriftReason::UvBehindNewest { installed, newest })
-            }
-            Err(impediment) => Assessment::Unassessable(impediment),
-        },
-    }
+fn drift_of_uv_tool(
+    package: &UvToolPackage,
+    readings: &SourceReadings,
+) -> Result<Option<DriftReason>, Impediment> {
+    let drift = VersionDrift::between(
+        &package.version,
+        readings.installed_uv_tool(&package.name)?,
+        |_| readings.newer_uv_tool(&package.name),
+    )?;
+    let held_pinned = readings.uv_tool_is_pinned(&package.name)?;
+    Ok(drift.map(|drift| DriftReason::Uv { drift, held_pinned }))
 }
 
 const LATEST_MARKER: &str = "[latest: ";
@@ -1249,92 +1218,34 @@ fn assess_workspace_member(
     }))
 }
 
-fn assess_declared_cargo_package(
+fn drift_of_cargo_package(
     package: &CargoPackage,
     machine: &impl ReadMachine,
     readings: &SourceReadings,
-) -> Assessment {
-    let installed = match readings.cargo_crates.read() {
-        Ok(listing) => listing,
-        Err(impediment) => return Assessment::Unassessable(impediment),
-    };
-
-    let installed = match installed_crates(installed) {
-        Ok(installed) => installed,
-        Err(unreadable) => {
-            return Assessment::Unassessable(Impediment::ActualStateUnreadable(unreadable));
-        }
-    };
-
-    let Some(actual) = installed
+) -> Result<Option<DriftReason>, Impediment> {
+    let installed = installed_crates(readings.cargo_crates.read()?)
+        .map_err(Impediment::ActualStateUnreadable)?
         .into_iter()
-        .find(|installed| installed.crate_name == package.crate_name)
-    else {
-        return Assessment::Drifted(DriftReason::CargoHoldsNothing);
+        .find(|installed| installed.crate_name == package.crate_name);
+    let Some(installed) = installed else {
+        return Ok(Some(DriftReason::Cargo(VersionDrift::NotInstalled)));
     };
 
-    match (&package.source, &actual.source) {
-        (
-            CargoSource::Registry {
-                version: PackageCurrency::Latest,
-            },
-            InstalledFrom::Registry,
-        ) => match readings.newest_crate(&package.crate_name) {
-            Ok(newest) => assess_installed_version(
-                &WantedVersion::NewestPublished(newest.clone()),
-                &actual.version,
-            ),
-            Err(impediment) => Assessment::Unassessable(impediment),
-        },
-        (
-            CargoSource::Registry {
-                version: PackageCurrency::Exactly(declared),
-            },
-            InstalledFrom::Registry,
-        ) => assess_installed_version(&WantedVersion::Declared(declared.clone()), &actual.version),
+    match (&package.source, installed.source) {
+        (CargoSource::Registry { version }, InstalledFrom::Registry) => {
+            let drift = VersionDrift::between(version, Some(installed.version), |installed| {
+                readings
+                    .newest_crate(&package.crate_name)
+                    .map(|newest| newer_of(installed, newest))
+            })?;
+            Ok(drift.map(DriftReason::Cargo))
+        }
         (CargoSource::Path { path }, InstalledFrom::Path(installed_path))
-            if paths_are_the_same(path, Path::new(installed_path), machine) =>
+            if paths_are_the_same(path, Path::new(&installed_path), machine) =>
         {
-            Assessment::Converged
+            Ok(None)
         }
-        (_, source) => Assessment::Drifted(DriftReason::CargoInstalledFrom(source.clone())),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WantedVersion {
-    Declared(CrateVersion),
-    NewestPublished(CrateVersion),
-}
-
-impl WantedVersion {
-    fn version(&self) -> &CrateVersion {
-        match self {
-            WantedVersion::Declared(version) | WantedVersion::NewestPublished(version) => version,
-        }
-    }
-}
-
-impl std::fmt::Display for WantedVersion {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            WantedVersion::Declared(version) => {
-                write!(formatter, "the version declared is {version}")
-            }
-            WantedVersion::NewestPublished(version) => {
-                write!(formatter, "the newest published to crates.io is {version}")
-            }
-        }
-    }
-}
-
-fn assess_installed_version(wanted: &WantedVersion, installed: &CrateVersion) -> Assessment {
-    match installed == wanted.version() {
-        true => Assessment::Converged,
-        false => Assessment::Drifted(DriftReason::CargoAtAnotherVersion {
-            installed: installed.clone(),
-            wanted: wanted.clone(),
-        }),
+        (_, source) => Ok(Some(DriftReason::CargoInstalledFrom(source))),
     }
 }
 

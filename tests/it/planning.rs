@@ -27,7 +27,7 @@ use {
     },
     dotfiles_configurator::{
         convergence::{
-            ChangeSet, DriftReason, Finding, Impediment, UnreadableReason,
+            ChangeSet, DriftReason, Finding, Impediment, UnreadableReason, VersionDrift,
             source_reading::ReadFailure,
         },
         currency::own_currency,
@@ -410,7 +410,7 @@ async fn a_declared_package_the_manager_does_not_hold_is_reported_as_a_change() 
 
     let reason = only_drift(&change_set);
     assert!(
-        matches!(reason, DriftReason::WingetHoldsNothing),
+        matches!(reason, DriftReason::Winget(VersionDrift::NotInstalled)),
         "{reason:?}"
     );
 }
@@ -479,12 +479,35 @@ async fn a_winget_package_declaring_no_version_that_winget_offers_a_newer_versio
     )
     .await;
 
-    let DriftReason::WingetOffersNewer { installed, offered } = only_drift(&change_set) else {
+    let DriftReason::Winget(drift) = only_drift(&change_set) else {
         panic!("{change_set}");
     };
     assert_eq!(
-        (installed.as_str(), offered),
-        ("3.13.1", &WingetVersion::from("3.14.1"))
+        *drift,
+        VersionDrift::NewerOffered {
+            installed: WingetVersion::from("3.13.1"),
+            newer: WingetVersion::from("3.14.1"),
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_winget_package_at_another_version_than_declared_is_a_change_naming_both_versions() {
+    let change_set = planned_declaring(
+        vec![winget_package_at(SHFMT, "3.12.0")],
+        &shfmt_behind_what_winget_offers(),
+    )
+    .await;
+
+    let DriftReason::Winget(drift) = only_drift(&change_set) else {
+        panic!("{change_set}");
+    };
+    assert_eq!(
+        *drift,
+        VersionDrift::AtAnotherVersion {
+            installed: WingetVersion::from("3.13.1"),
+            declared: WingetVersion::from("3.12.0"),
+        }
     );
 }
 
@@ -604,14 +627,15 @@ async fn a_uv_tool_behind_the_newest_version_that_resolves_is_a_change_naming_bo
 
     let change_set = planned_declaring(vec![uv_tool(SERENA)], &machine).await;
 
-    let DriftReason::UvBehindNewest { installed, newest } = only_drift(&change_set) else {
+    let DriftReason::Uv { drift, .. } = only_drift(&change_set) else {
         panic!("{change_set}");
     };
     assert_eq!(
-        [installed, newest],
-        ["1.5.3", "1.7.0"]
-            .map(|version| UvToolVersion::from(version.to_owned()))
-            .each_ref()
+        *drift,
+        VersionDrift::NewerOffered {
+            installed: UvToolVersion::from("1.5.3"),
+            newer: UvToolVersion::from("1.7.0"),
+        }
     );
 }
 
@@ -631,18 +655,15 @@ async fn a_uv_tool_at_another_version_than_declared_is_a_change_naming_both_vers
 
     let change_set = planned_declaring(vec![uv_tool_at(SERENA, "1.5.3")], &machine).await;
 
-    let DriftReason::UvAtAnotherVersion {
-        installed,
-        declared,
-    } = only_drift(&change_set)
-    else {
+    let DriftReason::Uv { drift, .. } = only_drift(&change_set) else {
         panic!("{change_set}");
     };
     assert_eq!(
-        [installed, declared],
-        ["1.7.0", "1.5.3"]
-            .map(|version| UvToolVersion::from(version.to_owned()))
-            .each_ref()
+        *drift,
+        VersionDrift::AtAnotherVersion {
+            installed: UvToolVersion::from("1.7.0"),
+            declared: UvToolVersion::from("1.5.3"),
+        }
     );
 }
 
@@ -654,7 +675,16 @@ async fn a_uv_tool_uv_does_not_hold_is_reported_as_a_change() {
     let change_set = planned_declaring(vec![uv_tool(SERENA)], &machine).await;
 
     let reason = only_drift(&change_set);
-    assert!(matches!(reason, DriftReason::UvHoldsNothing), "{reason:?}");
+    assert!(
+        matches!(
+            reason,
+            DriftReason::Uv {
+                drift: VersionDrift::NotInstalled,
+                ..
+            }
+        ),
+        "{reason:?}"
+    );
 }
 
 #[tokio::test]
@@ -695,14 +725,15 @@ proptest! {
         for (held, pinned) in [(&one, &other), (&other, &one)] {
             let change_set = on_a_runtime(stryker_installed_and_declared_at(held, pinned));
 
-            let DriftReason::DotnetAtAnotherVersion { installed, declared } =
-                only_drift(&change_set)
-            else {
+            let DriftReason::Dotnet(drift) = only_drift(&change_set) else {
                 panic!("{change_set}");
             };
             prop_assert_eq!(
-                (installed, declared),
-                (&dotnet_version(held), &dotnet_version(pinned))
+                drift,
+                &VersionDrift::AtAnotherVersion {
+                    installed: dotnet_version(held),
+                    declared: dotnet_version(pinned),
+                }
             );
         }
     }
@@ -734,12 +765,15 @@ async fn a_dotnet_tool_declaring_no_version_behind_the_newest_nuget_publishes_is
 
     let change_set = planned_declaring(vec![dotnet_tool("csharp-ls")], &machine).await;
 
-    let DriftReason::DotnetBehindNewest { installed, newest } = only_drift(&change_set) else {
+    let DriftReason::Dotnet(drift) = only_drift(&change_set) else {
         panic!("{change_set}");
     };
     assert_eq!(
-        (installed, newest),
-        (&dotnet_version("0.28.0"), &dotnet_version("0.29.0"))
+        *drift,
+        VersionDrift::NewerOffered {
+            installed: dotnet_version("0.28.0"),
+            newer: dotnet_version("0.29.0"),
+        }
     );
 }
 
@@ -774,7 +808,7 @@ async fn a_dotnet_tool_dotnet_does_not_hold_is_reported_as_a_change() {
 
     let reason = only_drift(&change_set);
     assert!(
-        matches!(reason, DriftReason::DotnetHoldsNothing),
+        matches!(reason, DriftReason::Dotnet(VersionDrift::NotInstalled)),
         "{reason:?}"
     );
 }
@@ -1211,7 +1245,7 @@ async fn a_crate_from_the_registry_needs_no_git_since_nothing_is_fetched_to_inst
 
     let reason = only_drift(&change_set);
     assert!(
-        matches!(reason, DriftReason::CargoHoldsNothing),
+        matches!(reason, DriftReason::Cargo(VersionDrift::NotInstalled)),
         "{reason:?}"
     );
 }
@@ -1231,6 +1265,36 @@ async fn a_cargo_package_declaring_no_version_is_converged_at_the_newest_version
     let change_set = planned_declaring(vec![cargo_package("ripgrep")], &machine).await;
 
     assert_converged(&change_set);
+}
+
+#[tokio::test]
+async fn a_cargo_package_installed_ahead_of_the_newest_version_crates_io_publishes_is_converged() {
+    let machine = machine_holding_ripgrep_at_15_1_0();
+    machine.publish_crate(&package("ripgrep"), &crate_version("15.0.9"));
+
+    let change_set = planned_declaring(vec![cargo_package("ripgrep")], &machine).await;
+
+    assert_converged(&change_set);
+}
+
+#[tokio::test]
+async fn a_cargo_package_behind_the_newest_version_crates_io_publishes_is_a_change_naming_both_versions()
+ {
+    let machine = machine_holding_ripgrep_at_15_1_0();
+    machine.publish_crate(&package("ripgrep"), &crate_version("15.1.1"));
+
+    let change_set = planned_declaring(vec![cargo_package("ripgrep")], &machine).await;
+
+    let DriftReason::Cargo(drift) = only_drift(&change_set) else {
+        panic!("{change_set}");
+    };
+    assert_eq!(
+        *drift,
+        VersionDrift::NewerOffered {
+            installed: crate_version("15.1.0"),
+            newer: crate_version("15.1.1"),
+        }
+    );
 }
 
 #[tokio::test]

@@ -5,51 +5,6 @@ use {
     proptest::prelude::*,
 };
 
-fn version(stated: &str) -> CrateVersion {
-    CrateVersion::try_from(stated).unwrap()
-}
-
-fn pinned(stated: &str) -> WantedVersion {
-    WantedVersion::Declared(version(stated))
-}
-
-#[test]
-fn a_cargo_package_installed_at_the_version_declared_is_reported_as_converged() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), &version("27.1.0"));
-
-    assert!(
-        matches!(assessment, Assessment::Converged),
-        "{assessment:?}"
-    );
-}
-
-#[test]
-fn a_cargo_package_installed_at_another_version_than_declared_is_a_change_naming_both_versions() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), &version("27.0.0"));
-
-    let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
-    else {
-        panic!("{assessment:?}");
-    };
-    assert_eq!(installed, CrateVersion::try_from("27.0.0").unwrap());
-    assert_eq!(wanted, pinned("27.1.0"));
-}
-
-#[test]
-fn a_cargo_package_declaring_no_version_behind_the_newest_crates_io_publishes_is_a_change_naming_both_versions()
- {
-    let newest = WantedVersion::NewestPublished(CrateVersion::try_from("15.1.0").unwrap());
-
-    let assessment = assess_installed_version(&newest, &version("14.1.1"));
-
-    let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
-    else {
-        panic!("{assessment:?}");
-    };
-    assert_eq!(installed, CrateVersion::try_from("14.1.1").unwrap());
-    assert_eq!(wanted, newest);
-}
-
 // 2026-08-02: taken verbatim from `winget list`, narrowed to three packages.
 const PACKAGES: &str = concat!(
     "Name                 Id                        Version    Available  Source\n",
@@ -133,44 +88,29 @@ fn the_lines_closing_an_upgrade_listing_are_not_read_as_packages() {
     assert_eq!(winget_row(UPGRADES, "jqlang.jq").unwrap(), None);
 }
 
-fn declared(version: &str) -> WingetVersion {
-    WingetVersion::from(version)
+fn at_another_version(installed: &str) -> VersionDrift<WingetVersion> {
+    VersionDrift::AtAnotherVersion {
+        installed: WingetVersion::from(installed),
+        declared: WingetVersion::from("17.14.41"),
+    }
 }
 
 #[test]
-fn a_package_at_the_version_declared_is_converged() {
-    let assessment = assess_winget_version(&declared("2025.1.2.11"), "2025.1.2.11");
+fn a_package_winget_lists_at_one_other_version_has_drifted_from_it() {
+    let drift = at_another_version("17.14.37");
 
-    assert!(
-        matches!(assessment, Assessment::Converged),
-        "{assessment:?}"
-    );
-}
-
-#[test]
-fn a_winget_package_newer_than_the_version_declared_is_a_change_naming_both_versions() {
-    let assessment = assess_winget_version(&declared("3.13.1"), "3.14.1");
-
-    let Assessment::Drifted(DriftReason::WingetAtAnotherVersion {
-        installed,
-        declared: wanted,
-    }) = assessment
-    else {
-        panic!("{assessment:?}");
-    };
-    assert_eq!(installed, "3.14.1");
-    assert_eq!(wanted, declared("3.13.1"));
+    assert_eq!(from_one_listed_version(drift.clone()).unwrap(), drift);
 }
 
 #[test]
 fn a_package_winget_knows_no_one_version_of_is_unassessable_rather_than_drifted() {
-    let assessment = assess_winget_version(&declared("17.14.41"), "< 17.14.37");
+    let read = from_one_listed_version(at_another_version("< 17.14.37"));
 
-    let Assessment::Unassessable(Impediment::ActualStateUnreadable(
-        UnreadableReason::WingetListsNoOneVersion { listed },
-    )) = assessment
+    let Err(Impediment::ActualStateUnreadable(UnreadableReason::WingetListsNoOneVersion {
+        listed,
+    })) = read
     else {
-        panic!("{assessment:?}");
+        panic!("{read:?}");
     };
     assert_eq!(listed, "< 17.14.37");
 }

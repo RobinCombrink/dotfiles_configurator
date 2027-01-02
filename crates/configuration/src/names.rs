@@ -137,7 +137,8 @@ name!(
     WingetPackageId
 );
 
-name!(
+text!(
+    #[derive(PartialEq, Eq, Hash)]
     #[schemars(
         description = "A version written as winget reports it, such as 2025.1.2.11, and compared \
                        whole rather than read as a semantic version."
@@ -260,7 +261,10 @@ fn normalised_package_name(name: &str) -> String {
         .join("-")
 }
 
-name!(UvToolVersion);
+text!(
+    #[derive(PartialEq, Eq, Hash)]
+    UvToolVersion
+);
 
 text!(
     #[schemars(

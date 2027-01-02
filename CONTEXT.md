@@ -28,6 +28,11 @@ Why a resource has drifted. Carries the facts the reading that found the drift h
 versions and names involved, and what another program printed — and is rendered to text only where
 it is shown. Defined by `DriftReason`.
 
+**Version drift**:
+How an installed package differs from the version declared for it, as the drift reason of a package
+a manager keeps at a version. Defined by `VersionDrift`.
+_Avoid_: outdated, stale
+
 **Impediment**:
 Why a resource could not be assessed: something it requires is absent, or its actual state could not
 be read. A resource with one is blocked rather than drifted, and the impediment carries facts as a
@@ -210,6 +215,11 @@ _Avoid_: key, id, name
 **Package**:
 A resource a package manager owns. Defined by `Package`.
 _Avoid_: dependency, library, install
+
+**Package version**:
+A version of a package as its own manager writes and compares it, as opposed to the version a
+released binary reports. Defined by `PackageVersion`.
+_Avoid_: semantic version
 
 **Flutter SDK package**:
 The package standing for the Flutter SDK a machine uses, owned by fvm. Its actual state is where

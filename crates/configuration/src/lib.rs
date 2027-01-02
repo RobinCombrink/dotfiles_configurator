@@ -14,6 +14,7 @@ pub mod identity;
 pub mod migration;
 pub mod names;
 pub mod package_currency;
+pub mod package_version;
 pub mod path_folding;
 pub mod presence_check;
 pub mod requirement;
@@ -40,6 +41,7 @@ pub use {
         UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
     },
     package_currency::PackageCurrency,
+    package_version::PackageVersion,
     presence_check::{Answer, AnsweringCandidate, Candidates, PresenceCheck},
     requirement::{Requirement, Tool},
     resource::{
