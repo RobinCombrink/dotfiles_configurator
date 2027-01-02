@@ -1,6 +1,6 @@
 use {
     crate::{
-        configuration_source::{ConfigurationSource, DEFAULT_SOURCE},
+        configuration_source::{ConfigurationSource, DEFAULT_SOURCE, NotASource},
         machine::{FileReadFailure, ReadMachine},
     },
     configuration::{Labels, RecordedSource},
@@ -19,13 +19,28 @@ pub struct PlannedRun {
 
 // ADR 0039, ADR 0043
 pub trait ReplaysTheRecordedRun {
-    const NAMING_NO_MACHINE: &'static str;
+    const REPLAYING: ReplayingRun;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayingRun {
+    Plan,
+    Apply,
+}
+
+impl Display for ReplayingRun {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            ReplayingRun::Plan => "A plan naming no machine plans",
+            ReplayingRun::Apply => "An apply naming no machine applies",
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
 pub enum UnrecordedRun {
     NoManifest {
-        naming_no_machine: &'static str,
+        run: ReplayingRun,
         manifest: PathBuf,
     },
     ManifestUnreadable(FileReadFailure),
@@ -35,7 +50,7 @@ pub enum UnrecordedRun {
     },
     SourceUnreadable {
         manifest: PathBuf,
-        cause: String,
+        cause: NotASource,
     },
 }
 
@@ -45,13 +60,10 @@ const NAMING_THE_MACHINE: &str = "name the machine with --machine and --host tog
 impl Display for UnrecordedRun {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            UnrecordedRun::NoManifest {
-                naming_no_machine,
-                manifest,
-            } => write!(
+            UnrecordedRun::NoManifest { run, manifest } => write!(
                 formatter,
-                "{naming_no_machine} what the last apply recorded, and this machine holds no \
-                 manifest at {}; {NAMING_THE_MACHINE}",
+                "{run} what the last apply recorded, and this machine holds no manifest at {}; \
+                 {NAMING_THE_MACHINE}",
                 manifest.display()
             ),
             UnrecordedRun::ManifestUnreadable(failure) => write!(
@@ -112,7 +124,7 @@ impl PlannedRun {
             Ok(Some(document)) => document,
             Ok(None) => {
                 return Err(UnrecordedRun::NoManifest {
-                    naming_no_machine: Run::NAMING_NO_MACHINE,
+                    run: Run::REPLAYING,
                     manifest,
                 });
             }

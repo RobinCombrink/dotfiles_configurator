@@ -7,7 +7,7 @@ use {
         ending::Convergence,
         machine::local::LocalMachine,
         pinned_source::{PlannedSources, pinned_planning},
-        planned_run::ReplaysTheRecordedRun,
+        planned_run::{ReplayingRun, ReplaysTheRecordedRun},
         prerequisite::{self, SignInCheck},
         reporting::{RunKind, RunReport},
     },
@@ -17,7 +17,7 @@ use {
 pub struct Plan(pub RunArguments);
 
 impl ReplaysTheRecordedRun for Plan {
-    const NAMING_NO_MACHINE: &'static str = "A plan naming no machine plans";
+    const REPLAYING: ReplayingRun = ReplayingRun::Plan;
 }
 
 impl Subcommand for Plan {

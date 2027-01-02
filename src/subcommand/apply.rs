@@ -11,7 +11,7 @@ use {
         machine::{ReadMachine, local::LocalMachine},
         newer_build::{Loaded, load_after_updating_if_it_must},
         pinned_source::pinned_applying,
-        planned_run::ReplaysTheRecordedRun,
+        planned_run::{ReplayingRun, ReplaysTheRecordedRun},
         prerequisite::{self, SignInCheck, SigningIn},
         reporting::{RunKind, RunReport},
     },
@@ -21,7 +21,7 @@ use {
 pub struct Apply(pub ApplyArguments);
 
 impl ReplaysTheRecordedRun for Apply {
-    const NAMING_NO_MACHINE: &'static str = "An apply naming no machine applies";
+    const REPLAYING: ReplayingRun = ReplayingRun::Apply;
 }
 
 impl Subcommand for Apply {

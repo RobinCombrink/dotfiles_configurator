@@ -5,7 +5,7 @@ use {
     dotfiles_configurator::{
         configuration_source::ConfigurationSource,
         machine::ReadMachine,
-        planned_run::{PlannedRun, UnrecordedRun},
+        planned_run::{PlannedRun, ReplayingRun, UnrecordedRun},
         subcommand::{Apply, Plan},
     },
 };
@@ -195,14 +195,19 @@ fn labels_named_together_are_used_over_the_ones_recorded() {
 }
 
 #[test]
-fn a_bare_run_with_no_manifest_asks_for_the_machine_and_host_together() {
+fn a_bare_run_on_a_machine_holding_no_manifest_is_refused_for_want_of_one() {
     let machine = FakeMachine::default();
     machine.forget_the_machine_manifest();
 
     let refusal = PlannedRun::resolved::<Apply>(None, Vec::new(), &machine)
         .expect_err("nothing recorded the run");
 
-    let said = refusal.to_string();
-    assert!(said.contains("An apply naming no machine"), "{said}");
-    assert!(said.contains("--machine and --host together"), "{said}");
+    let UnrecordedRun::NoManifest { run, manifest } = refusal else {
+        panic!("expected the manifest to be missing, got {refusal:?}");
+    };
+    assert_eq!(run, ReplayingRun::Apply);
+    assert_eq!(
+        manifest,
+        MachineManifest::path_within(machine.home_directory())
+    );
 }

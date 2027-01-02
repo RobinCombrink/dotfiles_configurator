@@ -16,7 +16,7 @@ use {
         resolve_slots_per_bank,
     },
     estates::lexically_normalised,
-    github_owner::Owner,
+    github_owner::{NotAnOwner, Owner},
     machine_manifest_document::RepositoriesRoot,
     octocrab::models::repos::Content,
     std::{
@@ -69,36 +69,55 @@ impl AsRef<Path> for AbsoluteDirectory {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotASource {
+    #[error("{0:?} names no source kind; {EXPECTED_SOURCE}")]
+    NoKind(String),
+    #[error("{0:?} is not a source kind; {EXPECTED_SOURCE}")]
+    UnknownKind(String),
+    #[error("{0:?} names no directory; {EXPECTED_SOURCE}")]
+    NoDirectory(String),
+    #[error("{value:?} names no owner: {refused}; {EXPECTED_SOURCE}")]
+    NoOwner { value: String, refused: NotAnOwner },
+    #[error(
+        "{value:?} names a directory relative to a drive rather than to {}; name it in full",
+        working_directory.as_ref().display()
+    )]
+    RelativeToADrive {
+        value: String,
+        working_directory: AbsoluteDirectory,
+    },
+    #[error("{0:?} was recorded without its directory in full")]
+    RecordedWithoutItsDirectoryInFull(String),
+}
+
 impl ConfigurationSource {
-    pub fn named(value: &str, working_directory: &AbsoluteDirectory) -> Result<Self, String> {
+    pub fn named(value: &str, working_directory: &AbsoluteDirectory) -> Result<Self, NotASource> {
         Self::parsed(value, |directory| {
             working_directory
                 .resolve(Path::new(directory))
-                .ok_or_else(|| {
-                    format!(
-                        "{value:?} names a directory relative to a drive rather than to {}; \
-                         name it in full",
-                        working_directory.as_ref().display()
-                    )
+                .ok_or_else(|| NotASource::RelativeToADrive {
+                    value: value.to_owned(),
+                    working_directory: working_directory.clone(),
                 })
         })
     }
 
-    pub fn of_recorded(recorded: &RecordedSource) -> Result<Self, String> {
+    pub fn of_recorded(recorded: &RecordedSource) -> Result<Self, NotASource> {
         let value = recorded.as_written();
         Self::parsed(value, |directory| {
             AbsoluteDirectory::of(PathBuf::from(directory))
-                .ok_or_else(|| format!("{value:?} was recorded without its directory in full"))
+                .ok_or_else(|| NotASource::RecordedWithoutItsDirectoryInFull(value.to_owned()))
         })
     }
 
     fn parsed(
         value: &str,
-        local_directory: impl FnOnce(&str) -> Result<AbsoluteDirectory, String>,
-    ) -> Result<Self, String> {
+        local_directory: impl FnOnce(&str) -> Result<AbsoluteDirectory, NotASource>,
+    ) -> Result<Self, NotASource> {
         let (kind, rest) = value
             .split_once(':')
-            .ok_or_else(|| format!("{value:?} names no source kind; {EXPECTED_SOURCE}"))?;
+            .ok_or_else(|| NotASource::NoKind(value.to_owned()))?;
 
         match kind {
             "local" => local_directory(rest).map(ConfigurationSource::LocalDirectory),
@@ -107,10 +126,11 @@ impl ConfigurationSource {
                 let (Some(owner), Some(repository), Some(directory)) =
                     (segments.next(), segments.next(), segments.next())
                 else {
-                    return Err(format!("{value:?} names no directory; {EXPECTED_SOURCE}"));
+                    return Err(NotASource::NoDirectory(value.to_owned()));
                 };
-                let owner = Owner::try_from(owner).map_err(|refused| {
-                    format!("{value:?} names no owner: {refused}; {EXPECTED_SOURCE}")
+                let owner = Owner::try_from(owner).map_err(|refused| NotASource::NoOwner {
+                    value: value.to_owned(),
+                    refused,
                 })?;
 
                 Ok(ConfigurationSource::GitHubRepository {
@@ -121,7 +141,7 @@ impl ConfigurationSource {
                     directory: directory.to_owned(),
                 })
             }
-            other => Err(format!("{other:?} is not a source kind; {EXPECTED_SOURCE}")),
+            other => Err(NotASource::UnknownKind(other.to_owned())),
         }
     }
 }

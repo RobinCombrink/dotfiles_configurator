@@ -1,23 +1,40 @@
 use {
     crate::{
-        configuration_source::{AbsoluteDirectory, ConfigurationSource},
+        configuration_source::{AbsoluteDirectory, ConfigurationSource, NotASource},
         currency::{SelfReplacement, this_build},
         handover::Handover,
         machine::{ElevatedBatch, local::elevation},
     },
     clap::{Args, Parser, Subcommand},
-    configuration::{Host, Labels, MachineClass, Version},
+    configuration::{Host, Labels, MachineClass, NotAVersion, Version},
     std::{ffi::OsString, fmt::Display, path::PathBuf},
     strum::VariantArray,
 };
 
-fn source_named_in_the_working_directory(value: &str) -> Result<ConfigurationSource, String> {
-    let working_directory = std::env::current_dir()
-        .map_err(|failure| format!("{value:?} cannot be resolved: {failure}"))?;
-    let working_directory = AbsoluteDirectory::of(working_directory).ok_or_else(|| {
-        format!("{value:?} cannot be resolved against a working directory that is not absolute")
-    })?;
-    ConfigurationSource::named(value, &working_directory)
+#[derive(Debug, thiserror::Error)]
+enum UnresolvedSource {
+    #[error("{value:?} cannot be resolved: {failure}")]
+    NoWorkingDirectory {
+        value: String,
+        failure: std::io::Error,
+    },
+    #[error("{0:?} cannot be resolved against a working directory that is not absolute")]
+    WorkingDirectoryNotAbsolute(String),
+    #[error(transparent)]
+    NotASource(#[from] NotASource),
+}
+
+fn source_named_in_the_working_directory(
+    value: &str,
+) -> Result<ConfigurationSource, UnresolvedSource> {
+    let working_directory =
+        std::env::current_dir().map_err(|failure| UnresolvedSource::NoWorkingDirectory {
+            value: value.to_owned(),
+            failure,
+        })?;
+    let working_directory = AbsoluteDirectory::of(working_directory)
+        .ok_or_else(|| UnresolvedSource::WorkingDirectoryNotAbsolute(value.to_owned()))?;
+    Ok(ConfigurationSource::named(value, &working_directory)?)
 }
 
 fn every_spelling_of<Label: VariantArray + Display>() -> String {
@@ -138,7 +155,7 @@ impl From<ApplyFlags> for ApplyArguments {
     }
 }
 
-fn version_named(spelled: &str) -> Result<Version, String> {
+fn version_named(spelled: &str) -> Result<Version, NotAVersion> {
     Version::try_from(spelled)
 }
 

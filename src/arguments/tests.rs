@@ -99,55 +99,49 @@ fn sources_are_read_in_the_order_they_were_named() {
 
 #[test]
 fn a_source_whose_owner_github_would_not_name_is_refused() {
-    let refusal =
-        ConfigurationSource::named("github:Not An Owner/dotfiles/config", &working_directory())
-            .unwrap_err();
-
-    assert!(refusal.contains("\"Not An Owner\""), "{refusal}");
+    assert_eq!(
+        ConfigurationSource::named("github:Not An Owner/dotfiles/config", &working_directory()),
+        Err(NotASource::NoOwner {
+            value: "github:Not An Owner/dotfiles/config".to_owned(),
+            refused: github_owner::NotAnOwner("Not An Owner".to_owned()),
+        })
+    );
 }
 
 #[test]
 fn a_github_source_naming_no_directory_is_refused() {
-    let refusal =
-        ConfigurationSource::named("github:Alice/dotfiles", &working_directory()).unwrap_err();
-
-    assert!(refusal.contains("names no directory"), "{refusal}");
+    assert_eq!(
+        ConfigurationSource::named("github:Alice/dotfiles", &working_directory()),
+        Err(NotASource::NoDirectory("github:Alice/dotfiles".to_owned()))
+    );
 }
 
 #[test]
 fn a_source_of_a_kind_that_is_neither_local_nor_github_is_refused_by_that_kind() {
-    let refusal = ConfigurationSource::named("gitlab:Alice/dotfiles/config", &working_directory())
-        .unwrap_err();
-
-    assert!(
-        refusal.contains("\"gitlab\" is not a source kind"),
-        "{refusal}"
+    assert_eq!(
+        ConfigurationSource::named("gitlab:Alice/dotfiles/config", &working_directory()),
+        Err(NotASource::UnknownKind("gitlab".to_owned()))
     );
 }
 
 #[test]
 fn a_windows_directory_keeps_the_colon_in_its_drive_letter() {
-    let source = ConfigurationSource::named(
-        "local:C:\\Repositories\\dotfiles\\config",
-        &working_directory(),
-    )
-    .unwrap();
-
-    assert!(
-        source
-            .to_string()
-            .ends_with("C:\\Repositories\\dotfiles\\config"),
-        "{source}"
+    assert_eq!(
+        ConfigurationSource::named(
+            "local:C:\\Repositories\\dotfiles\\config",
+            &working_directory(),
+        ),
+        Ok(under_the_working_directory(
+            "C:\\Repositories\\dotfiles\\config"
+        ))
     );
 }
 
 #[test]
-fn a_source_naming_no_kind_is_rejected_with_the_shapes_it_expected() {
-    let error = ConfigurationSource::named("config", &working_directory()).unwrap_err();
-
-    assert!(
-        error.contains("local:") && error.contains("github:"),
-        "{error}"
+fn a_source_naming_no_kind_is_refused() {
+    assert_eq!(
+        ConfigurationSource::named("config", &working_directory()),
+        Err(NotASource::NoKind("config".to_owned()))
     );
 }
 

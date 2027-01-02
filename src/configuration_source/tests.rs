@@ -5,8 +5,8 @@ use crate::test_support::{
 };
 use crate::{desired_state::SourceLocation, machine::HeadUnread};
 use configuration::{
-    BUILD_GENERATION, Generation, GitCommit, Host, MachineClass, OLDEST_READABLE_GENERATION,
-    Registration, Resource, WithinTheRepository,
+    BUILD_GENERATION, Generation, GitCommit, Host, MachineClass, NotAGeneration,
+    OLDEST_READABLE_GENERATION, Registration, Resource, WithinTheRepository,
 };
 use std::{env, fs::File, io::Write, sync::Arc};
 use tempfile::TempDir;
@@ -132,9 +132,12 @@ fn a_local_source_named_relative_to_the_working_directory_is_read_from_under_it(
 fn a_local_source_recorded_without_its_directory_in_full_is_refused_by_name() {
     let recorded = RecordedSource::from("local:config".to_owned());
 
-    let refusal = ConfigurationSource::of_recorded(&recorded).unwrap_err();
-
-    assert!(refusal.contains("\"local:config\""), "{refusal}");
+    assert_eq!(
+        ConfigurationSource::of_recorded(&recorded),
+        Err(NotASource::RecordedWithoutItsDirectoryInFull(
+            "local:config".to_owned()
+        ))
+    );
 }
 
 #[test]
@@ -173,10 +176,13 @@ fn a_local_source_named_in_full_is_read_where_it_names_whatever_the_working_dire
 #[cfg(windows)]
 #[test]
 fn a_local_source_named_relative_to_a_drive_is_refused() {
-    let refusal =
-        ConfigurationSource::named("local:D:config", &absolute(where_alice_runs())).unwrap_err();
-
-    assert!(refusal.contains("name it in full"), "{refusal}");
+    assert_eq!(
+        ConfigurationSource::named("local:D:config", &absolute(where_alice_runs())),
+        Err(NotASource::RelativeToADrive {
+            value: "local:D:config".to_owned(),
+            working_directory: absolute(where_alice_runs()),
+        })
+    );
 }
 
 fn refusing(unreadable: Vec<Unreadable>) -> LoadFailure {
@@ -298,13 +304,22 @@ async fn a_run_failing_in_the_environment_and_on_content_reports_each_source_wit
             "personal.dotconfig.json is not valid JSON"
         ))),
     ])
-    .expect("both failures refuse the load")
-    .to_string();
+    .expect("both failures refuse the load");
 
+    let LoadFailure::Environment {
+        failures: EnvironmentFailures(failures),
+        unreadable: Some(unreadable),
+    } = refusal
+    else {
+        panic!("expected both failures to be kept, got {refusal:?}");
+    };
+    let [EnvironmentFailure::GitHubFetch { path, .. }] = failures.as_slice() else {
+        panic!("expected one failed fetch, got {failures:?}");
+    };
+    assert_eq!(path, "Employer/dotfiles/config");
     assert!(
-        refusal.contains("Employer/dotfiles/config: GitHub: Bad credentials")
-            && refusal.contains("personal.dotconfig.json is not valid JSON"),
-        "{refusal}"
+        matches!(unreadable.unreadable(), [Unreadable::Malformed(_)]),
+        "{unreadable:?}"
     );
 }
 
@@ -322,32 +337,9 @@ async fn a_run_counts_only_the_configurations_whose_content_could_not_be_read() 
             "work.dotconfig.json is not valid JSON"
         ))),
     ])
-    .expect("every failure refuses the load")
-    .to_string();
+    .expect("every failure refuses the load");
 
-    assert!(
-        refusal.contains("2 configurations could not be read"),
-        "{refusal}"
-    );
-}
-
-#[tokio::test]
-async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment() {
-    let temporary = temporary_checkout();
-    let error = load_desired_state(
-        &[pinned_in(
-            temporary.path().join("no").join("such").join("directory"),
-        )],
-        on_a_workstation(MachineClass::Personal),
-        &rooted(PathBuf::from(REPOSITORIES_ROOT)),
-        Path::new(HOME_DIRECTORY),
-    )
-    .await
-    .unwrap_err();
-
-    let LoadFailure::Environment { .. } = error else {
-        panic!("expected a failure of the environment, got {error:?}");
-    };
+    assert_eq!(refusal.unreadable().len(), 2);
 }
 
 #[test]
@@ -437,11 +429,11 @@ fn rendered_other_than_what_every_change_set_carries(desired_state: &DesiredStat
 }
 
 #[tokio::test]
-async fn a_directory_that_does_not_exist_is_reported_by_path() {
+async fn a_directory_that_does_not_exist_is_a_failure_of_the_environment_naming_it() {
     let temporary = temporary_checkout();
-    let missing = Path::new("no").join("such").join("directory");
+    let missing = temporary.path().join("no").join("such").join("directory");
     let error = load_desired_state(
-        &[pinned_in(temporary.path().join(&missing))],
+        &[pinned_in(missing.clone())],
         on_a_workstation(MachineClass::Personal),
         &rooted(PathBuf::from(REPOSITORIES_ROOT)),
         Path::new(HOME_DIRECTORY),
@@ -449,10 +441,17 @@ async fn a_directory_that_does_not_exist_is_reported_by_path() {
     .await
     .unwrap_err();
 
-    assert!(
-        error.to_string().contains(&missing.display().to_string()),
-        "{error}"
-    );
+    let LoadFailure::Environment {
+        failures: EnvironmentFailures(failures),
+        unreadable: None,
+    } = error
+    else {
+        panic!("expected a failure of the environment, got {error:?}");
+    };
+    let [EnvironmentFailure::LocalRead { path, .. }] = failures.as_slice() else {
+        panic!("expected one directory that could not be read, got {failures:?}");
+    };
+    assert_eq!(path, &missing);
 }
 
 #[cfg(windows)]
@@ -492,7 +491,7 @@ async fn a_repositories_root_naming_no_drive_is_refused_at_load() {
 }
 
 #[tokio::test]
-async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
+async fn a_manifest_that_cannot_be_written_out_is_refused_at_load() {
     let temporary = temporary_checkout();
     let checkout = temporary.path();
     write_configuration(checkout, "everywhere.dotconfig.json", "everywhere", "");
@@ -510,7 +509,6 @@ async fn a_manifest_that_cannot_be_written_out_is_refused_at_load_naming_why() {
     let LoadFailure::Irreconcilable(Irreconcilable::UnrenderableManifest(_)) = &error else {
         panic!("expected the manifest to be refused, got {error:?}");
     };
-    assert!(error.to_string().contains("UTF-8"), "{error}");
 }
 
 #[tokio::test]
@@ -678,13 +676,32 @@ async fn a_configuration_for_another_machine_is_refused_when_it_cannot_be_read()
 
     let refusal = load_from(checkout, MachineClass::Personal)
         .await
-        .expect_err("the work configuration cannot be read")
-        .to_string();
+        .expect_err("the work configuration cannot be read");
 
-    assert!(
-        refusal.contains("work.dotconfig.json") && refusal.contains("0.1.0"),
-        "{refusal}"
+    assert_eq!(
+        stating_no_generation(&refusal),
+        [(
+            in_the_checkout(checkout, "work.dotconfig.json"),
+            NotAGeneration::NotDigits("0.1.0".to_owned())
+        )]
     );
+}
+
+fn in_the_checkout(checkout: &Path, file_name: &str) -> ConfigurationName {
+    ConfigurationName::from(checkout.join("config").join(file_name).as_path())
+}
+
+fn stating_no_generation(refusal: &LoadFailure) -> Vec<(ConfigurationName, NotAGeneration)> {
+    refusal
+        .unreadable()
+        .iter()
+        .map(|unreadable| match unreadable {
+            Unreadable::VersionNotAGeneration { source, refused } => {
+                (source.clone(), refused.clone())
+            }
+            other => panic!("expected a version that is no generation, got {other:?}"),
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -707,12 +724,12 @@ async fn a_configuration_alice_can_read_is_refused_alongside_one_she_cannot() {
         .await
         .expect_err("one configuration of the two cannot be read");
 
-    let [Unreadable::Malformed(cause)] = refusal.unreadable() else {
-        panic!("expected one unreadable configuration, got {refusal:?}");
-    };
-    assert!(
-        cause.to_string().contains("personal.dotconfig.json"),
-        "{cause}"
+    assert_eq!(
+        stating_no_generation(&refusal),
+        [(
+            in_the_checkout(checkout, "personal.dotconfig.json"),
+            NotAGeneration::NotDigits("0.1.0".to_owned())
+        )]
     );
 }
 
@@ -780,7 +797,13 @@ async fn a_configuration_in_the_superseded_format_is_rejected_by_file_name() {
         .await
         .unwrap_err();
 
-    assert!(error.to_string().contains("everywhere.dotconfig.json"));
+    assert_eq!(
+        stating_no_generation(&error),
+        [(
+            in_the_checkout(checkout, "everywhere.dotconfig.json"),
+            NotAGeneration::NotDigits("0.1.0".to_owned())
+        )]
+    );
 }
 
 fn personal_estate() -> EstateDeclaration {
