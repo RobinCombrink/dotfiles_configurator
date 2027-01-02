@@ -16,12 +16,13 @@ use {
         ending::Convergence,
         machine::{ReadMachine, WriteMachine, release_reading::ReleaseReadFailure},
     },
-    configuration::{AssetPattern, GitHubRepository, RepositoryName},
+    configuration::{AssetPattern, BinaryName, GitHubRepository, RepositoryName},
 };
 
 const GH_OWNER: &str = "cli";
 const GH_REPOSITORY: &str = "cli";
 const BINARIES_DIRECTORY: &str = "bin";
+const GH: &str = "gh";
 
 pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
@@ -42,7 +43,8 @@ pub fn gh_repository() -> GitHubRepository {
 /// assert!(gh.starts_with(Path::new("/home/alice").join(".dotconfig").join("bin")));
 /// ```
 pub fn gh_within(home: &Path) -> PathBuf {
-    prerequisites_within(home).join(format!("gh{}", std::env::consts::EXE_SUFFIX))
+    let gh = BinaryName::try_from(GH).expect("gh is a binary name");
+    prerequisites_within(home).join(gh.file_name())
 }
 
 /// ```
