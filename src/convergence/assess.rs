@@ -840,9 +840,9 @@ fn installed_version(
                 invocation: binary.version_invocation(),
                 failure,
             },
-            VersionReportFailure::NotStarted(_) | VersionReportFailure::Unfinished { .. } => {
-                UnreadableReason::read_failed(failure)
-            }
+            VersionReportFailure::NotStarted(_)
+            | VersionReportFailure::Unfinished { .. }
+            | VersionReportFailure::OutputUnread { .. } => UnreadableReason::read_failed(failure),
         })?;
 
     binary

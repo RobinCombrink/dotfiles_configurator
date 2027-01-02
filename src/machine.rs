@@ -159,6 +159,12 @@ pub enum VersionReportFailure {
     NotStarted(#[source] ProgramStartFailure),
     #[error("{program} had not finished after {} seconds and was stopped", .waited.as_secs())]
     Unfinished { program: PathBuf, waited: Duration },
+    #[error("what {program} printed could not be read: {error}")]
+    OutputUnread {
+        program: PathBuf,
+        #[source]
+        error: Arc<io::Error>,
+    },
     #[error("`{VERSION_ARGUMENT}` failed, {0}")]
     Refused(FailedExit),
 }

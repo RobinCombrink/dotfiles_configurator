@@ -345,8 +345,8 @@ fn capture_within(
         std::thread::sleep(UNTIL_IT_EXITS);
     };
 
-    let standard_output = decode_output(&piped_output.join().unwrap_or_default());
-    let standard_error = decode_output(&piped_error.join().unwrap_or_default());
+    let standard_output = read_aside(piped_output, program, report)?;
+    let standard_error = read_aside(piped_error, program, report)?;
     report.captured_output(&standard_output);
     report.captured_output(&standard_error);
     let exited = Exited::from(status);
@@ -365,14 +365,35 @@ fn capture_within(
     })
 }
 
-fn drained_aside(source: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+type Draining = std::thread::JoinHandle<std::io::Result<Vec<u8>>>;
+
+fn drained_aside(source: Option<impl Read + Send + 'static>) -> Draining {
     std::thread::spawn(move || {
         let mut collected = Vec::new();
         if let Some(mut source) = source {
-            let _ = source.read_to_end(&mut collected);
+            source.read_to_end(&mut collected)?;
         }
-        collected
+        Ok(collected)
     })
+}
+
+fn read_aside(
+    draining: Draining,
+    program: &Path,
+    report: &RunReport,
+) -> Result<String, VersionReportFailure> {
+    draining
+        .join()
+        .unwrap_or_else(|panicked| std::panic::resume_unwind(panicked))
+        .map(|printed| decode_output(&printed))
+        .map_err(|error| {
+            let unread = VersionReportFailure::OutputUnread {
+                program: program.to_path_buf(),
+                error: Arc::new(error),
+            };
+            report.note(&unread.to_string());
+            unread
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

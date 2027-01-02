@@ -1083,6 +1083,34 @@ fn a_version_report_still_running_at_its_deadline_is_stopped_as_unfinished() {
     );
 }
 
+struct BreakingOff;
+
+impl Read for BreakingOff {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+}
+
+#[test]
+fn version_output_that_breaks_off_is_a_failure_rather_than_what_was_read_before_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
+    let asked = Path::new("stop-gate");
+    let printed = Read::chain(b"stop-gate 2ae2ffff".as_slice(), BreakingOff);
+
+    let read = read_aside(drained_aside(Some(printed)), asked, &report);
+
+    let Err(VersionReportFailure::OutputUnread { program, error }) = &read else {
+        panic!("expected the output to be unread, got {read:?}");
+    };
+    assert_eq!(
+        (program.as_path(), error.kind()),
+        (asked, std::io::ErrorKind::BrokenPipe)
+    );
+    let written = fs::read_to_string(report.log_path()).unwrap();
+    assert!(written.contains(&error.to_string()), "{written}");
+}
+
 #[test]
 fn a_program_refusing_the_version_request_is_refused_holding_its_exit_and_its_words() {
     let directory = tempfile::tempdir().unwrap();
