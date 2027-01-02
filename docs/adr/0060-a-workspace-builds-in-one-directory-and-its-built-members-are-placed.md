@@ -27,8 +27,10 @@ of its 2234 s installing members one at a time.
 
 **The worktree is moved, never recreated.** `git checkout --detach <revision>` rewrites only the files
 the revision changes, so the others keep the modification times cargo compares. A worktree git lists
-any change in, or one whose checkout fails, is removed and added afresh, and that build is cold. The
-worktree is locked as `git worktree lock` locks one, so nothing that reaps unlocked worktrees takes it.
+any change in, or a directory that is no worktree of this clone, one an earlier or another clone left
+included, is removed and added afresh, and that build is cold. Any other failure of git, an index
+another git holds or a worktree that cannot be read, fails that build naming the cause, and the
+worktree stays with what it built. The worktree is locked as `git worktree lock` locks one, so nothing that reaps unlocked worktrees takes it.
 
 **A binary is placed only where this build's own messages name it.** The target directory outlives the
 build, so it still holds an earlier revision's binary of a member that no longer compiles. Cargo's
@@ -81,8 +83,8 @@ until a later build moves it, so it outlasts every install made from it.
   whether or not the apply builds it, and reaped once no configuration declares it. The reap
   removes every other directory, one an earlier release named by a revision among them.
 - **Two declared workspaces whose directories share a name share the pair**: clones sitting in
-  different estate roots, or a clone and a checkout. A build or an install that finds the other clone's worktree there moves it where that clone
-  holds the revision, and otherwise replaces it with its own and is cold.
+  different estate roots, or a clone and a checkout. A build or an install that finds the other
+  clone's worktree there replaces it with its own and is cold.
 - **Members built together share one feature resolution.** Cargo unifies the features of the members
   it builds in one command, where an install resolves its member alone.
 - **A member is built under its workspace's own cargo configuration**, since the build and each

@@ -690,6 +690,7 @@ fn a_member_cargo_cannot_install_fails_naming_it_and_its_workspace() {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WorktreeStanding {
+    clone: PathBuf,
     revision: String,
     locked: bool,
     changes: String,
@@ -700,8 +701,14 @@ fn within_git_of(worktree: &Path, file: &str) -> PathBuf {
     worktree.join(git(worktree, &["rev-parse", "--git-path", file]).trim_end())
 }
 
+fn git_directory_shared_by(worktree: &Path) -> PathBuf {
+    let shared = git(worktree, &["rev-parse", "--git-common-dir"]);
+    fs::canonicalize(worktree.join(shared.trim_end())).expect("the clone's git directory")
+}
+
 fn standing_of(worktree: &Path) -> WorktreeStanding {
     WorktreeStanding {
+        clone: git_directory_shared_by(worktree),
         revision: git(worktree, &["rev-parse", "HEAD"]).trim_end().to_owned(),
         locked: within_git_of(worktree, "locked").exists(),
         changes: git(worktree, &["status", "--porcelain"]),
@@ -709,8 +716,9 @@ fn standing_of(worktree: &Path) -> WorktreeStanding {
     }
 }
 
-fn ready_at(reading: &WorkspaceReading) -> WorktreeStanding {
+fn ready_at(clone: &Path, reading: &WorkspaceReading) -> WorktreeStanding {
     WorktreeStanding {
+        clone: git_directory_shared_by(clone),
         revision: reading.revision.to_string(),
         locked: true,
         changes: String::new(),
@@ -736,7 +744,7 @@ fn a_clean_worktree_is_moved_so_a_member_no_commit_touched_is_not_compiled_again
             let later = fixture.publish();
             let (built, log) = fixture.built(&later).await;
 
-            assert_eq!(standing_of(&source), ready_at(&later));
+            assert_eq!(standing_of(&source), ready_at(&fixture.clone(), &later));
             assert_eq!(
                 (
                     members_of(&built),
@@ -751,24 +759,128 @@ fn a_clean_worktree_is_moved_so_a_member_no_commit_touched_is_not_compiled_again
 }
 
 #[test]
-fn a_worktree_that_is_dirty_or_cannot_be_moved_is_made_afresh_and_locked() {
+fn a_worktree_whose_index_another_git_holds_fails_the_build_and_is_moved_once_it_is_let_go() {
     let seeding = seeding::seeding!();
     building_in_a_process_of_its_own(
-        "a_worktree_that_is_dirty_or_cannot_be_moved_is_made_afresh_and_locked",
+        "a_worktree_whose_index_another_git_holds_fails_the_build_and_is_moved_once_it_is_let_go",
+        async || {
+            let fixture = Fixture::seeded(seeding);
+            let earlier = fixture.publish();
+            fixture.built(&earlier).await;
+            let source = fixture.build_cache().join("tools-source");
+            fixture.write("crates/fickle/src/main.rs", "fn main() { print!(\"\"); }\n");
+            let later = fixture.publish();
+            let index_lock = within_git_of(&source, "index.lock");
+            fs::write(&index_lock, "").expect("a held index");
+
+            let (held, _) = fixture.built(&later).await;
+            let standing_while_held = standing_of(&source);
+            fs::remove_file(index_lock).expect("the index let go");
+            let (built, log) = fixture.built(&later).await;
+
+            let refusal = format!("{:#}", held.unfinished.expect("a build git refused"));
+            assert!(refusal.contains("index.lock"), "{refusal}");
+            assert_eq!(held.members, []);
+            assert_eq!(
+                standing_while_held,
+                WorktreeStanding {
+                    index_held: true,
+                    ..ready_at(&fixture.clone(), &earlier)
+                }
+            );
+            assert_eq!(standing_of(&source), ready_at(&fixture.clone(), &later));
+            assert_eq!(
+                (
+                    members_of(&built),
+                    log.contains("Compiling fickle"),
+                    log.contains("Compiling steady"),
+                ),
+                (named(&["fickle", "reporter", "steady"]), true, false),
+                "{log}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_worktree_git_cannot_read_fails_the_build_and_keeps_what_it_holds() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_worktree_git_cannot_read_fails_the_build_and_keeps_what_it_holds",
         async || {
             let fixture = Fixture::seeded(seeding);
             let reading = fixture.publish();
             fixture.built(&reading).await;
             let source = fixture.build_cache().join("tools-source");
-            let spoils: [(&str, &dyn Fn()); 5] = [
+            let index = within_git_of(&source, "index");
+            let pointer = source.join(".git");
+            let [readable_index, readable_pointer] =
+                [&index, &pointer].map(|file| fs::read(file).expect("a file git reads"));
+            let edited = source.join("crates/steady/src/main.rs");
+            fs::write(&edited, BROKEN).expect("an edit");
+
+            fs::write(&index, "no index").expect("a damaged index");
+            let (index_damaged, _) = fixture.built(&reading).await;
+            fs::write(&index, readable_index).expect("the index as it was");
+            fs::write(&pointer, "no pointer").expect("a damaged .git");
+            let (pointer_damaged, _) = fixture.built(&reading).await;
+            fs::write(&pointer, readable_pointer).expect("the .git as it was");
+
+            for (damaged, naming) in [(index_damaged, "index"), (pointer_damaged, ".git")] {
+                let refusal = format!("{:#}", damaged.unfinished.expect("a build refused"));
+                assert!(
+                    refusal.contains("is left as it is") && refusal.contains(naming),
+                    "{refusal}"
+                );
+            }
+            assert_eq!(
+                fs::read_to_string(&edited).expect("the edit is still there"),
+                BROKEN
+            );
+        },
+    );
+}
+
+#[test]
+fn a_worktree_that_is_dirty_or_not_its_clones_is_made_afresh_and_locked() {
+    let seeding = seeding::seeding!();
+    building_in_a_process_of_its_own(
+        "a_worktree_that_is_dirty_or_not_its_clones_is_made_afresh_and_locked",
+        async || {
+            let mut fixture = Fixture::seeded(seeding);
+            let reading = fixture.publish();
+            let origin = fixture.scratch.path().join("origin");
+            let another = fixture.scratch.path().join("elsewhere").join("tools");
+            a_clone_of(&mut fixture.seeding, &origin, &another);
+            fixture.built(&reading).await;
+            let source = fixture.build_cache().join("tools-source");
+            let spoils: [(&str, &dyn Fn()); 6] = [
+                ("another clone's worktree", &|| {
+                    fs::remove_dir_all(&source).expect("the worktree's directory");
+                    git(
+                        &another,
+                        &[
+                            "worktree",
+                            "add",
+                            "--quiet",
+                            "--detach",
+                            &source.display().to_string(),
+                            reading.revision.as_str(),
+                        ],
+                    );
+                }),
+                ("a worktree of a clone that is gone", &|| {
+                    fs::write(
+                        source.join(".git"),
+                        "gitdir: ../gone/.git/worktrees/tools\n",
+                    )
+                    .expect("the worktree's .git")
+                }),
                 ("an edited file", &|| {
                     fs::write(source.join("crates/steady/src/main.rs"), BROKEN).expect("an edit")
                 }),
                 ("a file nothing committed", &|| {
                     fs::write(source.join("stray.txt"), "stray").expect("a stray file")
-                }),
-                ("an index another git holds", &|| {
-                    fs::write(within_git_of(&source, "index.lock"), "").expect("a held index")
                 }),
                 ("no .git of its own", &|| {
                     fs::remove_file(source.join(".git")).expect("the worktree's .git")
@@ -788,7 +900,7 @@ fn a_worktree_that_is_dirty_or_cannot_be_moved_is_made_afresh_and_locked() {
             let ready = |spoiled_by| {
                 (
                     spoiled_by,
-                    ready_at(&reading),
+                    ready_at(&fixture.clone(), &reading),
                     named(&["fickle", "reporter", "steady"]),
                 )
             };
