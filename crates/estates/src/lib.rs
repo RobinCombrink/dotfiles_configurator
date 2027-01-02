@@ -12,7 +12,7 @@ mod signing_in;
 
 pub use access::{Access, Reach, Reached, Read, ReadAnswer, Subject, Write, WriteAnswer};
 pub use account::Account;
-pub use directory::{Directory, DirectoryRefused};
+pub use directory::{Directory, DirectoryRefused, lexically_normalised};
 pub use estate_file::EstateFile;
 pub use estates::{
     Estates, EstatesRefused, Unloaded, estate_file_within, estates_directory_within,

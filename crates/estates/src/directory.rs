@@ -45,7 +45,7 @@ impl TryFrom<PathBuf> for Directory {
         }
         let absolute = std::path::absolute(&path)
             .map_err(|cause| DirectoryRefused::NotAbsolute { path, cause })?;
-        Ok(Self(folded(dunce::simplified(&absolute))))
+        Ok(Self(lexically_normalised(dunce::simplified(&absolute))))
     }
 }
 
@@ -94,7 +94,21 @@ fn same_component(one: Component<'_>, other: Component<'_>, platform: Platform) 
     }
 }
 
-fn folded(path: &Path) -> PathBuf {
+/// A path with each `.` dropped and each `..` folded into the component before it, stopping at
+/// the root, without asking the file system.
+///
+/// ```
+/// use std::path::Path;
+///
+/// use estates::lexically_normalised;
+///
+/// assert_eq!(
+///     lexically_normalised(Path::new("/repositories/./work/../personal")),
+///     Path::new("/repositories/personal")
+/// );
+/// assert_eq!(lexically_normalised(Path::new("/../work")), Path::new("/work"));
+/// ```
+pub fn lexically_normalised(path: &Path) -> PathBuf {
     let mut kept: Vec<Component<'_>> = Vec::new();
     for component in path.components() {
         match component {

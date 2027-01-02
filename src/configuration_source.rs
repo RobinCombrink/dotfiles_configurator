@@ -15,13 +15,14 @@ use {
         SlotsPerBankUnsettled, Unreadable, parse_configuration, resolve_estates,
         resolve_slots_per_bank,
     },
+    estates::lexically_normalised,
     github_owner::Owner,
     machine_manifest_document::RepositoriesRoot,
     octocrab::models::repos::Content,
     std::{
         fmt::{Display, Formatter},
         fs, io,
-        path::{Component, Path, PathBuf},
+        path::{Path, PathBuf},
     },
 };
 
@@ -60,22 +61,6 @@ impl AbsoluteDirectory {
             .find(|ancestor| ancestor.join(".git").exists())
             .map(|checkout| Self(checkout.to_path_buf()))
     }
-}
-
-fn lexically_normalised(path: &Path) -> PathBuf {
-    let mut normalised = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalised.pop();
-            }
-            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
-                normalised.push(component)
-            }
-        }
-    }
-    normalised
 }
 
 impl AsRef<Path> for AbsoluteDirectory {
