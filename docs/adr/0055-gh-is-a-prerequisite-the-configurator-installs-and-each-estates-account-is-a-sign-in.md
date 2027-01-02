@@ -25,6 +25,10 @@ reported, left in gh, and asked for again. The same sign-in serves a source that
 it may open ([ADR 0054](0054-a-run-reads-its-configuration-source-in-a-phase-of-its-own.md)), which
 is satisfied by reading the source instead of by the account's name.
 
+An account is absent only where gh says it holds no token for it. Any other failure of gh, such as a
+keyring it cannot open, leaves the account unassessed: the run shows what gh said and asks for no
+sign-in, since signing in would not mend it.
+
 The sign-ins are checked once when a run starts and once in each pass, and a pass plans with that
 pass's own check. An earlier pass's answer is never reused, since a sign-in can lapse or appear
 between passes. Planning is given each account's standing and never the means to reach GitHub as it.

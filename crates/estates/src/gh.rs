@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use clock::{Clock, Deadline, SystemClock};
+use clock::{Deadline, SystemClock};
 use secrecy::SecretString;
 
 use crate::{Access, Account, Reach, Reached, Read};
@@ -16,6 +16,7 @@ pub(crate) use processes::Processes;
 
 const GITHUB_HOST: &str = "github.com";
 const UNAUTHORISED: &str = "(HTTP 401)";
+const HOLDS_NO_TOKEN: &str = "no oauth token found";
 const CREDENTIAL_URLS: [&str; 2] = ["https://github.com", "https://gist.github.com"];
 const GIT_CONFIG_KEY_UNSET: i32 = 1;
 const HELD_LOGINS: [&str; 8] = [
@@ -226,11 +227,7 @@ pub struct Gh {
 
 impl Gh {
     pub fn at(program: PathBuf) -> Self {
-        Self::timed_by(program, SystemClock)
-    }
-
-    pub fn timed_by(program: PathBuf, clock: impl Clock) -> Self {
-        Self::running_through(program, Processes { clock })
+        Self::running_through(program, Processes { clock: SystemClock })
     }
 
     pub(crate) fn running_through(program: PathBuf, runs: impl Runs + 'static) -> Self {
@@ -289,11 +286,11 @@ impl Gh {
     }
 
     pub fn assess(&self, account: &Account) -> Result<Assessment, TokenRefused> {
-        let said = self.token_said(account)?;
-        if !said.succeeded() {
-            return Ok(Assessment::Absent);
-        }
-        let token = token_in::<Read>(&said.standard_output, account)?;
+        let token = match token_handed::<Read>(&self.token_said(account)?, account) {
+            Ok(token) => token,
+            Err(TokenRefused::NoLogin { .. }) => return Ok(Assessment::Absent),
+            Err(refused) => return Err(refused),
+        };
         let login = self
             .runs
             .gh(&self.started, &login_arguments(), Some(token.secret()))
@@ -463,13 +460,18 @@ fn token_arguments(account: &Account) -> [&str; 6] {
 }
 
 fn token_handed<A: Access>(said: &Said, account: &Account) -> Result<Token<A>, TokenRefused> {
-    if !said.succeeded() {
-        return Err(TokenRefused::NoLogin {
-            account: account.clone(),
-            complaint: said.standard_error.trim().to_owned(),
-        });
+    if said.succeeded() {
+        return token_in(&said.standard_output, account);
     }
-    token_in(&said.standard_output, account)
+    let account = account.clone();
+    let complaint = said.standard_error.trim().to_owned();
+    Err(match complaint.contains(HOLDS_NO_TOKEN) {
+        true => TokenRefused::NoLogin { account, complaint },
+        false => TokenRefused::AnsweredOtherwise {
+            account,
+            detail: complaint,
+        },
+    })
 }
 
 fn login_arguments() -> [&'static str; 6] {

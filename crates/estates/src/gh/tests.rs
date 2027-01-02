@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use clock::Clock;
 use secrecy::ExposeSecret;
 use seeding::{Seeding, letters};
 
@@ -16,6 +17,7 @@ const GH_HELPERS: [&str; 2] = ["", "!/usr/bin/gh auth git-credential"];
 
 #[derive(Default)]
 struct State {
+    locked: Option<String>,
     tokens: BTreeMap<String, String>,
     logins: BTreeMap<String, Option<String>>,
     signing_in: Option<SigningIn>,
@@ -54,6 +56,11 @@ impl Keyring {
                 .insert(account.as_declared().to_ascii_lowercase(), token.to_owned());
             state.logins.insert(token.to_owned(), login);
         }
+        self
+    }
+
+    fn locked_saying(self, complaint: &str) -> Self {
+        self.state().locked = Some(complaint.to_owned());
         self
     }
 
@@ -109,10 +116,20 @@ impl Runs for Keyring {
                 GITHUB_HOST,
                 "--user",
                 account,
-            ] => Ok(match state.tokens.get(&account.to_ascii_lowercase()) {
-                Some(token) => said(0, &format!("{token}\n"), ""),
-                None => said(1, "", "no oauth token found for github.com"),
-            }),
+            ] => Ok(
+                match (
+                    &state.locked,
+                    state.tokens.get(&account.to_ascii_lowercase()),
+                ) {
+                    (Some(complaint), _) => said(1, "", complaint),
+                    (None, Some(token)) => said(0, &format!("{token}\n"), ""),
+                    (None, None) => said(
+                        1,
+                        "",
+                        &format!("no oauth token found for github.com account {account}\n"),
+                    ),
+                },
+            ),
             [
                 "auth",
                 "status",
@@ -409,6 +426,25 @@ fn an_account_gh_holds_no_token_for_is_absent() {
     let Assessment::Absent = assessment else {
         panic!("an account with no token was assessed as {assessment:?}");
     };
+}
+
+#[test]
+fn a_gh_failing_for_another_reason_says_nothing_of_whether_the_account_is_signed_in() {
+    let alice = Account::try_from("alice").expect("an account");
+    let keyring = Keyring::default().locked_saying("the keyring is locked\n");
+
+    let unassessed = keyring.gh().assess(&alice).map(|_| ());
+    let unread = keyring.gh().token(&reached_for_a_write(&alice)).map(|_| ());
+
+    for refused in [unassessed, unread] {
+        let Err(TokenRefused::AnsweredOtherwise { account, detail }) = refused else {
+            panic!("a locked keyring was told as {refused:?}");
+        };
+        assert_eq!(
+            (account, detail.as_str()),
+            (alice.clone(), "the keyring is locked")
+        );
+    }
 }
 
 #[test]

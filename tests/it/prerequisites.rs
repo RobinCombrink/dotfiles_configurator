@@ -354,6 +354,27 @@ async fn a_run_that_cannot_ask_refuses_a_sign_in_naming_the_account() {
     assert!(machine.sign_in_attempts().is_empty());
 }
 
+#[tokio::test]
+async fn an_account_that_could_not_be_assessed_is_asked_for_no_sign_in() {
+    let machine = FakeMachine::default();
+    machine.cannot_assess_the_sign_in_of(&account("sample-account"));
+
+    let (pass, announced) = signing_in(&machine, Asking::Possible).await;
+
+    assert!(machine.sign_in_attempts().is_empty());
+    assert!(
+        pass.signed_in.is_empty() && pass.unsigned.is_empty(),
+        "{pass:?}"
+    );
+    assert!(announced.is_empty(), "{announced:?}");
+    let standings = SignInCheck::made_on(&machine).standings().to_string();
+    assert!(
+        standings.contains("sample-account for the personal estate could not be assessed")
+            && standings.contains("gh could not reach GitHub"),
+        "{standings}"
+    );
+}
+
 #[test]
 fn a_sign_in_that_cannot_be_assessed_is_set_aside_for_its_account_alone() {
     let machine = FakeMachine::default();
