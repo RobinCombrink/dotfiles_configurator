@@ -65,7 +65,7 @@ impl Subcommand for Apply {
             &machine,
             &mut check,
             asking,
-            &mut |line| report.announce(line),
+            &mut |announcement| report.announce(&announcement.to_string()),
         )
         .await
         {

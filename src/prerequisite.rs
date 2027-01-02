@@ -5,7 +5,10 @@ use std::{
     time::Duration,
 };
 
-use estates::{Account, Assessment, EstateFile, Reached, Read, SignInRefused, Sought, Unsigned};
+use estates::{
+    Account, Announcement, AnotherAccount, AsAccount, Assessment, EstateFile, Reached, Read,
+    SignInRefused, Sought, Unsigned,
+};
 use github_owner::Owner;
 use machine_manifest_document::{EstateName, MANIFEST_DIRECTORY};
 
@@ -108,6 +111,15 @@ impl Display for SignInStanding {
     }
 }
 
+impl SignInStanding {
+    pub fn needs_a_sign_in(self) -> bool {
+        match self {
+            Self::Held => false,
+            Self::Expired | Self::Absent => true,
+        }
+    }
+}
+
 impl From<&Assessment> for SignInStanding {
     fn from(assessment: &Assessment) -> Self {
         match assessment {
@@ -166,9 +178,9 @@ impl Display for SignInStandings {
                 unassessed,
             } => {
                 for sign_in in sign_ins {
-                    let verb = match sign_in.standing {
-                        SignInStanding::Held => "  signed in",
-                        SignInStanding::Expired | SignInStanding::Absent => "  sign in",
+                    let verb = match sign_in.standing.needs_a_sign_in() {
+                        true => "  sign in",
+                        false => "  signed in",
                     };
                     writeln!(
                         formatter,
@@ -206,7 +218,7 @@ impl SignInStandings {
                 unassessed.is_empty()
                     && sign_ins
                         .iter()
-                        .all(|sign_in| sign_in.standing == SignInStanding::Held)
+                        .all(|sign_in| !sign_in.standing.needs_a_sign_in())
             }
         }
     }
@@ -235,6 +247,66 @@ impl SignInStandings {
             }),
             None => Ok(sign_ins.iter().find(|sign_in| sign_in.account == *account)),
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct AsAReaderOf(GitHubRepository);
+
+impl From<GitHubRepository> for AsAReaderOf {
+    fn from(repository: GitHubRepository) -> Self {
+        Self(repository)
+    }
+}
+
+impl Display for AsAReaderOf {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "with an account that can read {}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotRead {
+    pub account: Account,
+    pub repository: GitHubRepository,
+    pub cause: String,
+}
+
+impl Display for CannotRead {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} cannot read {}: {}",
+            self.account, self.repository, self.cause
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignInAnnouncement {
+    ForAnAccount(Announcement<AsAccount, AnotherAccount>),
+    ForAReader(Announcement<AsAReaderOf, CannotRead>),
+}
+
+impl Display for SignInAnnouncement {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ForAnAccount(announcement) => Display::fmt(announcement, formatter),
+            Self::ForAReader(announcement) => Display::fmt(announcement, formatter),
+        }
+    }
+}
+
+impl From<Announcement<AsAccount, AnotherAccount>> for SignInAnnouncement {
+    fn from(announcement: Announcement<AsAccount, AnotherAccount>) -> Self {
+        Self::ForAnAccount(announcement)
+    }
+}
+
+impl From<Announcement<AsAReaderOf, CannotRead>> for SignInAnnouncement {
+    fn from(announcement: Announcement<AsAReaderOf, CannotRead>) -> Self {
+        Self::ForAReader(announcement)
     }
 }
 
@@ -313,8 +385,11 @@ impl SignInCheck {
         &mut self,
         sought: &Kind,
         machine: &impl WriteMachine,
-        announce: &mut impl FnMut(&str),
-    ) -> Result<Kind::Satisfaction, Unsigned<Kind::Obstacle>> {
+        announce: &mut impl FnMut(SignInAnnouncement),
+    ) -> Result<Kind::Satisfaction, Unsigned<Kind::Obstacle>>
+    where
+        SignInAnnouncement: From<Announcement<Kind::Wanted, Kind::Misfit>>,
+    {
         estates::sign_in(
             sought,
             SIGN_IN_DEADLINE,
@@ -326,7 +401,7 @@ impl SignInCheck {
                 );
                 Ok(reached)
             },
-            announce,
+            &mut |announcement| announce(announcement.into()),
         )
         .await
     }
@@ -334,7 +409,7 @@ impl SignInCheck {
     fn next_due(&self, attempted: &BTreeSet<Account>) -> Option<SignIn> {
         match self.standings() {
             SignInStandings::Checked { sign_ins, .. } => sign_ins.into_iter().find(|sign_in| {
-                sign_in.standing != SignInStanding::Held && !attempted.contains(&sign_in.account)
+                sign_in.standing.needs_a_sign_in() && !attempted.contains(&sign_in.account)
             }),
             SignInStandings::Unchecked(_) => None,
         }
@@ -501,7 +576,7 @@ impl SigningIn {
         machine: &impl WriteMachine,
         check: &mut SignInCheck,
         attempted: &mut BTreeSet<Account>,
-        announce: &mut impl FnMut(&str),
+        announce: &mut impl FnMut(SignInAnnouncement),
     ) -> PassSignIns {
         let mut pass = PassSignIns::default();
         while let Some(sign_in) = check.next_due(attempted) {

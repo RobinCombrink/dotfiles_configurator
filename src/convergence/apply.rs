@@ -309,9 +309,12 @@ pub async fn apply(
             None => SignInCheck::made_on(machine),
         };
         let sign_ins_of_this_pass = sign_ins
-            .converged_in_pass(machine, &mut check, &mut signed_in_or_tried, &mut |line| {
-                report.announce(line)
-            })
+            .converged_in_pass(
+                machine,
+                &mut check,
+                &mut signed_in_or_tried,
+                &mut |announcement| report.announce(&announcement.to_string()),
+            )
             .await;
         work.unsigned.extend(sign_ins_of_this_pass.unsigned);
         signed_in.extend(sign_ins_of_this_pass.signed_in);

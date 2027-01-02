@@ -11,7 +11,7 @@ use {
         confirmation::Asking,
         desired_state::SourceLocation,
         machine::{HeadUnread, ReadMachine, SourceHead, WriteMachine},
-        prerequisite::{EstateUnread, SignInCheck},
+        prerequisite::{AsAReaderOf, CannotRead, EstateUnread, SignInAnnouncement, SignInCheck},
     },
     configuration::GitHubRepository,
 };
@@ -224,21 +224,24 @@ struct AnyoneReading<'machine, Machine> {
 impl<Machine: ReadMachine> Sought for AnyoneReading<'_, Machine> {
     type Satisfaction = SourceHead;
     type Obstacle = HeadUnasked;
+    type Wanted = AsAReaderOf;
+    type Misfit = CannotRead;
 
-    fn as_whom(&self) -> String {
-        format!("with an account that can read {}", self.repository)
+    fn wanted(&self) -> AsAReaderOf {
+        self.repository.clone().into()
     }
 
-    async fn answered_by(&self, reached: Reached<Read>) -> Result<Answer<SourceHead>, HeadUnasked> {
+    async fn answered_by(
+        &self,
+        reached: Reached<Read>,
+    ) -> Result<Answer<SourceHead, CannotRead>, HeadUnasked> {
         match self.machine.source_head(self.repository, &reached).await {
             Ok(head) => Ok(Answer::Satisfied(head)),
-            Err(HeadUnread::Unreadable(cause)) => Ok(Answer::AskAgain {
-                because: format!(
-                    "{} cannot read {}: {cause}",
-                    reached.account(),
-                    self.repository
-                ),
-            }),
+            Err(HeadUnread::Unreadable(cause)) => Ok(Answer::AskAgain(CannotRead {
+                account: reached.account().clone(),
+                repository: self.repository.clone(),
+                cause,
+            })),
             Err(HeadUnread::Unasked(cause)) => Err(HeadUnasked {
                 repository: self.repository.clone(),
                 account: reached.account().clone(),
@@ -373,7 +376,7 @@ impl<Machine: WriteMachine> SourcePhase<'_, Machine> {
     async fn signed_in(
         &mut self,
         awaited: AwaitedSignIn,
-        announce: &mut impl FnMut(&str),
+        announce: &mut impl FnMut(SignInAnnouncement),
     ) -> Result<PinnedSource, SourceUnpinned> {
         let head = match &awaited.reader {
             AwaitedReader::EstatesAccount(account) => {
@@ -429,7 +432,7 @@ pub async fn pinned_applying(
     machine: &impl WriteMachine,
     sign_ins: &mut SignInCheck,
     asking: Asking,
-    announce: &mut impl FnMut(&str),
+    announce: &mut impl FnMut(SignInAnnouncement),
 ) -> Result<Vec<PinnedSource>, SourcesUnpinned> {
     let mut phase = SourcePhase { machine, sign_ins };
     let (assessed, mut failures) = phase.assessed_each(sources).await;

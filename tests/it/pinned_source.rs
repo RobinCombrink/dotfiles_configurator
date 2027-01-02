@@ -11,9 +11,11 @@ use dotfiles_configurator::{
         AwaitedReader, AwaitedSignIn, HeadUnasked, PinnedSource, PlannedSources, SourceUnpinned,
         SourcesUnpinned, pinned_applying, pinned_planning,
     },
-    prerequisite::{SIGN_IN_DEADLINE, SignInCheck, SignInStanding},
+    prerequisite::{
+        AsAReaderOf, SIGN_IN_DEADLINE, SignInAnnouncement, SignInCheck, SignInStanding,
+    },
 };
-use estates::{Account, Assessment, SignInRefused};
+use estates::{Account, Announcement, Assessment, SignInRefused};
 
 fn account(spelled: &str) -> Account {
     Account::try_from(spelled).expect("an account")
@@ -56,20 +58,28 @@ fn awaiting(repository: &str, reader: AwaitedReader) -> AwaitedSignIn {
     }
 }
 
+fn asking_for_a_reader_of(repository: &str) -> SignInAnnouncement {
+    SignInAnnouncement::ForAReader(Announcement::SignIn {
+        wanted: AsAReaderOf::from(named_repository(repository)),
+        within: SIGN_IN_DEADLINE,
+    })
+}
+
 fn applying_announced(
     machine: &FakeMachine,
     sources: &[ConfigurationSource],
     asking: Asking,
-) -> (Result<Vec<PinnedSource>, SourcesUnpinned>, Vec<String>) {
+) -> (
+    Result<Vec<PinnedSource>, SourcesUnpinned>,
+    Vec<SignInAnnouncement>,
+) {
     let mut announced = Vec::new();
     let pinned = on_a_runtime(pinned_applying(
         sources,
         machine,
         &mut SignInCheck::made_on(machine),
         asking,
-        &mut |line| {
-            announced.push(line.to_owned());
-        },
+        &mut |announcement| announced.push(announcement),
     ));
     (pinned, announced)
 }
@@ -283,11 +293,7 @@ fn a_source_no_held_account_can_read_asks_for_one_and_reads_as_whoever_signs_in(
 
     pinned.unwrap();
     assert_eq!(machine.reading_clients(), [account("alice")]);
-    assert!(
-        announced.iter().any(|line| line
-            .starts_with("Sign in to GitHub with an account that can read Alice/dotfiles")),
-        "{announced:#?}"
-    );
+    assert_eq!(announced, [asking_for_a_reader_of("Alice/dotfiles")]);
     assert_eq!(machine.sign_in_attempts(), [SIGN_IN_DEADLINE]);
 }
 
@@ -304,11 +310,23 @@ fn an_account_signed_in_that_cannot_read_the_source_is_reported_kept_and_asked_a
 
     pinned.unwrap();
     assert_eq!(machine.reading_clients(), [account("alice")]);
-    assert!(
-        announced
-            .iter()
-            .any(|line| line.contains("someone-else cannot read Alice/dotfiles")),
-        "{announced:#?}"
+    let [
+        first_asked,
+        SignInAnnouncement::ForAReader(Announcement::AskingAgain { misfit, kept }),
+        asked_again,
+    ] = &announced[..]
+    else {
+        panic!("{announced:#?}");
+    };
+    let asking = asking_for_a_reader_of("Alice/dotfiles");
+    assert_eq!([first_asked, asked_again], [&asking, &asking]);
+    assert_eq!(
+        (&misfit.account, &misfit.repository, kept),
+        (
+            &account("someone-else"),
+            &named_repository("Alice/dotfiles"),
+            &account("someone-else")
+        )
     );
     assert!(matches!(
         machine.assess_sign_in(&account("someone-else")),

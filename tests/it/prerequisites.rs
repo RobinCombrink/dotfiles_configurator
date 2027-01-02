@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::fake_machine::{FakeMachine, ScriptedSignIn};
-use estates::{Account, Assessment, SignInRefused};
+use estates::{Account, Announcement, AnotherAccount, AsAccount, Assessment, SignInRefused};
 use machine_manifest_document::EstateName;
 use reqwest::Url;
 use {
@@ -19,8 +19,9 @@ use {
         },
         prerequisite::{
             EstateUnread, GhAbsent, PassSignIns, PrerequisiteUnmet, SIGN_IN_DEADLINE, SignIn,
-            SignInCheck, SignInStanding, SignInStandings, SignInUnmet, SigningIn, UnassessedSignIn,
-            UnsignedIn, gh_asset_for, gh_repository, gh_within, installed, present,
+            SignInAnnouncement, SignInCheck, SignInStanding, SignInStandings, SignInUnmet,
+            SigningIn, UnassessedSignIn, UnsignedIn, gh_asset_for, gh_repository, gh_within,
+            installed, present,
         },
     },
 };
@@ -105,7 +106,19 @@ fn an_estate_whose_account_gh_holds_expired_needs_a_sign_in() {
     let standings = standing_of_one_estate(SignInStanding::Expired);
 
     assert!(!standings.are_all_held());
-    assert!(standings.to_string().contains("sign in Sample-Person"));
+}
+
+#[test]
+fn only_an_account_gh_holds_working_needs_no_sign_in() {
+    assert_eq!(
+        [
+            SignInStanding::Held,
+            SignInStanding::Expired,
+            SignInStanding::Absent
+        ]
+        .map(SignInStanding::needs_a_sign_in),
+        [false, true, true]
+    );
 }
 
 #[test]
@@ -252,7 +265,10 @@ fn gh_sits_in_the_dotconfig_bin_directory() {
     );
 }
 
-async fn signing_in(machine: &FakeMachine, asking: Asking) -> (PassSignIns, Vec<String>) {
+async fn signing_in(
+    machine: &FakeMachine,
+    asking: Asking,
+) -> (PassSignIns, Vec<SignInAnnouncement>) {
     installing_estate(machine, "personal", "sample-account");
     let mut announced = Vec::new();
     let pass = SigningIn::asking(asking)
@@ -260,7 +276,7 @@ async fn signing_in(machine: &FakeMachine, asking: Asking) -> (PassSignIns, Vec<
             machine,
             &mut SignInCheck::made_on(machine),
             &mut BTreeSet::new(),
-            &mut |line| announced.push(line.to_owned()),
+            &mut |announcement| announced.push(announcement),
         )
         .await;
     (pass, announced)
@@ -323,11 +339,20 @@ async fn a_sign_in_as_another_login_is_reported_left_in_gh_and_asked_again_with_
         machine.sign_in_attempts(),
         [SIGN_IN_DEADLINE, SIGN_IN_DEADLINE]
     );
-    assert!(
-        announced
-            .iter()
-            .any(|line| line.contains("another-login") && line.contains("sample-account")),
-        "{announced:#?}"
+    let asking = Announcement::SignIn {
+        wanted: AsAccount::from(account("sample-account")),
+        within: SIGN_IN_DEADLINE,
+    };
+    let asking_again = Announcement::AskingAgain {
+        misfit: AnotherAccount {
+            signed_in: account("another-login"),
+            wanted: account("sample-account"),
+        },
+        kept: account("another-login"),
+    };
+    assert_eq!(
+        announced,
+        [asking.clone(), asking_again, asking].map(SignInAnnouncement::ForAnAccount)
     );
     assert!(matches!(
         machine.assess_sign_in(&account("another-login")),

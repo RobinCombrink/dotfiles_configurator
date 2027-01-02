@@ -19,4 +19,4 @@ pub use estates::{
 };
 pub use gh::{Assessment, Gh, HeldUnread, SignInRefused, Token, TokenRefused, TokenUnanswered};
 pub use persisted_file::{Misfit, Unread};
-pub use signing_in::{Answer, Sought, Unsigned, sign_in};
+pub use signing_in::{Announcement, AnotherAccount, Answer, AsAccount, Sought, Unsigned, sign_in};
