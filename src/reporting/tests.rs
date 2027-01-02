@@ -81,6 +81,36 @@ fn opening_more_runs_than_are_retained_discards_the_oldest_logs() {
 }
 
 #[test]
+fn an_old_log_that_cannot_be_discarded_is_named_in_the_log_of_the_run_that_tried() {
+    let directory = tempfile::tempdir().unwrap();
+    let irremovable = directory.path().join("oldest.log");
+    fs::create_dir(&irremovable).unwrap();
+    fs::write(irremovable.join("held"), "in the way").unwrap();
+
+    for _ in 1..RETAINED_RUNS {
+        quiet_report(directory.path(), RunKind::Plan);
+    }
+
+    let one_too_many = quiet_report(directory.path(), RunKind::Plan);
+
+    let written = fs::read_to_string(one_too_many.log_path()).unwrap();
+    assert!(
+        written.contains(&irremovable.display().to_string()),
+        "{written}"
+    );
+}
+
+#[test]
+fn an_old_log_another_run_already_discarded_is_no_failure() {
+    let path = Path::new("plan-20270101-120000.000-1.log");
+
+    let told = [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied]
+        .map(|kind| Undiscarded::unless_already_gone(path, io::Error::from(kind)).is_some());
+
+    assert_eq!(told, [false, true]);
+}
+
+#[test]
 fn the_log_holds_what_the_run_was_doing_after_the_spinner_has_taken_it_back() {
     let directory = tempfile::tempdir().unwrap();
     let report = RunReport::open_in(directory.path(), RunKind::Apply).unwrap();

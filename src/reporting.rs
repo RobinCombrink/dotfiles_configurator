@@ -10,7 +10,7 @@ use {
         convert::Infallible,
         fmt::Display,
         fs::{self, File, OpenOptions},
-        io::Write,
+        io::{self, Write},
         path::{Path, PathBuf},
         process,
         sync::{
@@ -151,11 +151,17 @@ impl RunReport {
     pub fn open_showing(directory: &Path, kind: RunKind, screen: Screen) -> Result<Self> {
         fs::create_dir_all(directory)
             .with_context(|| format!("Could not create {}", directory.display()))?;
-        discard_all_but_newest(directory, RETAINED_RUNS.saturating_sub(1))?;
+        let undiscarded = discard_all_but_newest(directory, RETAINED_RUNS.saturating_sub(1))?;
 
         let (path, file) = create_log(directory, kind)?;
         let report = Self::new(LogFile { path, file }, screen);
         report.note(&format!("{kind} started by build {}", this_build()));
+        for Undiscarded { path, error } in undiscarded {
+            report.note(&format!(
+                "could not discard old logs at {}: {error}",
+                path.display()
+            ));
+        }
         Ok(report)
     }
 
@@ -595,29 +601,52 @@ fn is_a_run_log(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == "log")
 }
 
-fn discard_all_but_newest(directory: &Path, keep: usize) -> Result<()> {
+#[derive(Debug)]
+struct Undiscarded {
+    path: PathBuf,
+    error: io::Error,
+}
+
+impl Undiscarded {
+    fn unless_already_gone(path: &Path, error: io::Error) -> Option<Self> {
+        (error.kind() != io::ErrorKind::NotFound).then(|| Self {
+            path: path.to_path_buf(),
+            error,
+        })
+    }
+}
+
+fn discard_all_but_newest(directory: &Path, keep: usize) -> Result<Vec<Undiscarded>> {
     let entries = fs::read_dir(directory)
         .with_context(|| format!("Could not read {}", directory.display()))?;
 
-    let mut logs: Vec<(SystemTime, PathBuf)> = entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| is_a_run_log(path))
-        .filter_map(|path| {
-            let modified = path
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .ok()?;
-            Some((modified, path))
-        })
-        .collect();
+    let mut undiscarded = Vec::new();
+    let mut logs: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                undiscarded.extend(Undiscarded::unless_already_gone(directory, error));
+                continue;
+            }
+        };
+        if !is_a_run_log(&path) {
+            continue;
+        }
+        match path.metadata().and_then(|metadata| metadata.modified()) {
+            Ok(modified) => logs.push((modified, path)),
+            Err(error) => undiscarded.extend(Undiscarded::unless_already_gone(&path, error)),
+        }
+    }
 
     logs.sort_by(|left, right| right.cmp(left));
 
     for (_, path) in logs.into_iter().skip(keep) {
-        let _ = fs::remove_file(path);
+        if let Err(error) = fs::remove_file(&path) {
+            undiscarded.extend(Undiscarded::unless_already_gone(&path, error));
+        }
     }
-    Ok(())
+    Ok(undiscarded)
 }
 
 #[cfg(test)]
