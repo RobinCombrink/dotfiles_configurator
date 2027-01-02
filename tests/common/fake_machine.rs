@@ -1,7 +1,3 @@
-// Each integration test file is its own crate and pulls this module in whole, so a helper only
-// one of them needs reads as dead in the others.
-#![allow(dead_code)]
-
 use {
     anyhow::{Result, anyhow, bail},
     cargo_workspace::Fingerprint,
@@ -65,7 +61,6 @@ use dotfiles_configurator::machine::environment_reading::RegistryKey;
 pub struct FakeMachine {
     home_directory: PathBuf,
     tool_directory: PathBuf,
-    repositories_root: PathBuf,
     dotfiles_repository_path: PathBuf,
     cargo_binaries_directory: PathBuf,
     state: RefCell<MachineState>,
@@ -306,13 +301,11 @@ pub fn dotfiles_repository_path() -> PathBuf {
 impl Default for FakeMachine {
     fn default() -> Self {
         let home_directory = home_directory_path();
-        let repositories_root = repositories_root_path();
         let dotfiles_repository_path = dotfiles_repository_path();
         let machine = Self {
             cargo_binaries_directory: home_directory.join(".cargo").join("bin"),
             tool_directory: tool_directory_within(&home_directory),
             home_directory,
-            repositories_root,
             dotfiles_repository_path,
             state: RefCell::new(MachineState {
                 tools: BTreeSet::from([
@@ -478,19 +471,8 @@ impl FakeMachine {
         self.hold_binary(self.cargo_binary_path(name), version_output);
     }
 
-    pub fn remove_cargo_binary(&self, name: &str) {
-        let path = self.cargo_binary_path(name);
-        let mut state = self.state.borrow_mut();
-        state.paths.remove(&path);
-        state.version_output_by_binary_path.remove(&path);
-    }
-
     pub fn cargo_workspace_reads(&self) -> Vec<PathBuf> {
         self.state.borrow().workspace_reads.clone()
-    }
-
-    pub fn repositories_root(&self) -> &Path {
-        &self.repositories_root
     }
 
     pub fn dotfiles_repository_path(&self) -> &Path {
