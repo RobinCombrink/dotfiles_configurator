@@ -27,8 +27,7 @@ use {
             crate_index_reading::CrateIndexReadFailure,
             dart_reading::{DartDrift, DartMirrors, DartReadFailure, DartReading},
             environment_reading::{
-                MachineSearchPath, RegistryReadFailure, SearchPathPlace, SearchPathReading,
-                SetVariable,
+                MachineSearchPath, RegistryReadFailure, SearchPathReading, SetVariable,
             },
             placing::RunningImages,
             release_reading::{ReleaseAsset, ReleaseReadFailure, ReleaseReading},
@@ -55,7 +54,7 @@ use {
 };
 
 #[cfg(target_family = "windows")]
-use dotfiles_configurator::machine::environment_reading::RegistryKey;
+use dotfiles_configurator::machine::environment_reading::{RegistryKey, SearchPathPlace};
 
 #[derive(Debug)]
 pub struct FakeMachine {
@@ -620,6 +619,7 @@ impl FakeMachine {
         self.state.borrow_mut().elevation_declined = true;
     }
 
+    #[cfg(target_family = "windows")]
     pub fn make_the_elevated_batch_unrunnable(&self) {
         self.state.borrow_mut().elevated_batch_unrunnable = true;
     }
@@ -1287,10 +1287,12 @@ impl FakeMachine {
             .insert(0, directory);
     }
 
+    #[cfg(target_family = "windows")]
     pub fn machine_search_path(&self) -> Vec<PathBuf> {
         self.state.borrow().machine_search_path.clone()
     }
 
+    #[cfg(target_family = "windows")]
     pub fn make_the_machine_search_path_unreadable(&self) {
         self.state.borrow_mut().machine_search_path_unreadable = true;
     }
@@ -1803,6 +1805,7 @@ fn machine_environment_refused() -> RegistryReadFailure {
     RegistryReadFailure::NoRegistry
 }
 
+#[cfg(target_family = "windows")]
 fn fronted(machine_search_path: &mut Vec<PathBuf>, directory: &Path) {
     let reading = MachineSearchPath::of(machine_search_path.iter().cloned());
     if reading.place_of(directory) != SearchPathPlace::First {
