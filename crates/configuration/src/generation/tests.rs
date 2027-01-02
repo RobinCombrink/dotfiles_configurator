@@ -1,44 +1,70 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
-#[test]
-fn a_generation_this_build_has_passed_is_met_by_it() {
-    assert!(
-        Generation::try_from("2")
-            .unwrap()
-            .is_met_by(BUILD_GENERATION)
-    );
+proptest! {
+    #[test]
+    fn a_build_meets_every_generation_up_to_its_own_and_none_beyond_it(
+        required in any::<u32>(),
+        build in any::<u32>(),
+    ) {
+        prop_assert_eq!(
+            Generation(required).is_met_by(Generation(build)),
+            required <= build
+        );
+    }
+
+    #[test]
+    fn every_generation_below_the_oldest_readable_is_outgrown_and_no_other(
+        stated in any::<u32>(),
+        oldest_readable in any::<u32>(),
+    ) {
+        prop_assert_eq!(
+            Generation(stated).is_outgrown_by(Generation(oldest_readable)),
+            stated < oldest_readable
+        );
+    }
+
+    #[test]
+    fn a_generation_is_written_the_way_it_is_read(number in any::<u32>()) {
+        let stated = number.to_string();
+
+        prop_assert_eq!(
+            Generation::try_from(stated.as_str()).unwrap().to_string(),
+            stated
+        );
+    }
+
+    #[test]
+    fn a_generation_reaches_json_as_the_string_a_configuration_states(number in any::<u32>()) {
+        let generation = Generation(number);
+
+        let written = serde_json::to_value(generation).unwrap();
+
+        prop_assert_eq!(&written, &serde_json::json!(number.to_string()));
+        prop_assert_eq!(
+            serde_json::from_value::<Generation>(written).unwrap(),
+            generation
+        );
+    }
 }
 
 #[test]
-fn the_generation_below_this_build_is_still_one_it_reads() {
-    assert!(!OLDEST_READABLE_GENERATION.is_outgrown_by(OLDEST_READABLE_GENERATION));
+fn the_generation_a_build_is_is_met_by_it() {
+    assert!(Generation(7).is_met_by(Generation(7)));
 }
 
 #[test]
-fn a_generation_further_back_than_one_is_outgrown() {
-    assert!(
-        OLDEST_READABLE_GENERATION
-            .stepped_by(-1)
-            .is_outgrown_by(OLDEST_READABLE_GENERATION)
-    );
+fn the_generation_after_a_build_is_not_met_by_it() {
+    assert!(!Generation(8).is_met_by(Generation(7)));
 }
 
 #[test]
-fn the_oldest_readable_generation_is_the_one_below_this_build() {
-    assert_eq!(
-        OLDEST_READABLE_GENERATION,
-        Generation(BUILD_GENERATION.0 - 1)
-    );
+fn the_oldest_readable_generation_is_still_one_a_build_reads() {
+    assert!(!Generation(7).is_outgrown_by(Generation(7)));
 }
 
 #[test]
-fn the_generation_this_build_is_is_met_by_it() {
-    assert!(BUILD_GENERATION.is_met_by(BUILD_GENERATION));
-}
-
-#[test]
-fn a_generation_beyond_this_build_is_not_met_by_it() {
-    assert!(!BUILD_GENERATION.stepped_by(1).is_met_by(BUILD_GENERATION));
+fn the_generation_before_the_oldest_readable_is_outgrown() {
+    assert!(Generation(6).is_outgrown_by(Generation(7)));
 }
 
 #[test]
@@ -60,26 +86,4 @@ fn a_version_above_the_largest_generation_is_refused_for_its_size_not_its_shape(
     let refusal = Generation::try_from("4294967296").unwrap_err();
 
     assert!(refusal.contains("larger than"), "{refusal}");
-}
-
-#[test]
-fn a_generation_is_written_the_way_it_is_read() {
-    let stated = "3";
-
-    let generation = Generation::try_from(stated).unwrap();
-
-    assert_eq!(generation.to_string(), stated);
-}
-
-#[test]
-fn a_generation_reaches_json_as_the_string_a_configuration_states() {
-    let generation = Generation::try_from("3").unwrap();
-
-    let written = serde_json::to_string(&generation).unwrap();
-
-    assert_eq!(written, r#""3""#);
-    assert_eq!(
-        serde_json::from_str::<Generation>(&written).unwrap(),
-        generation
-    );
 }

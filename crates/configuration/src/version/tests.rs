@@ -1,19 +1,32 @@
-use super::*;
+use {super::*, proptest::prelude::*};
 
-#[test]
-fn a_release_tag_and_the_version_a_binary_reports_are_the_same_version() {
-    assert_eq!(
-        Version::try_from("v3.2.0").unwrap(),
-        Version::try_from("3.2.0").unwrap()
-    );
-}
+proptest! {
+    #[test]
+    fn a_release_tag_and_the_version_a_binary_reports_are_the_same_version(
+        spelled in "[0-9].{0,12}",
+    ) {
+        prop_assert_eq!(
+            Version::try_from(format!("v{spelled}").as_str()).unwrap(),
+            Version::try_from(spelled.as_str()).unwrap()
+        );
+    }
 
-#[test]
-fn a_version_carrying_more_than_three_numbers_is_kept_whole() {
-    assert_eq!(
-        Version::try_from("2.52.0.windows.1").unwrap().to_string(),
-        "2.52.0.windows.1"
-    );
+    #[test]
+    fn a_version_is_kept_whole_however_it_goes_on_after_its_first_digit(
+        spelled in "[0-9].{0,12}",
+    ) {
+        prop_assert_eq!(
+            Version::try_from(spelled.as_str()).unwrap().to_string(),
+            spelled
+        );
+    }
+
+    #[test]
+    fn a_word_starting_with_no_digit_is_not_a_version(
+        word in "([^0-9v].{0,12}|v([^0-9].{0,12})?)?",
+    ) {
+        prop_assert!(Version::try_from(word.as_str()).is_err());
+    }
 }
 
 #[test]
@@ -29,9 +42,4 @@ fn a_word_that_is_not_a_version_is_refused_by_naming_what_it_was() {
     let refusal = Version::try_from("version").unwrap_err();
 
     assert!(refusal.contains("version"), "{refusal}");
-}
-
-#[test]
-fn a_date_printed_beside_a_version_is_not_itself_a_version() {
-    assert!(Version::try_from("(2025-09-23)").is_err());
 }
