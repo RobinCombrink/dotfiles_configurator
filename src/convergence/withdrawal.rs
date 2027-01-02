@@ -169,6 +169,7 @@ pub enum UndecidedRemoval {
     CloneUnread(UnreadClone),
     BinariesUnread(FileReadFailure),
     LinksUnread(FileReadFailure),
+    SupersededImagesUnread(FileReadFailure),
 }
 
 impl Display for UndecidedRemoval {
@@ -189,6 +190,9 @@ impl Display for UndecidedRemoval {
             }
             UndecidedRemoval::LinksUnread(failure) => {
                 write!(formatter, "which dangling links to remove ({failure})")
+            }
+            UndecidedRemoval::SupersededImagesUnread(failure) => {
+                write!(formatter, "which superseded images to remove ({failure})")
             }
         }
     }

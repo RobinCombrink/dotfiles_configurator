@@ -339,7 +339,7 @@ pub trait ReadMachine {
 
     fn tool_directory(&self) -> &Path;
 
-    fn superseded_images(&self) -> Vec<PathBuf>;
+    fn superseded_images(&self) -> Vec<Result<PathBuf, FileReadFailure>>;
 
     fn path_exists(&self, path: &Path) -> bool;
 

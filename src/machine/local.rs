@@ -846,24 +846,21 @@ fn cargo_home(named: Option<OsString>, home_directory: &Path) -> PathBuf {
     }
 }
 
-fn superseded_images_in(directory: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return Vec::new();
-    };
-
-    entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == SUPERSEDED_EXTENSION)
-                && path.is_file()
-        })
-        .collect()
+fn is_a_superseded_image(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == SUPERSEDED_EXTENSION)
+        && path.is_file()
 }
 
-fn sweep(superseded_images: &[PathBuf], report: &RunReport) {
+fn sweep(superseded_images: &[Result<PathBuf, FileReadFailure>], report: &RunReport) {
     for image in superseded_images {
+        let image = match image {
+            Ok(image) => image,
+            Err(failure) => {
+                report.note(&format!("could not look for superseded images: {failure}"));
+                continue;
+            }
+        };
         let removed = fs::remove_file(image);
         let image = image.display();
         report.note(&match removed {
@@ -947,15 +944,26 @@ impl ReadMachine for LocalMachine<'_> {
         &self.tool_directory
     }
 
-    fn superseded_images(&self) -> Vec<PathBuf> {
-        let mut images: Vec<PathBuf> = self
-            .displacement_directories()
-            .iter()
-            .flat_map(|directory| superseded_images_in(directory))
-            .collect();
+    fn superseded_images(&self) -> Vec<Result<PathBuf, FileReadFailure>> {
+        let mut images = Vec::new();
+        let mut unread = Vec::new();
+        for directory in self.displacement_directories() {
+            match self.directory_entries(&directory) {
+                Ok(entries) => images.extend(
+                    entries
+                        .into_iter()
+                        .filter(|entry| is_a_superseded_image(entry)),
+                ),
+                Err(failure) => unread.push(failure),
+            }
+        }
         images.sort();
 
         images
+            .into_iter()
+            .map(Ok)
+            .chain(unread.into_iter().map(Err))
+            .collect()
     }
 
     fn displacement_directories(&self) -> Vec<PathBuf> {

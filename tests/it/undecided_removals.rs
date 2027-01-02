@@ -121,10 +121,10 @@ async fn cargos_binaries_that_cannot_be_listed_leave_binaries_undecided_and_its_
     let change_set = planned(&desired_state, &machine).await;
 
     assert!(
-        matches!(
-            change_set.undecided.as_slice(),
-            [UndecidedRemoval::BinariesUnread(failure)] if failure.path == binaries
-        ),
+        change_set.undecided.iter().any(|undecided| matches!(
+            undecided,
+            UndecidedRemoval::BinariesUnread(failure) if failure.path == binaries
+        )),
         "{change_set}"
     );
     assert!(
@@ -158,6 +158,25 @@ async fn a_directory_of_links_that_cannot_be_listed_leaves_its_dangling_links_un
             [UndecidedRemoval::LinksUnread(failure)] if failure.path == links
         ),
         "{change_set}"
+    );
+}
+
+#[tokio::test]
+async fn a_directory_that_cannot_be_searched_for_superseded_images_leaves_them_undecided() {
+    let desired_state = read_out_of_the_dotfiles_repository(Vec::new(), Vec::new(), Vec::new());
+    let machine = converged(&desired_state, FakeMachine::default()).await;
+    let binaries = machine.binaries_directory();
+    machine.make_directory_unreadable(binaries.clone());
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    let undecided = undecided_alone_keeping_it_unconverged(&change_set);
+    assert!(
+        matches!(
+            undecided,
+            [UndecidedRemoval::SupersededImagesUnread(failure)] if failure.path == binaries
+        ),
+        "{undecided:?}"
     );
 }
 

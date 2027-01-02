@@ -106,4 +106,6 @@ not a call a caller makes, it is what the operation does on its own failure path
 - **The self-update displaces the image its own run is executing**, and the process executing it
   waits on the build it installed, which carries on the run, as ADR 0035 records.
 - **Nothing is listed or removed that was not named.** Displacement touches the path being
-  converged; the sweep touches one suffix in a fixed set of directories.
+  converged; the sweep touches one suffix in a fixed set of directories. One of those directories
+  that cannot be read is named with its cause, and the run is not converged, as ADR 0004 has it
+  for a resource that could not be assessed.

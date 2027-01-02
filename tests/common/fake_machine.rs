@@ -2111,12 +2111,22 @@ impl ReadMachine for FakeMachine {
         self.state.borrow().elevated
     }
 
-    fn superseded_images(&self) -> Vec<PathBuf> {
-        self.state
-            .borrow()
-            .superseded_images
+    fn superseded_images(&self) -> Vec<Result<PathBuf, FileReadFailure>> {
+        let images = self.state.borrow().superseded_images.clone();
+        let unread: Vec<FileReadFailure> = self
+            .displacement_directories()
             .iter()
-            .cloned()
+            .filter_map(|directory| self.directory_entries(directory).err())
+            .collect();
+        images
+            .into_iter()
+            .filter(|image| {
+                !unread
+                    .iter()
+                    .any(|failure| image.parent() == Some(&failure.path))
+            })
+            .map(Ok)
+            .chain(unread.iter().cloned().map(Err))
             .collect()
     }
 

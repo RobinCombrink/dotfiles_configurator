@@ -446,7 +446,7 @@ fn a_superseded_image_that_cannot_be_removed_is_logged_with_its_cause_and_the_re
     let removable = a_binary_at(directory.path(), "fd.exe.superseded", "an old image");
     let refusal = fs::remove_file(&irremovable).unwrap_err().to_string();
 
-    sweep(&[irremovable.clone(), removable.clone()], &report);
+    sweep(&[Ok(irremovable.clone()), Ok(removable.clone())], &report);
 
     let written = fs::read_to_string(report.log_path()).unwrap();
     assert!(
@@ -499,7 +499,11 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
         ..a_machine_in(home_directory.path(), &report)
     };
 
-    let images = machine.superseded_images();
+    let images: Vec<PathBuf> = machine
+        .superseded_images()
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap();
 
     assert!(
         images.contains(&cargo_directory.join("claude-session.exe.superseded")),
@@ -510,6 +514,35 @@ fn superseded_images_are_found_in_every_directory_the_program_can_displace_into(
         "{images:?}"
     );
     assert_eq!(images.len(), 2, "{images:?}");
+}
+
+#[test]
+fn a_directory_that_cannot_be_searched_for_superseded_images_is_named_beside_those_found() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Apply).unwrap();
+    let cargo_home = directory.path().join("cargo");
+    let tool_directory = directory.path().join("tool");
+    let tool_binaries = tool_directory.join("bin");
+    fs::create_dir_all(&cargo_home).unwrap();
+    fs::create_dir_all(&tool_binaries).unwrap();
+    let unsearchable = a_binary_at(&cargo_home, "bin", "not a directory");
+    let image = a_binary_at(&tool_binaries, "rg.exe.superseded", "an old image");
+    let machine = LocalMachine {
+        tool_directory,
+        cargo_home,
+        ..a_machine_in(directory.path(), &report)
+    };
+
+    let images = machine.superseded_images();
+    machine.sweep_superseded_images();
+
+    let [Ok(found), Err(failure)] = images.as_slice() else {
+        panic!("expected one image and one failure, got {images:?}");
+    };
+    assert_eq!((found, &failure.path), (&image, &unsearchable));
+    let written = fs::read_to_string(report.log_path()).unwrap();
+    assert!(written.contains(&failure.to_string()), "{written}");
+    assert!(!image.exists());
 }
 
 #[test]

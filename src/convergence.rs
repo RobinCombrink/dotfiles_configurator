@@ -498,19 +498,14 @@ pub async fn plan(
         .map(|notice| Notice::Declared(notice.declared().clone()))
         .collect();
     notices.extend(desired_state.announcements.iter().cloned());
-    notices.extend(
-        machine
-            .superseded_images()
-            .into_iter()
-            .map(Notice::SupersededImage),
-    );
     let Decided {
         withdrawals,
-        notices: unattributed,
+        notices: left_behind,
         undecided,
-    } = planned_withdrawals(desired_state, &readings, machine)
+    } = superseded_images(machine)
+        .and(planned_withdrawals(desired_state, &readings, machine))
         .and(planned_unlinks(desired_state, machine));
-    notices.extend(unattributed);
+    notices.extend(left_behind);
 
     Ok((
         ChangeSet {
@@ -530,6 +525,19 @@ pub async fn plan(
 }
 
 // ADR 0046
+fn superseded_images(machine: &impl crate::machine::ReadMachine) -> Decided {
+    let mut decided = Decided::default();
+    for image in machine.superseded_images() {
+        match image {
+            Ok(image) => decided.notices.push(Notice::SupersededImage(image)),
+            Err(failure) => decided
+                .undecided
+                .push(UndecidedRemoval::SupersededImagesUnread(failure)),
+        }
+    }
+    decided
+}
+
 fn planned_withdrawals(
     desired_state: &DesiredState,
     readings: &SourceReadings,
