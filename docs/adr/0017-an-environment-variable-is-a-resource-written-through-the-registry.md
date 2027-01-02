@@ -9,11 +9,12 @@ its desired state is that value. A **search path entry** is a directory the sear
 and its desired state is membership rather than the whole path — additive, as ADR 0005 requires,
 because this tool never owns the entirety of a value the machine and other installers also write.
 
-The promotion is the one the glossary describes, and the instances have accumulated. `EDITOR` and
-`VISUAL` are set by a command with no presence check, so they drift on every run. A search path
-entry is a notice asking a person to add a directory by hand, which is a message about something
-the tool cannot do. The directory a released binary installs into is a third, and it is the one
-that makes the tool's own provisioning close rather than end at an instruction.
+The promotion is the one [ADR 0001](0001-declarative-resource-convergence.md) describes, and the
+instances have accumulated. `EDITOR` and `VISUAL` are set by a command with no presence check, so
+they drift on every run. A search path entry is a notice asking a person to add a directory by hand,
+which is a message about something the tool cannot do. The directory a released binary installs into
+is a third, and it is the one that makes the tool's own provisioning close rather than end at an
+instruction.
 
 The value is written through the user's environment key in the registry rather than through
 `setx`. `setx` takes its value from the process environment, which is the machine's entries and
@@ -50,8 +51,11 @@ reason **Actual state** is defined as read from the machine rather than from a r
   and not a process the session daemon's server started, so a session the daemon places after an
   apply, like one it warmed before, sees the change only once the daemon restarts. The closing
   notice names that restart.
-- **Only the user's environment is written.** A directory present on the machine-wide path is
-  still absent from the user's, so deciding whether that is drift requires reading both keys, and
-  appending without reading both produces a duplicate that works and should not exist.
+- **A declared variable or search path entry is written to the user's environment.** The one write to
+  the Machine PATH puts the cargo binaries directory first, which no configuration declares and
+  [ADR 0042](0042-what-the-machine-refuses-without-elevation-runs-in-one-elevated-batch.md) records.
+  A directory present on the machine-wide path is still absent from the user's, so deciding whether
+  that is drift requires reading both keys, and appending without reading both produces a duplicate
+  that works and should not exist.
 - **The implementation is specific to this platform**, in a program that does not otherwise depend
   on one.

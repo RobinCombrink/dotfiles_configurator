@@ -15,12 +15,12 @@ ready, and stop when a pass changes nothing. Termination is structural rather th
 the set of unconverged resources strictly shrinks on every productive pass. Plan does not
 repeat, because it changes nothing and so can learn nothing by looking twice.
 
-Ordering survives for a different reason. Kinds are converged in a fixed order — repository,
-application, package, symlink, registration, command — and that order is **load-bearing for
-safety, not presentation**: a program initialising its configuration for the first time will
-write through a symlink into the dotfiles repository, so applications must be installed before
-anything links into their configuration directories. Readiness cannot discover that constraint,
-because nothing observable about a machine reveals that acting later would destroy something.
+Ordering survives for a different reason. Kinds are converged in a fixed order, the one the
+`Resource` enum lists them in, and that order is **load-bearing for safety, not presentation**: a
+program initialising its configuration for the first time will write through a symlink into the
+dotfiles repository, so applications must be installed before anything links into their
+configuration directories. Readiness cannot discover that constraint, because nothing observable
+about a machine reveals that acting later would destroy something.
 
 ## Considered options
 

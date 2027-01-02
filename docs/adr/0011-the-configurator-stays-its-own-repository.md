@@ -50,8 +50,9 @@ because what is at stake is reachability rather than maintenance.
   ([ADR 0049](0049-every-binary-of-a-workspace-taking-build-stamp-reports-its-build.md)); here the committed
   manifest holds a placeholder and the build stamps the released version into the asset (ADR 0003),
   so the comparison is between the installed binary's version and the latest release's.
-- The boundary settles where the tool lives, not how it arrives. ADR 0008 declares the tool as a
-  resource sourced from its own release, and as of 2026-08-05 the configuration installing that
-  workspace carries no such declaration, so nothing on a machine installs or updates this binary.
+- The boundary settles where the tool lives, not how it arrives. The tool carries the origin of its
+  own releases and updates itself on apply, as
+  [ADR 0019](0019-the-configurator-updates-itself-from-an-origin-it-carries.md) records, and only its
+  first arrival on a machine is out of band.
 - The decision stays cheap to reverse, because nothing is built on it. Should the Rust install ever
   leave this tool, the cycle leaves with it and folding the crate in becomes a packaging change.

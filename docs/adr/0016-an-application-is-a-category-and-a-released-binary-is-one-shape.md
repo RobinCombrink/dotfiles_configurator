@@ -63,4 +63,5 @@ different copy earlier on the path cannot answer for it.
 - **A presence check stays required on an installer and is unavailable on a released binary.** The
   two shapes read their actual state by different means, and neither can borrow the other's.
 - **Replacing a running executable renames it aside first**, as ADR 0008 records from measurement,
-  and the upgrade takes effect on the following run.
+  and a run that upgrades the configurator is handed to the build it installed, as
+  [ADR 0035](0035-an-apply-that-updates-the-configurator-hands-the-run-to-the-new-build.md) records.
