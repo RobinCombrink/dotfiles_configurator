@@ -5,13 +5,17 @@ use {
     proptest::prelude::*,
 };
 
-fn pinned(version: &str) -> WantedVersion {
-    WantedVersion::Declared(CrateVersion::try_from(version).unwrap())
+fn version(stated: &str) -> CrateVersion {
+    CrateVersion::try_from(stated).unwrap()
+}
+
+fn pinned(stated: &str) -> WantedVersion {
+    WantedVersion::Declared(version(stated))
 }
 
 #[test]
 fn a_cargo_package_installed_at_the_version_declared_is_reported_as_converged() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "27.1.0");
+    let assessment = assess_installed_version(&pinned("27.1.0"), &version("27.1.0"));
 
     assert!(
         matches!(assessment, Assessment::Converged),
@@ -21,7 +25,7 @@ fn a_cargo_package_installed_at_the_version_declared_is_reported_as_converged() 
 
 #[test]
 fn a_cargo_package_installed_at_another_version_than_declared_is_a_change_naming_both_versions() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "27.0.0");
+    let assessment = assess_installed_version(&pinned("27.1.0"), &version("27.0.0"));
 
     let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
     else {
@@ -36,7 +40,7 @@ fn a_cargo_package_declaring_no_version_behind_the_newest_crates_io_publishes_is
  {
     let newest = WantedVersion::NewestPublished(CrateVersion::try_from("15.1.0").unwrap());
 
-    let assessment = assess_installed_version(&newest, "14.1.1");
+    let assessment = assess_installed_version(&newest, &version("14.1.1"));
 
     let Assessment::Drifted(DriftReason::CargoAtAnotherVersion { installed, wanted }) = assessment
     else {
@@ -44,19 +48,6 @@ fn a_cargo_package_declaring_no_version_behind_the_newest_crates_io_publishes_is
     };
     assert_eq!(installed, CrateVersion::try_from("14.1.1").unwrap());
     assert_eq!(wanted, newest);
-}
-
-#[test]
-fn a_crate_listed_at_a_version_that_cannot_be_read_is_unassessable_rather_than_drifted() {
-    let assessment = assess_installed_version(&pinned("27.1.0"), "twenty-seven");
-
-    let Assessment::Unassessable(Impediment::ActualStateUnreadable(
-        UnreadableReason::CargoListsAnUnreadableVersion { listed },
-    )) = assessment
-    else {
-        panic!("{assessment:?}");
-    };
-    assert_eq!(listed, "twenty-seven");
 }
 
 // 2026-08-02: taken verbatim from `winget list`, narrowed to three packages.

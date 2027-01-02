@@ -1289,18 +1289,13 @@ impl std::fmt::Display for WantedVersion {
     }
 }
 
-fn assess_installed_version(wanted: &WantedVersion, installed: &str) -> Assessment {
-    match CrateVersion::try_from(installed) {
-        Ok(actual) if actual == *wanted.version() => Assessment::Converged,
-        Ok(actual) => Assessment::Drifted(DriftReason::CargoAtAnotherVersion {
-            installed: actual,
+fn assess_installed_version(wanted: &WantedVersion, installed: &CrateVersion) -> Assessment {
+    match installed == wanted.version() {
+        true => Assessment::Converged,
+        false => Assessment::Drifted(DriftReason::CargoAtAnotherVersion {
+            installed: installed.clone(),
             wanted: wanted.clone(),
         }),
-        Err(_) => Assessment::Unassessable(Impediment::ActualStateUnreadable(
-            UnreadableReason::CargoListsAnUnreadableVersion {
-                listed: installed.to_owned(),
-            },
-        )),
     }
 }
 

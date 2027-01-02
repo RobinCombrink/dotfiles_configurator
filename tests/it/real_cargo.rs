@@ -1,7 +1,7 @@
 use {
     configuration::PackageName,
     dotfiles_configurator::convergence::cargo_listing::{
-        InstalledCrate, InstalledFrom, installed_crates,
+        BinaryFileName, InstalledCrate, InstalledFrom, installed_crates,
     },
     std::{
         collections::BTreeSet,
@@ -114,13 +114,17 @@ fn cargo_lists_a_crate_from_a_folder_with_its_version_its_folder_and_its_binarie
     assert_eq!(
         (
             installed.crate_name.clone(),
-            installed.version.as_str(),
+            installed.version.to_string(),
             dunce::canonicalize(folder).expect("the folder listed"),
-            installed.binary_files.clone(),
+            installed
+                .binary_files
+                .iter()
+                .map(BinaryFileName::to_string)
+                .collect::<Vec<_>>(),
         ),
         (
             PackageName::try_from("toolbox").expect("a package name"),
-            "0.1.0",
+            "0.1.0".to_owned(),
             dunce::canonicalize(root.source()).expect("the crate's folder"),
             vec![file_of("hammer"), file_of("saw")],
         )

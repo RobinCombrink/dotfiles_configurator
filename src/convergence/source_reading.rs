@@ -105,9 +105,6 @@ pub enum UnreadableReason {
         cause: String,
     },
     PlacedByNoConfiguration,
-    CargoListsAnUnreadableVersion {
-        listed: String,
-    },
 }
 
 impl UnreadableReason {
@@ -203,10 +200,6 @@ impl Display for UnreadableReason {
             UnreadableReason::PlacedByNoConfiguration => formatter.write_str(
                 "it was added by the run, which holds no files root or repositories tree to \
                  place it in",
-            ),
-            UnreadableReason::CargoListsAnUnreadableVersion { listed } => write!(
-                formatter,
-                "cargo lists it at {listed:?}, a version this program cannot read"
             ),
         }
     }

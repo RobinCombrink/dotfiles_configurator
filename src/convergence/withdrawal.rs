@@ -3,14 +3,14 @@ use {
         convergence::{
             Lane, UnreadableReason,
             attribution::{Decided, UnreadClone},
-            cargo_listing::{InstalledFrom, installed_crates},
+            cargo_listing::{BinaryFileName, InstalledFrom, installed_crates},
         },
         desired_state::SourceTree,
         machine::{FileReadFailure, ReadMachine, RecordUntracking, WriteMachine},
         reporting::{Entry, EntryOutcome, RunReport},
     },
     anyhow::Result,
-    configuration::{BinaryName, GitHubRepository, PackageName, path_folding},
+    configuration::{BinaryName, CrateVersion, GitHubRepository, PackageName, path_folding},
     git_names::Commit,
     std::{
         collections::BTreeSet,
@@ -23,9 +23,9 @@ use {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InstallRecord {
     pub crate_name: PackageName,
-    pub version: String,
-    pub source: String,
-    pub binary_files: Vec<String>,
+    pub version: CrateVersion,
+    pub source: Url,
+    pub binary_files: Vec<BinaryFileName>,
 }
 
 impl InstallRecord {
@@ -37,11 +37,8 @@ impl InstallRecord {
     }
 
     pub fn was_installed_from(&self, repository: &GitHubRepository) -> bool {
-        let Ok(url) = Url::parse(&self.source) else {
-            return false;
-        };
-
-        url.host_str() == Some("github.com") && repository.is_at_url_path(url.path())
+        self.source.host_str() == Some("github.com")
+            && repository.is_at_url_path(self.source.path())
     }
 }
 
@@ -77,12 +74,11 @@ pub fn untracked(
         .collect()
 }
 
-pub fn claimed_binary_files(listing: &str) -> BTreeSet<String> {
+pub fn claimed_binary_files(listing: &str) -> BTreeSet<BinaryFileName> {
     listing
         .lines()
         .filter(|line| line.starts_with(char::is_whitespace))
-        .map(|line| line.trim().to_owned())
-        .filter(|file| !file.is_empty())
+        .filter_map(|line| BinaryFileName::named(line.trim()))
         .collect()
 }
 
@@ -137,7 +133,11 @@ impl Withdrawal {
                 machine
                     .untrack_cargo_record(&RecordUntracking {
                         specification: record.specification(),
-                        binary_files: record.binary_files.clone(),
+                        binary_files: record
+                            .binary_files
+                            .iter()
+                            .map(BinaryFileName::to_string)
+                            .collect(),
                     })
                     .await
             }

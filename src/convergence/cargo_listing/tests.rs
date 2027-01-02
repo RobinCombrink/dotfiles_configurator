@@ -11,6 +11,47 @@ const LISTING: &str = concat!(
     "    stop-gate.exe\n",
 );
 
+fn url(address: &str) -> Url {
+    Url::parse(address).expect("a url")
+}
+
+fn line_refused_in(listing: &str) -> String {
+    match installed_crates(listing) {
+        Err(UnreadableReason::ListsAnUnreadableLine { line, .. }) => line,
+        read => panic!("expected an unreadable line, got {read:?}"),
+    }
+}
+
+#[test]
+fn a_crate_listed_at_a_version_that_cannot_be_read_is_refused_naming_its_line() {
+    let heading = "toolbox vtwenty-seven (https://github.com/Alice/toolbox?rev=2ae2ffff#2ae2ffff):";
+
+    assert_eq!(
+        line_refused_in(&format!("{heading}\n    toolbox\n")),
+        heading
+    );
+}
+
+#[test]
+fn a_crate_listed_from_a_url_that_cannot_be_read_is_refused_naming_its_line() {
+    let heading = "toolbox v0.1.0 (https://git hub.com/Alice/toolbox#2ae2ffff):";
+
+    assert_eq!(
+        line_refused_in(&format!("{heading}\n    toolbox\n")),
+        heading
+    );
+}
+
+#[test]
+fn a_binary_listed_outside_the_folder_cargo_installs_into_is_refused_naming_its_line() {
+    let elsewhere = "    ../toolbox";
+
+    assert_eq!(
+        line_refused_in(&format!("toolbox v0.1.0:\n    hammer\n{elsewhere}\n")),
+        elsewhere
+    );
+}
+
 fn source_listed_as(source: &str) -> InstalledFrom {
     let listing = format!("toolbox v0.1.0 ({source}):\n    toolbox.exe\n");
     let [installed] = <[InstalledCrate; 1]>::try_from(
@@ -24,9 +65,9 @@ fn source_listed_as(source: &str) -> InstalledFrom {
 fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_beneath_it() {
     let installed = |crate_name: &str, version: &str, source, binary_file: &str| InstalledCrate {
         crate_name: PackageName::try_from(crate_name).expect("a package name"),
-        version: version.to_owned(),
+        version: CrateVersion::try_from(version).expect("a version"),
         source,
-        binary_files: vec![binary_file.to_owned()],
+        binary_files: vec![BinaryFileName::named(binary_file).expect("a file name")],
     };
 
     assert_eq!(
@@ -50,9 +91,8 @@ fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_benea
                 "stop-gate",
                 "0.1.0",
                 InstalledFrom::Git(GitSource {
-                    listed: "https://github.com/RobinCombrink/dotfiles\
-                             ?rev=2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"
-                        .to_owned(),
+                    listed: url("https://github.com/RobinCombrink/dotfiles\
+                         ?rev=2ae2ffffb580fd56b040fe7df2f2e6ad1e44c41c"),
                     commit: "2ae2ffff".to_owned(),
                 }),
                 "stop-gate.exe",
@@ -64,7 +104,7 @@ fn every_crate_is_read_with_its_version_its_source_and_the_binaries_listed_benea
 #[test]
 fn a_git_source_names_its_repository_without_the_revision_asked_for() {
     let source = GitSource {
-        listed: "https://github.com/Alice/dotfiles?rev=2ae2ffff".to_owned(),
+        listed: url("https://github.com/Alice/dotfiles?rev=2ae2ffff"),
         commit: "2ae2ffff".to_owned(),
     };
 

@@ -3,10 +3,11 @@ use {super::*, configuration::RepositoryName, github_owner::Owner, proptest::pre
 const EARLIER: &str = "0c532c68bd883d1e6b002ad5bb1f40aa2ed70f66";
 const LATER: &str = "e54928664eb4222b2ea79c7ef56126c5c58c7e01";
 
-fn file(binary: &str) -> String {
-    BinaryName::try_from(binary)
+fn file(binary: &str) -> BinaryFileName {
+    let file_name = BinaryName::try_from(binary)
         .expect("a binary name")
-        .file_name()
+        .file_name();
+    BinaryFileName::named(&file_name).expect("a file name")
 }
 
 fn listed(header: &str, binaries: &[&str]) -> String {
@@ -47,7 +48,7 @@ fn only_git_records_are_read_each_with_the_binaries_listed_beneath_it() {
     let records = install_records(&listing_of_two_disjoint_records_of_one_member())
         .expect("a listing cargo prints");
 
-    let read: Vec<(String, Vec<String>)> = records
+    let read: Vec<(String, Vec<BinaryFileName>)> = records
         .iter()
         .map(|record| (record.crate_name.to_string(), record.binary_files.clone()))
         .collect();
@@ -185,17 +186,17 @@ proptest! {
         let listing = records.concat();
         let installed = installed_crates(&listing).expect("a listing cargo prints");
 
-        let from_git: Vec<(PackageName, Vec<String>)> = installed
+        let from_git: Vec<(PackageName, Vec<BinaryFileName>)> = installed
             .iter()
             .filter(|installed| matches!(installed.source, InstalledFrom::Git(_)))
             .map(|installed| (installed.crate_name.clone(), installed.binary_files.clone()))
             .collect();
-        let recorded: Vec<(PackageName, Vec<String>)> = install_records(&listing)
+        let recorded: Vec<(PackageName, Vec<BinaryFileName>)> = install_records(&listing)
             .expect("a listing cargo prints")
             .into_iter()
             .map(|record| (record.crate_name, record.binary_files))
             .collect();
-        let owned: BTreeSet<String> = installed
+        let owned: BTreeSet<BinaryFileName> = installed
             .into_iter()
             .flat_map(|installed| installed.binary_files)
             .collect();
