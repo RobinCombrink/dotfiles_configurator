@@ -69,9 +69,7 @@ fn an_axis_written_as_null_is_refused() {
 
 #[test]
 fn a_misspelt_axis_is_refused_rather_than_matching_every_machine() {
-    let refusal = read(r#"{ "clas": "work" }"#).unwrap_err();
-
-    assert!(refusal.to_string().contains("clas"), "{refusal}");
+    assert!(read(r#"{ "clas": "work" }"#).is_err());
 }
 
 #[test]

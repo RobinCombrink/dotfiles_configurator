@@ -39,7 +39,8 @@ fn the_version_a_build_stamps_when_nothing_overrides_it_is_no_release() {
 
 #[test]
 fn a_word_that_is_not_a_version_is_refused_by_naming_what_it_was() {
-    let refusal = Version::try_from("version").unwrap_err();
-
-    assert!(refusal.contains("version"), "{refusal}");
+    assert_eq!(
+        Version::try_from("version"),
+        Err(NotAVersion("version".to_owned()))
+    );
 }

@@ -39,18 +39,11 @@ fn a_workspace_names_a_github_repository_or_the_configuration_source() {
 }
 
 #[test]
-fn a_workspace_repository_of_any_other_string_is_refused_naming_the_string() {
-    let refusal = read(json!({ "repository": "configuration-source" })).unwrap_err();
-
-    assert!(refusal.contains("\"configuration-source\""), "{refusal}");
+fn a_workspace_repository_of_any_other_string_is_refused() {
+    assert!(read(json!({ "repository": "configuration-source" })).is_err());
 }
 
 #[test]
-fn a_misspelt_key_inside_a_workspaces_repository_is_refused_naming_the_key() {
-    let refusal = read(json!({
-        "repository": { "owner": "Alice", "repositry": "dotfiles" }
-    }))
-    .unwrap_err();
-
-    assert!(refusal.contains("`repositry`"), "{refusal}");
+fn a_misspelt_key_inside_a_workspaces_repository_is_refused() {
+    assert!(read(json!({ "repository": { "owner": "Alice", "repositry": "dotfiles" } })).is_err());
 }

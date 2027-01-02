@@ -69,21 +69,24 @@ fn the_generation_before_the_oldest_readable_is_outgrown() {
 
 #[test]
 fn a_version_that_is_not_a_whole_number_is_not_a_generation() {
-    let refusal = Generation::try_from("0.1.0").unwrap_err();
-
-    assert!(refusal.contains("0.1.0"), "{refusal}");
+    assert_eq!(
+        Generation::try_from("0.1.0"),
+        Err(NotAGeneration::NotDigits("0.1.0".to_owned()))
+    );
 }
 
 #[test]
 fn a_version_carrying_a_sign_is_not_a_generation_the_published_schema_would_accept() {
-    let refusal = Generation::try_from("+3").unwrap_err();
-
-    assert!(refusal.contains("digits alone"), "{refusal}");
+    assert_eq!(
+        Generation::try_from("+3"),
+        Err(NotAGeneration::NotDigits("+3".to_owned()))
+    );
 }
 
 #[test]
 fn a_version_above_the_largest_generation_is_refused_for_its_size_not_its_shape() {
-    let refusal = Generation::try_from("4294967296").unwrap_err();
-
-    assert!(refusal.contains("larger than"), "{refusal}");
+    assert_eq!(
+        Generation::try_from("4294967296"),
+        Err(NotAGeneration::TooLarge("4294967296".to_owned()))
+    );
 }

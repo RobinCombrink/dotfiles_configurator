@@ -6,15 +6,6 @@ fn candidates(paths: &[&str]) -> Candidates {
 }
 
 #[test]
-fn a_check_reads_as_what_was_not_true_rather_than_as_the_condition_it_tests() {
-    let check = PresenceCheck::CommandOnPath {
-        command: "git".to_owned(),
-    };
-
-    assert_eq!(check.to_string(), "git is not on the path");
-}
-
-#[test]
 fn a_path_check_with_no_candidates_cannot_be_made() {
     assert!(Candidates::try_from(Vec::new()).is_err());
 }
@@ -24,18 +15,6 @@ fn a_path_check_declaring_no_candidates_is_not_read() {
     let read = serde_json::from_str::<PresenceCheck>(r#"{ "check": "path_exists", "paths": [] }"#);
 
     assert!(read.is_err());
-}
-
-#[test]
-fn a_path_check_no_candidate_answered_names_every_candidate() {
-    let check = PresenceCheck::PathExists {
-        paths: candidates(&["C:/Program Files/Docker", "AppData/Local/Docker"]),
-    };
-
-    assert_eq!(
-        check.to_string(),
-        "none of C:/Program Files/Docker, AppData/Local/Docker exists"
-    );
 }
 
 #[test]

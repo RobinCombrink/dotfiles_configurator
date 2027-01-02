@@ -33,24 +33,31 @@ impl Generation {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotAGeneration {
+    #[error("\"{0}\" is not a generation; a generation is written as digits alone")]
+    NotDigits(String),
+    #[error("\"{0}\" is larger than any generation this program can name")]
+    TooLarge(String),
+}
+
 impl TryFrom<&str> for Generation {
-    type Error = String;
+    type Error = NotAGeneration;
 
     fn try_from(stated: &str) -> Result<Self, Self::Error> {
         if stated.is_empty() || !stated.bytes().all(|character| character.is_ascii_digit()) {
-            return Err(format!(
-                "\"{stated}\" is not a generation; a generation is written as digits alone"
-            ));
+            return Err(NotAGeneration::NotDigits(stated.to_owned()));
         }
 
-        stated.parse::<u32>().map(Self).map_err(|_| {
-            format!("\"{stated}\" is larger than any generation this program can name")
-        })
+        stated
+            .parse::<u32>()
+            .map(Self)
+            .map_err(|_| NotAGeneration::TooLarge(stated.to_owned()))
     }
 }
 
 impl std::str::FromStr for Generation {
-    type Err = String;
+    type Err = NotAGeneration;
 
     fn from_str(stated: &str) -> Result<Self, Self::Err> {
         Self::try_from(stated)

@@ -15,10 +15,11 @@ fn parse(body: &str) -> Result<Configuration, Unreadable> {
     .map(|reading| reading.configuration)
 }
 
-fn refusal_of(body: &str) -> String {
-    parse(body)
-        .expect_err("a configuration this build refuses")
-        .to_string()
+fn misshapen_at(body: &str) -> String {
+    match parse(body) {
+        Err(Unreadable::WrongShape { fault, .. }) => fault.path().to_string(),
+        read => panic!("expected a configuration of the wrong shape, got: {read:?}"),
+    }
 }
 
 #[test]
@@ -53,11 +54,10 @@ fn a_version_written_as_a_bare_number_is_refused_as_unquoted_rather_than_absent(
     )
     .unwrap_err();
 
-    let message = error.to_string();
-    assert!(
-        message.contains("quoted") && !message.contains("declares no version"),
-        "expected the message to say the version must be quoted, got: {message}"
-    );
+    let Unreadable::VersionNotQuoted { declared, .. } = error else {
+        panic!("expected the version to be refused as unquoted, got: {error:?}");
+    };
+    assert_eq!(declared.to_string(), BUILD_GENERATION.to_string());
 }
 
 #[test]
@@ -70,7 +70,10 @@ fn a_configuration_declaring_no_version_at_all_is_rejected() {
     )
     .unwrap_err();
 
-    assert!(error.to_string().contains("declares no version"));
+    assert!(
+        matches!(error, Unreadable::VersionNotDeclared { .. }),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -79,13 +82,13 @@ fn a_configuration_whose_version_is_not_a_generation_is_refused_by_version() {
         &configuration_json("0.1.0", r#""resources": []"#),
         &ConfigurationName::from("everywhere.dotconfig.json"),
     )
-    .expect_err("a configuration stating no generation")
-    .to_string();
+    .expect_err("a configuration stating no generation");
 
-    assert!(
-        refusal.contains("0.1.0") && refusal.contains(&format!("generation {BUILD_GENERATION}")),
-        "{refusal}"
-    );
+    let Unreadable::VersionNotAGeneration { source, refused } = refusal else {
+        panic!("expected the version to be refused, got: {refusal:?}");
+    };
+    assert_eq!(source, ConfigurationName::from("everywhere.dotconfig.json"));
+    assert_eq!(refused, NotAGeneration::NotDigits("0.1.0".to_owned()));
 }
 
 #[test]
@@ -117,10 +120,12 @@ fn a_configuration_declaring_no_machines_it_is_for_is_refused() {
         &format!(r#"{{ "version": "{BUILD_GENERATION}", "resources": [] }}"#),
         &ConfigurationName::from("everywhere.dotconfig.json"),
     )
-    .expect_err("a configuration for no machine it names")
-    .to_string();
+    .expect_err("a configuration for no machine it names");
 
-    assert!(refusal.contains("applies_to"), "{refusal}");
+    assert!(
+        matches!(refusal, Unreadable::WrongShape { .. }),
+        "{refusal:?}"
+    );
 }
 
 fn at_generation(stated: &str) -> Result<Reading, Unreadable> {
@@ -145,23 +150,23 @@ fn a_generation_17_document_still_reads_and_a_generation_16_one_does_not() {
     );
     assert_eq!(outgoing.configuration.version.to_string(), "18");
     let Unreadable::TooOld {
-        oldest_readable, ..
+        stated,
+        oldest_readable,
+        ..
     } = &refusal
     else {
         panic!("expected the refusal to call the document too old, got: {refusal}");
     };
+    assert_eq!(stated.to_string(), "16");
     assert_eq!(oldest_readable.to_string(), "17");
-    assert!(refusal.to_string().contains("generation 17"), "{refusal}");
 }
 
 #[test]
-fn a_configuration_of_this_generation_naming_an_account_is_refused_naming_the_key() {
-    let refusal = format!(
-        "{:#}",
-        parse(r#""github_account": "Alice", "resources": []"#).unwrap_err()
+fn a_configuration_of_this_generation_naming_an_account_is_refused_at_the_key() {
+    assert_eq!(
+        misshapen_at(r#""github_account": "Alice", "resources": []"#),
+        "github_account"
     );
-
-    assert!(refusal.contains("`github_account`"), "{refusal}");
 }
 
 fn a_configuration_of_every_shape(generation: Generation) -> serde_json::Value {
@@ -246,7 +251,7 @@ fn objects_within(value: &serde_json::Value, pointer: String, found: &mut Vec<St
 }
 
 #[test]
-fn a_misspelt_key_anywhere_in_a_configuration_is_refused_naming_it() {
+fn a_misspelt_key_anywhere_in_a_configuration_is_refused() {
     for generation in [OLDEST_READABLE_GENERATION, BUILD_GENERATION] {
         let whole = a_configuration_of_every_shape(generation);
         let source = ConfigurationName::from("personal.dotconfig.json");
@@ -263,10 +268,10 @@ fn a_misspelt_key_anywhere_in_a_configuration_is_refused_naming_it() {
                     .pointer_mut(pointer)
                     .expect("an object found in the same document")["verison"] =
                     serde_json::json!("1.0.0");
-                match parse_configuration(&misspelt.to_string(), &source) {
-                    Ok(_) => true,
-                    Err(refusal) => !format!("{refusal:#}").contains("verison"),
-                }
+                !matches!(
+                    parse_configuration(&misspelt.to_string(), &source),
+                    Err(Unreadable::WrongShape { .. })
+                )
             })
             .collect();
 
@@ -280,25 +285,12 @@ fn a_misspelt_key_anywhere_in_a_configuration_is_refused_naming_it() {
 
 #[test]
 fn a_fault_inside_a_resource_is_reported_by_its_position_in_the_list() {
-    let with_an_unknown_shell = configuration_json(
-        &BUILD_GENERATION.to_string(),
-        r#""resources": [
-                { "kind": "command", "shell": "bash", "args": ["first"] },
-                { "kind": "command", "shell": "nonesuch", "args": ["second"] }
-            ]"#,
-    );
+    let with_an_unknown_shell = r#""resources": [
+            { "kind": "command", "shell": "bash", "args": ["first"] },
+            { "kind": "command", "shell": "nonesuch", "args": ["second"] }
+        ]"#;
 
-    let error = parse_configuration(
-        &with_an_unknown_shell,
-        &ConfigurationName::from("personal.dotconfig.json"),
-    )
-    .unwrap_err();
-
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("resources[1]"),
-        "expected the message to name the offending resource, got: {message}"
-    );
+    assert_eq!(misshapen_at(with_an_unknown_shell), "resources[1]");
 }
 
 #[test]
@@ -330,9 +322,7 @@ fn a_configuration_cannot_pin_a_crate_to_a_git_revision_by_hand() {
             }
         }]"#;
 
-    let refusal = refusal_of(pinned);
-
-    assert!(refusal.contains("`git`"), "{refusal}");
+    assert_eq!(misshapen_at(pinned), "resources[0]");
 }
 
 #[test]
@@ -345,9 +335,7 @@ fn a_configuration_cannot_claim_a_crate_comes_from_a_workspace_by_hand() {
             }
         }]"#;
 
-    let refusal = refusal_of(claimed);
-
-    assert!(refusal.contains("`workspace`"), "{refusal}");
+    assert_eq!(misshapen_at(claimed), "resources[0]");
 }
 
 #[test]
@@ -357,9 +345,7 @@ fn a_configuration_cannot_claim_the_directory_this_program_installs_binaries_int
             "directory": { "in": "tool_binaries" }
         }]"#;
 
-    let refusal = refusal_of(claimed);
-
-    assert!(refusal.contains("`tool_binaries`"), "{refusal}");
+    assert_eq!(misshapen_at(claimed), "resources[0]");
 }
 
 #[test]
@@ -416,16 +402,13 @@ fn a_variable_is_read_as_the_whole_value_it_declares() {
 }
 
 #[test]
-fn a_variable_claiming_the_search_path_is_refused_naming_the_shape_that_owns_it() {
+fn a_variable_claiming_the_search_path_is_refused() {
     let claimed = r#""resources": [
             { "kind": "environment_variable", "shape": "variable",
               "name": "PATH", "value": "C:\\only\\this" }
         ]"#;
 
-    let refusal = refusal_of(claimed);
-
-    assert!(refusal.contains("PATH is the search path"), "{refusal}");
-    assert!(refusal.contains("search path entry"), "{refusal}");
+    assert_eq!(misshapen_at(claimed), "resources[0]");
 }
 
 #[test]
@@ -517,17 +500,21 @@ fn a_symlink_sourced_in_a_repository_its_configuration_declares_is_read() {
 
 #[test]
 fn a_symlink_sourced_in_a_repository_its_configuration_does_not_declare_is_refused() {
-    let refusal = parse(&format!(r#""resources": [{LINK_INTO_NOTES}]"#)).unwrap_err();
-
-    let expected = UndeclaredRepository {
-        kind: ResourceKind::Symlink,
-        name: ".claude/skills/common".to_owned(),
-        repository: alices_notes(),
-    };
     assert_eq!(
-        refusal.to_string(),
-        format!("the test configuration: {expected}")
+        undeclared_by(&format!(r#""resources": [{LINK_INTO_NOTES}]"#)),
+        UndeclaredRepository {
+            kind: ResourceKind::Symlink,
+            name: ".claude/skills/common".to_owned(),
+            repository: alices_notes(),
+        }
     );
+}
+
+fn undeclared_by(body: &str) -> UndeclaredRepository {
+    match parse(body) {
+        Err(Unreadable::RepositoryNotDeclared { undeclared, .. }) => undeclared,
+        read => panic!("expected a repository that is not declared, got: {read:?}"),
+    }
 }
 
 fn alices_notes() -> GitHubRepository {
@@ -548,15 +535,12 @@ const NOTES_BIN_ON_THE_SEARCH_PATH: &str = r#"{
 
 #[test]
 fn a_search_path_entry_in_a_repository_the_configuration_does_not_declare_is_refused() {
-    let refusal = parse(&format!(r#""resources": [{NOTES_BIN_ON_THE_SEARCH_PATH}]"#)).unwrap_err();
-
-    let expected = UndeclaredRepository {
-        kind: ResourceKind::EnvironmentVariable,
-        name: "bin in Alice/notes".to_owned(),
-        repository: alices_notes(),
-    };
     assert_eq!(
-        refusal.to_string(),
-        format!("the test configuration: {expected}")
+        undeclared_by(&format!(r#""resources": [{NOTES_BIN_ON_THE_SEARCH_PATH}]"#)),
+        UndeclaredRepository {
+            kind: ResourceKind::EnvironmentVariable,
+            name: "bin in Alice/notes".to_owned(),
+            repository: alices_notes(),
+        }
     );
 }

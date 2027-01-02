@@ -4,9 +4,13 @@ use std::fmt::Display;
 #[repr(transparent)]
 pub struct Version(String);
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not a version; a version starts with a digit")]
+pub struct NotAVersion(pub String);
+
 // ADR 0016
 impl TryFrom<&str> for Version {
-    type Error = String;
+    type Error = NotAVersion;
 
     /// ```
     /// use configuration::Version;
@@ -19,15 +23,13 @@ impl TryFrom<&str> for Version {
 
         match without_prefix.starts_with(|character: char| character.is_ascii_digit()) {
             true => Ok(Self(without_prefix.to_owned())),
-            false => Err(format!(
-                "{spelled:?} is not a version; a version starts with a digit"
-            )),
+            false => Err(NotAVersion(spelled.to_owned())),
         }
     }
 }
 
 impl std::str::FromStr for Version {
-    type Err = String;
+    type Err = NotAVersion;
 
     fn from_str(spelled: &str) -> Result<Self, Self::Err> {
         Self::try_from(spelled)

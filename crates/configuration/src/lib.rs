@@ -1,7 +1,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_macros))]
 
 use {
-    anyhow::{Context as _, anyhow},
+    anyhow::Context as _,
     schemars::JsonSchema,
     serde::{Deserialize, Serialize},
     std::fmt::Display,
@@ -28,7 +28,7 @@ pub use {
         EstateConflict, EstateDeclaration, EstateFileName, EstateFileRefused, OutsideTheRepository,
         ReadConfiguration, ReadEstate, WithinTheRepository, resolve_estates,
     },
-    generation::{BUILD_GENERATION, Generation, OLDEST_READABLE_GENERATION},
+    generation::{BUILD_GENERATION, Generation, NotAGeneration, OLDEST_READABLE_GENERATION},
     identity::{Identity, LinkPath},
     migration::Migration,
     names::{
@@ -53,7 +53,7 @@ pub use {
     selector::Selector,
     slots_per_bank::{SlotsPerBankUnsettled, resolve_slots_per_bank},
     unreadable::Unreadable,
-    version::Version,
+    version::{NotAVersion, Version},
     workspace::{CargoWorkspace, WorkspaceRepository},
 };
 
@@ -222,25 +222,22 @@ pub fn parse_configuration(
         serde_json::from_str(contents).with_context(|| format!("{source} is not valid JSON"))?;
 
     let stated = match document.get("version") {
-        None => Err(anyhow!(
-            "{source} declares no version. A configuration's version is the lowest generation of \
-             dotfiles_configurator that can read it, written as a quoted whole number, and this \
-             build is generation {BUILD_GENERATION}."
-        )),
-        Some(unquoted) => unquoted.as_str().ok_or_else(|| {
-            anyhow!(
-                "{source} declares the version {unquoted}, which a configuration writes as a \
-                 quoted whole number. This build is generation {BUILD_GENERATION}."
-            )
+        None => Err(Unreadable::VersionNotDeclared {
+            source: source.clone(),
         }),
+        Some(declared) => declared
+            .as_str()
+            .ok_or_else(|| Unreadable::VersionNotQuoted {
+                source: source.clone(),
+                declared: declared.clone(),
+            }),
     }?;
 
-    let required = Generation::try_from(stated).map_err(|fault| {
-        anyhow!(
-            "{source}: {fault}. This build reads generation {BUILD_GENERATION}, so rewrite the \
-             configuration as a generation {BUILD_GENERATION} document."
-        )
-    })?;
+    let required =
+        Generation::try_from(stated).map_err(|refused| Unreadable::VersionNotAGeneration {
+            source: source.clone(),
+            refused,
+        })?;
 
     if !required.is_met_by(BUILD_GENERATION) {
         return Err(Unreadable::TooNew {
@@ -258,36 +255,37 @@ pub fn parse_configuration(
         });
     }
 
+    let wrong_shape = |fault| Unreadable::WrongShape {
+        source: source.clone(),
+        generation: required,
+        fault,
+    };
+
     let reading = match required == OLDEST_READABLE_GENERATION {
         true => {
-            let outgoing: migration::OutgoingConfiguration =
-                migration::OutgoingConfiguration::read(document)
-                    .with_context(|| {
-                        format!("{source} is not a valid generation {required} configuration")
-                    })
-                    .map_err(Unreadable::Malformed)?;
-
-            let (configuration, from) = outgoing.migrated();
+            let (configuration, from) = migration::OutgoingConfiguration::read(document)
+                .map_err(wrong_shape)?
+                .migrated();
             Reading {
                 configuration,
                 migrated_from: Some(from),
             }
         }
         false => serde_path_to_error::deserialize(document)
-            .with_context(|| {
-                format!("{source} is not a valid generation {BUILD_GENERATION} configuration")
-            })
             .map(|configuration| Reading {
                 configuration,
                 migrated_from: None,
             })
-            .map_err(Unreadable::Malformed)?,
+            .map_err(wrong_shape)?,
     };
 
     reading
         .configuration
         .names_only_declared_repositories()
-        .map_err(|refusal| anyhow!("{source}: {refusal}"))?;
+        .map_err(|undeclared| Unreadable::RepositoryNotDeclared {
+            source: source.clone(),
+            undeclared,
+        })?;
     Ok(reading)
 }
 

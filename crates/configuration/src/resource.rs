@@ -554,16 +554,40 @@ impl From<NonZeroUsize> for VersionWord {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrdinalSuffix {
+    St,
+    Nd,
+    Rd,
+    Th,
+}
+
+impl VersionWord {
+    pub fn ordinal_suffix(&self) -> OrdinalSuffix {
+        match (self.0.get() % 10, self.0.get() % 100) {
+            (_, 11..=13) => OrdinalSuffix::Th,
+            (1, _) => OrdinalSuffix::St,
+            (2, _) => OrdinalSuffix::Nd,
+            (3, _) => OrdinalSuffix::Rd,
+            _ => OrdinalSuffix::Th,
+        }
+    }
+}
+
+impl Display for OrdinalSuffix {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            OrdinalSuffix::St => "st",
+            OrdinalSuffix::Nd => "nd",
+            OrdinalSuffix::Rd => "rd",
+            OrdinalSuffix::Th => "th",
+        })
+    }
+}
+
 impl Display for VersionWord {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let suffix = match (self.0.get() % 10, self.0.get() % 100) {
-            (_, 11..=13) => "th",
-            (1, _) => "st",
-            (2, _) => "nd",
-            (3, _) => "rd",
-            _ => "th",
-        };
-        write!(formatter, "{}{suffix}", self.0)
+        write!(formatter, "{}{}", self.0, self.ordinal_suffix())
     }
 }
 
