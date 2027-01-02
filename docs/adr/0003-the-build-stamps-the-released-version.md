@@ -9,26 +9,20 @@ the version it is about to cut, stamps that into `Cargo.toml` and `Cargo.lock` i
 before the release build, and the binary carrying it becomes the release asset. Nothing is
 written back to the repository.
 
-[ADR 0002](0002-manifest-owns-the-released-version.md), never implemented, decided the opposite, and its own reasoning refutes it. It rejected build-time
-stamping because stamping "fixes what `--version` prints but not what any Cargo-level consumer
-sees, since those read the manifest" — while recording, four paragraphs later, that this repo
-"ships as a downloaded binary rather than through Cargo". There are no Cargo-level consumers to
-protect. The objection describes a crate published to a registry, which this is not.
-
-Two things measured while implementing 0002 confirmed it:
-
-- **Write-back is not free.** 0002 asserted it needed "no fleet change and no effect on other
-  callers". `@semantic-release/exec` and `@semantic-release/git`, which perform the write-back,
-  are not bundled with semantic-release, and callers cannot add plugins — so the fleet workflow
-  had to change before a caller-local config could do anything a bundled plugin cannot.
-- **A build cannot carry a version that does not exist yet.** The binary compiles from the tree
-  as checked out, so write-back at release time would have attached a binary reporting the
-  *previous* version to each release — precisely the drift 0002 was written to end.
+The stamp is enough because nothing reads the manifest's version: this repository ships a
+downloaded binary and has no Cargo-level consumers. It supersedes
+[ADR 0002](0002-manifest-owns-the-released-version.md), which has the release write the version back
+into the manifest.
 
 ## Considered options
 
-- **Write the version back into the manifest** (ADR 0002): rejected above. It also puts a
-  release commit on `main` for every release, which 0002 recorded as a cost.
+- **Write the version back into the manifest.** Rejected on two grounds.
+  - `@semantic-release/exec` and `@semantic-release/git`, which perform the write-back, are not
+    bundled with semantic-release, and callers of the fleet workflow cannot add plugins.
+  - A binary built before the release cannot carry its version. It compiles from the tree as checked
+    out, so each release would hold a binary reporting the *previous* version.
+
+  It also puts a release commit on `main` for every release.
 - **Stamp from `git describe` in `build.rs`**: no authority over the number. The tag does not
   exist when the build runs, so the build would guess at the version the release will choose
   rather than being told it.

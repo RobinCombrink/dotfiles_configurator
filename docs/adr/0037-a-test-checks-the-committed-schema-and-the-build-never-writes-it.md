@@ -6,19 +6,18 @@ status: accepted
 
 The configuration schema stays committed, because it is published: the dotfiles repository's
 editor settings read it from `main` and this repository's read it from the working tree. It is
-still derived from the types the tool reads configurations with. What changes is who derives it:
-a test renders `schema_for!(Configuration)` and fails when the committed file differs, and the
-same test writes the file when `UPDATE_SCHEMA` is `1`. The build script no longer touches it.
+derived from the types the tool reads configurations with: a test renders
+`schema_for!(Configuration)` and fails when the committed file differs, and the same test writes the
+file when `UPDATE_SCHEMA` is `1`. The build script writes no schema.
 
-The build script used to write the schema into the source tree on every build. Nothing compared
-the committed copy with the types: a commit that changed the types without staging the
-regenerated file left CI rebuilding, rewriting the tracked file, and passing. Every build also
-mutated a tracked file. The objection to a test — that nothing regenerates the schema as part of a
-build, so it goes stale until a later run notices — is answered by the test failing: a stale
-schema fails the ordinary test run, locally and in CI, rather than going unnoticed.
+Nothing regenerates the schema as part of a build, and it still cannot go stale unnoticed: a stale
+schema fails the ordinary test run, locally and in CI.
 
 ## Considered options
 
+- **Have the build script write the schema into the source tree.** Every build mutates a tracked
+  file, and nothing compares the committed copy with the types: where a commit changes the types
+  without staging the regenerated file, CI rebuilds, rewrites the tracked file, and passes.
 - **Generate into `OUT_DIR` and fail the build on a difference.** It breaks every build,
   rust-analyzer's included, midway through a type change.
 - **Keep the in-place write and check cleanliness afterwards.** It keeps a build that mutates

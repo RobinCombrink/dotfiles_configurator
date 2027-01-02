@@ -30,11 +30,10 @@ the file nor the field has to be guessed.
   as the shape `?` gives an early return. Rejected: it turns diagnosing two broken configurations
   into two runs, and for a GitHub source the later ones are not even fetched, so a person cannot
   learn whether the second is also broken without first fixing the first.
-- **Name the file only, and leave the fault to be found by reading it.** This was the issue's
-  stated minimum. Rejected because the extra reach is one dependency: `serde_path_to_error` wraps
-  the same deserialize and yields `resources[1]: unknown variant` where `serde_json` alone yields
-  `unknown variant`. A configuration holding thirty resources makes that difference the whole
-  diagnosis.
+- **Name the file only, and leave the fault to be found by reading it.** Rejected because naming the
+  field as well costs one dependency: `serde_path_to_error` wraps the same deserialize and yields
+  `resources[1]: unknown variant` where `serde_json` alone yields `unknown variant`. A configuration
+  holding thirty resources makes that difference the whole diagnosis.
 
 ## Consequences
 
