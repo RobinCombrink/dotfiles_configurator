@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use child_answer::ask;
@@ -15,6 +16,29 @@ const NO_USER_CONFIGURATION: [(&str, &str); 2] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
 ];
 
+/// Git in a directory, shut off from the user's configuration and from the variables a git hook
+/// exports, for a test that reads how git exits.
+///
+/// ```
+/// let mut seeding = seeding::seeding!();
+/// let repository = git_seeding::a_repository(&mut seeding);
+///
+/// let asked = git_seeding::isolated_git(repository.path(), &["rev-parse", "--verify", "HEAD"])
+///     .output()
+///     .expect("git runs");
+///
+/// assert!(!asked.status.success());
+/// ```
+pub fn isolated_git(directory: &Path, arguments: &[&str]) -> Command {
+    let mut command = git_command();
+    command
+        .arg("-C")
+        .arg(directory)
+        .args(arguments)
+        .envs(NO_USER_CONFIGURATION);
+    command
+}
+
 #[track_caller]
 pub fn git(directory: &Path, arguments: &[&str]) -> String {
     git_in_environment(directory, arguments, &[])
@@ -26,13 +50,8 @@ fn git_in_environment(
     arguments: &[&str],
     environment: &[(&str, &str)],
 ) -> String {
-    let answered = ask(git_command()
-        .arg("-C")
-        .arg(directory)
-        .args(arguments)
-        .envs(NO_USER_CONFIGURATION)
-        .envs(environment.iter().copied()))
-    .unwrap_or_else(|cause| panic!("git {arguments:?} could not be run: {cause}"));
+    let answered = ask(isolated_git(directory, arguments).envs(environment.iter().copied()))
+        .unwrap_or_else(|cause| panic!("git {arguments:?} could not be run: {cause}"));
     assert!(
         answered.status.success(),
         "git {arguments:?} in {} failed: {}",

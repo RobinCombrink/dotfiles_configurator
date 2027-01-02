@@ -11,10 +11,11 @@ use {
         },
         local::dart,
     },
+    git_seeding::{git, head_of, initialised, isolated_git},
+    seeding::{Seeding, seeding},
     std::{
         fs,
         path::{Path, PathBuf},
-        process::Command,
     },
     tempfile::TempDir,
 };
@@ -26,19 +27,7 @@ const DECLARING_TWO_EXECUTABLES: &str = "name: coderabbit_findings\nversion: 1.0
                                          executables:\n  findings:\n  findings-server: server\n";
 
 fn git_in(directory: &Path, arguments: &[&str]) -> CommandOutput {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args([
-            "-c",
-            "user.name=Alice",
-            "-c",
-            "user.email=alice@example.invalid",
-            "-c",
-            "init.defaultBranch=main",
-        ])
-        .args(arguments)
-        .env("GIT_TERMINAL_PROMPT", "0")
+    let output = isolated_git(directory, arguments)
         .output()
         .expect("git runs");
     CommandOutput {
@@ -46,16 +35,6 @@ fn git_in(directory: &Path, arguments: &[&str]) -> CommandOutput {
         standard_output: String::from_utf8_lossy(&output.stdout).into_owned(),
         standard_error: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
-}
-
-fn succeeding(directory: &Path, arguments: &[&str]) -> String {
-    let output = git_in(directory, arguments);
-    assert!(
-        output.exited.succeeded(),
-        "git {arguments:?} failed: {}",
-        output.standard_error
-    );
-    output.standard_output.trim().to_owned()
 }
 
 fn forward_slashed(path: &Path) -> String {
@@ -67,11 +46,11 @@ struct Origin {
 }
 
 impl Origin {
-    fn holding(files: &[(&str, &str)]) -> Self {
+    fn holding(seeding: &mut Seeding, files: &[(&str, &str)]) -> Self {
         let origin = Self {
             directory: tempfile::tempdir().expect("a directory for the origin"),
         };
-        succeeding(origin.path(), &["init"]);
+        initialised(seeding, origin.path());
         origin.commit(files);
         origin
     }
@@ -91,18 +70,17 @@ impl Origin {
                 .expect("the file's directory is creatable");
             fs::write(path, contents).expect("the file is writable");
         }
-        succeeding(self.path(), &["add", "--all"]);
-        succeeding(self.path(), &["commit", "--quiet", "--message", "a change"]);
+        git(self.path(), &["add", "--all"]);
+        git(self.path(), &["commit", "--quiet", "--message", "a change"]);
         self.head()
     }
 
     fn head(&self) -> GitCommit {
-        GitCommit::try_from(succeeding(self.path(), &["rev-parse", "HEAD"]).as_str())
-            .expect("git names a full commit")
+        GitCommit::try_from(head_of(self.path()).as_str()).expect("git names a full commit")
     }
 
     fn tag_annotated(&self, name: &str) {
-        succeeding(self.path(), &["tag", "--annotate", name, "--message", name]);
+        git(self.path(), &["tag", "--annotate", name, "--message", name]);
     }
 }
 
@@ -128,7 +106,7 @@ impl Machine {
         let mirrors = self.locations().mirrors();
         fs::create_dir_all(&mirrors).expect("the mirrors directory is creatable");
         let url = forward_slashed(origin.path());
-        succeeding(
+        git(
             &mirrors,
             &["clone", "--quiet", "--mirror", url.as_str(), directory_name],
         );
@@ -232,14 +210,17 @@ fn declared(url: GitRemoteUrl, reference: &str) -> DartPackage {
     }
 }
 
-fn the_package_alone() -> Origin {
-    Origin::holding(&[
-        (
-            &format!("{SUBDIRECTORY}/pubspec.yaml"),
-            "name: coderabbit_findings\n",
-        ),
-        ("README.md", "the first readme\n"),
-    ])
+fn the_package_alone(seeding: &mut Seeding) -> Origin {
+    Origin::holding(
+        seeding,
+        &[
+            (
+                &format!("{SUBDIRECTORY}/pubspec.yaml"),
+                "name: coderabbit_findings\n",
+            ),
+            ("README.md", "the first readme\n"),
+        ],
+    )
 }
 
 fn installed_from_head(machine: &Machine, origin: &Origin) -> GitCommit {
@@ -251,8 +232,9 @@ fn installed_from_head(machine: &Machine, origin: &Origin) -> GitCommit {
 
 #[test]
 fn a_package_whose_directory_is_unchanged_at_a_later_commit_is_current() {
-    let origin = the_package_alone();
-    let another = Origin::holding(&[("README.md", "another repository\n")]);
+    let mut seeding = seeding!();
+    let origin = the_package_alone(&mut seeding);
+    let another = Origin::holding(&mut seeding, &[("README.md", "another repository\n")]);
     let machine = Machine::new();
     machine.mirror(&another, "a_decoy-000000");
     installed_from_head(&machine, &origin);
@@ -266,7 +248,8 @@ fn a_package_whose_directory_is_unchanged_at_a_later_commit_is_current() {
 
 #[test]
 fn a_package_whose_directory_changed_at_a_later_commit_is_behind_it() {
-    let origin = the_package_alone();
+    let mut seeding = seeding!();
+    let origin = the_package_alone(&mut seeding);
     let machine = Machine::new();
     let installed = installed_from_head(&machine, &origin);
     let desired = origin.commit(&[(
@@ -282,7 +265,8 @@ fn a_package_whose_directory_changed_at_a_later_commit_is_behind_it() {
 
 #[test]
 fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted() {
-    let origin = the_package_alone();
+    let mut seeding = seeding!();
+    let origin = the_package_alone(&mut seeding);
     let machine = Machine::new();
     let installed = installed_from_head(&machine, &origin);
     let desired = origin.commit(&[("README.md", "a later readme\n")]);
@@ -297,7 +281,8 @@ fn a_package_kept_at_one_commit_and_installed_from_another_has_drifted() {
 
 #[test]
 fn a_package_installed_from_the_commit_an_annotated_tag_was_made_on_is_current() {
-    let origin = the_package_alone();
+    let mut seeding = seeding!();
+    let origin = the_package_alone(&mut seeding);
     origin.tag_annotated("v1.0.0");
     let machine = Machine::new();
     installed_from_head(&machine, &origin);
@@ -322,8 +307,8 @@ fn a_bundle_without_a_copy_of_its_repository_in_the_pub_cache_has_drifted() {
     );
 }
 
-fn a_mirror_whose_configuration_is_broken(machine: &Machine) -> PathBuf {
-    let another = Origin::holding(&[("README.md", "another repository\n")]);
+fn a_mirror_whose_configuration_is_broken(seeding: &mut Seeding, machine: &Machine) -> PathBuf {
+    let another = Origin::holding(seeding, &[("README.md", "another repository\n")]);
     let mirror = machine.mirror(&another, "a_broken-000000");
     fs::write(mirror.join("config"), "[remote \"origin\"\n").expect("the mirror is writable");
     mirror
@@ -336,7 +321,7 @@ fn a_mirror_that_cannot_be_read_is_named_when_no_other_is_a_copy_of_the_reposito
         &a_commit('a'),
         &lock_installing(&elsewhere(), &a_commit('a')),
     );
-    let broken = a_mirror_whose_configuration_is_broken(&machine);
+    let broken = a_mirror_whose_configuration_is_broken(&mut seeding!(), &machine);
 
     let reading = machine.read_from_files();
 
@@ -348,9 +333,10 @@ fn a_mirror_that_cannot_be_read_is_named_when_no_other_is_a_copy_of_the_reposito
 
 #[test]
 fn an_unrelated_mirror_that_cannot_be_read_blocks_no_package() {
-    let origin = the_package_alone();
+    let mut seeding = seeding!();
+    let origin = the_package_alone(&mut seeding);
     let machine = Machine::new();
-    a_mirror_whose_configuration_is_broken(&machine);
+    a_mirror_whose_configuration_is_broken(&mut seeding, &machine);
     installed_from_head(&machine, &origin);
 
     assert_eq!(
