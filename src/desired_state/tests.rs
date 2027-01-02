@@ -378,10 +378,15 @@ fn a_configuration_declaring_no_estate_is_refused_for_a_repository_whose_owner_i
     .expect("the repository has no estate root");
 
     assert_eq!(
-        refusal.to_string(),
-        "personal declares repository Stranger/tools, whose owner Stranger is in no estate, and \
-         declares no estate of its own to clone Stranger/tools into. Key Stranger in an \
-         estate's owners, or declare an estate in personal."
+        refusal,
+        Unplaced::Declared {
+            configuration: ConfigurationName::from("personal"),
+            declared: "repository Stranger/tools".to_owned(),
+            repository: GitHubRepository {
+                owner: owner("Stranger"),
+                repository: RepositoryName::from("tools"),
+            },
+        }
     );
 }
 
@@ -490,11 +495,11 @@ fn two_conflicting_claims_on_one_fact_are_rejected_naming_both_sources() {
     ])
     .unwrap_err();
 
-    let message = error.to_string();
-    assert!(
-        message.contains("everywhere") && message.contains("personal"),
-        "{message}"
-    );
+    let Irreconcilable::ConflictingClaims { first, second, .. } = error else {
+        panic!("expected two claims in conflict, got {error:?}");
+    };
+    assert_eq!(first.by, ConfigurationName::from("everywhere"));
+    assert_eq!(second.by, ConfigurationName::from("personal"));
 }
 
 #[test]
