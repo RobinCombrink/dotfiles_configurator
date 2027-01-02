@@ -1,6 +1,6 @@
 use {
     crate::{
-        configuration_source::load_desired_state,
+        configuration_source::{LoadFailure, load_desired_state},
         confirmation::{Confirm, ObtainTheNewerBuild, Question},
         convergence::install_release,
         currency::{
@@ -15,17 +15,18 @@ use {
     anyhow::{Result, bail},
     configuration::{Labels, Version},
     machine_manifest_document::RepositoriesRoot,
-    std::fmt::Display,
 };
 
-pub fn still_unreadable_by_the_newest_build(refusal: &impl Display, replaced: &Version) -> String {
-    format!(
-        "{refusal}
-{} replaced {replaced} earlier in this run and cannot read it either, so no release of {} does \
-         yet.",
-        this_build(),
-        own_release_repository()
-    )
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "{refusal}\n{} replaced {replaced} earlier in this run and cannot read it either, so no \
+     release of {} does yet.",
+    this_build(),
+    own_release_repository()
+)]
+pub struct StillUnreadable {
+    pub refusal: LoadFailure,
+    pub replaced: Version,
 }
 
 #[derive(Debug)]
@@ -57,10 +58,11 @@ pub async fn load_after_updating_if_it_must(
     }
 
     if let SelfReplacement::Spent { replaced } = self_replacement {
-        bail!(
-            "{}",
-            still_unreadable_by_the_newest_build(&refusal, replaced)
-        );
+        return Err(StillUnreadable {
+            refusal,
+            replaced: replaced.clone(),
+        }
+        .into());
     }
 
     report.announce(&format!(
@@ -91,6 +93,3 @@ async fn obtain_a_newer_build(machine: &impl WriteMachine) -> Result<()> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

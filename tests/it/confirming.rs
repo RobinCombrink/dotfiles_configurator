@@ -20,7 +20,7 @@ use {
         desired_state::DesiredState,
         ending::Convergence,
         machine::ReadMachine,
-        newer_build::{Loaded, load_after_updating_if_it_must},
+        newer_build::{Loaded, StillUnreadable, load_after_updating_if_it_must},
         pinned_source::PinnedSource,
         prerequisite::SigningIn,
         reporting::RunKind,
@@ -397,13 +397,15 @@ async fn a_run_that_already_replaced_an_earlier_build_asks_nothing_and_installs_
     )
     .await;
 
-    let refusal = loaded
+    let StillUnreadable { refusal, replaced } = loaded
         .expect_err("the newest build cannot read it either")
-        .to_string();
-    assert!(
-        refusal.contains("replaced 3.18.0 earlier in this run"),
-        "{refusal}"
+        .downcast()
+        .expect("a configuration no build reads yet");
+    assert_eq!(
+        replaced,
+        Version::try_from("3.18.0").expect("the build this one replaced")
     );
+    assert!(refusal.is_answered_by_a_newer_build(), "{refusal:?}");
     assert_eq!(alice.questions_put.get(), 0);
     let reports = machine.configurator_reports().unwrap_or_default();
     assert!(
