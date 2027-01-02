@@ -2,7 +2,7 @@ use {
     crate::currency::this_build,
     anyhow::{Context, Result},
     chrono::Local,
-    clock::SystemClock,
+    clock::{Clock, SystemClock},
     entries::{Advance, Presentation},
     indicatif::{MultiProgress, ProgressBar, ProgressStyle},
     std::{
@@ -68,12 +68,12 @@ impl Display for RunKind {
     }
 }
 
-pub struct RunReport {
-    shared: Arc<Shared>,
+pub struct RunReport<C: Clock = SystemClock> {
+    shared: Arc<Shared<C>>,
     _watchdog: Option<SilenceWatchdog>,
 }
 
-impl std::fmt::Debug for RunReport {
+impl<C: Clock> std::fmt::Debug for RunReport<C> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("RunReport")
@@ -82,10 +82,11 @@ impl std::fmt::Debug for RunReport {
     }
 }
 
-struct Shared {
+struct Shared<C: Clock> {
+    clock: C,
     log: Mutex<LogFile>,
     progress: MultiProgress,
-    presentation: Mutex<Presentation<SystemClock>>,
+    presentation: Mutex<Presentation<C>>,
     speakers: Mutex<BTreeMap<Speaker, Activity>>,
 }
 
@@ -111,16 +112,24 @@ struct LogFile {
 
 struct Activity {
     label: String,
-    last_spoke: Instant,
-    silence_already_reported: bool,
+    voice: Voice,
 }
 
-impl Activity {
-    fn named(label: String) -> Self {
-        Self {
-            label,
-            last_spoke: Instant::now(),
-            silence_already_reported: false,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Voice {
+    LastHeard(Instant),
+    SilenceReported,
+}
+
+impl Voice {
+    fn listened_for(self, now: Instant) -> (Self, Option<Duration>) {
+        let Voice::LastHeard(heard) = self else {
+            return (self, None);
+        };
+        let silence = now.saturating_duration_since(heard);
+        match silence < SILENCE_THRESHOLD {
+            true => (self, None),
+            false => (Voice::SilenceReported, Some(silence)),
         }
     }
 }
@@ -149,12 +158,18 @@ impl RunReport {
     }
 
     pub fn open_showing(directory: &Path, kind: RunKind, screen: Screen) -> Result<Self> {
+        Self::open_timed_by(SystemClock, directory, kind, screen)
+    }
+}
+
+impl<C: Clock> RunReport<C> {
+    fn open_timed_by(clock: C, directory: &Path, kind: RunKind, screen: Screen) -> Result<Self> {
         fs::create_dir_all(directory)
             .with_context(|| format!("Could not create {}", directory.display()))?;
         let undiscarded = discard_all_but_newest(directory, RETAINED_RUNS.saturating_sub(1))?;
 
         let (path, file) = create_log(directory, kind)?;
-        let report = Self::new(LogFile { path, file }, screen);
+        let report = Self::new(clock, LogFile { path, file }, screen);
         report.note(&format!("{kind} started by build {}", this_build()));
         for Undiscarded { path, error } in undiscarded {
             report.note(&format!(
@@ -165,16 +180,17 @@ impl RunReport {
         Ok(report)
     }
 
-    fn new(log: LogFile, screen: Screen) -> Self {
+    fn new(clock: C, log: LogFile, screen: Screen) -> Self {
         let progress = MultiProgress::with_draw_target(screen.draw_target());
         let shared = Arc::new(Shared {
             log: Mutex::new(log),
             presentation: Mutex::new(Presentation::new(
                 screen,
                 progress.clone(),
-                Instant::now(),
-                SystemClock,
+                clock.instant(),
+                clock.clone(),
             )),
+            clock,
             progress,
             speakers: Mutex::new(BTreeMap::new()),
         });
@@ -189,7 +205,7 @@ impl RunReport {
         self.shared.log_path()
     }
 
-    pub fn doing(&self, activity: impl Display) -> Doing<'_> {
+    pub fn doing(&self, activity: impl Display) -> Doing<'_, C> {
         let label = activity.to_string();
         self.note(&label);
 
@@ -214,7 +230,8 @@ impl RunReport {
         entry: &Entry,
         work: impl Future<Output = Output>,
     ) -> Output {
-        let state_line = self.shared.presenting().started(entry, Instant::now());
+        let now = self.shared.clock.instant();
+        let state_line = self.shared.presenting().started(entry, now);
         self.note(&state_line);
         self.shared
             .listening_to(Speaker::Entry(entry.clone()), entry.to_string());
@@ -255,15 +272,14 @@ impl RunReport {
     pub fn entry_finished(&self, entry: &Entry, outcome: EntryOutcome) {
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
-        let state_line = self
-            .shared
-            .presenting()
-            .finished(entry, outcome, Instant::now());
+        let now = self.shared.clock.instant();
+        let state_line = self.shared.presenting().finished(entry, outcome, now);
         self.note(&state_line);
     }
 
     pub fn conclude(&self, closing: Closing) {
-        let written_down = self.shared.presenting().concluded(closing, Instant::now());
+        let now = self.shared.clock.instant();
+        let written_down = self.shared.presenting().concluded(closing, now);
         for line in written_down {
             self.note(&line);
         }
@@ -300,11 +316,11 @@ impl RunReport {
         verb: &'static str,
         subject: impl Display,
         total: Option<u64>,
-    ) -> Advancing {
+    ) -> Advancing<C> {
         self.advancing_in(Unit::Bytes, verb, subject, total)
     }
 
-    pub fn receiving_objects(&self, verb: &'static str, subject: impl Display) -> Advancing {
+    pub fn receiving_objects(&self, verb: &'static str, subject: impl Display) -> Advancing<C> {
         self.advancing_in(Unit::Objects, verb, subject, None)
     }
 
@@ -314,7 +330,7 @@ impl RunReport {
         verb: &'static str,
         subject: impl Display,
         total: Option<u64>,
-    ) -> Advancing {
+    ) -> Advancing<C> {
         let shown_as = match entry_of_this_task() {
             Some(entry) => {
                 self.note(&format!("{entry}: {verb} {subject}"));
@@ -359,8 +375,8 @@ impl RunReport {
     }
 }
 
-impl Shared {
-    fn presenting(&self) -> MutexGuard<'_, Presentation<SystemClock>> {
+impl<C: Clock> Shared<C> {
+    fn presenting(&self) -> MutexGuard<'_, Presentation<C>> {
         self.presentation
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -371,7 +387,8 @@ impl Shared {
     }
 
     fn listening_to(&self, speaker: Speaker, label: String) {
-        self.listening().insert(speaker, Activity::named(label));
+        let voice = Voice::LastHeard(self.clock.instant());
+        self.listening().insert(speaker, Activity { label, voice });
     }
 
     fn no_longer_listening_to(&self, speaker: &Speaker) {
@@ -380,20 +397,16 @@ impl Shared {
 
     fn heard_from(&self, speaker: &Speaker) {
         if let Some(activity) = self.listening().get_mut(speaker) {
-            activity.last_spoke = Instant::now();
-            activity.silence_already_reported = false;
+            activity.voice = Voice::LastHeard(self.clock.instant());
         }
     }
 
     fn fallen_silent(&self) -> Vec<(String, Duration)> {
         let mut silent = Vec::new();
         for activity in self.listening().values_mut() {
-            let silence = activity.last_spoke.elapsed();
-            if activity.silence_already_reported || silence < SILENCE_THRESHOLD {
-                continue;
-            }
-            activity.silence_already_reported = true;
-            silent.push((activity.label.clone(), silence));
+            let (voice, silence) = activity.voice.listened_for(self.clock.instant());
+            activity.voice = voice;
+            silent.extend(silence.map(|silence| (activity.label.clone(), silence)));
         }
         silent
     }
@@ -451,8 +464,8 @@ impl Unit {
     }
 }
 
-pub struct Advancing {
-    shared: Arc<Shared>,
+pub struct Advancing<C: Clock = SystemClock> {
+    shared: Arc<Shared<C>>,
     shown_as: ShownAs,
     unit: Unit,
     verb: &'static str,
@@ -479,7 +492,7 @@ struct Measured {
     position: u64,
 }
 
-impl Advancing {
+impl<C: Clock> Advancing<C> {
     pub fn advance_by(&self, amount: u64) {
         self.measure(|measured| measured.position += amount);
     }
@@ -535,12 +548,12 @@ impl Advancing {
     }
 }
 
-pub struct Doing<'report> {
-    report: &'report RunReport,
+pub struct Doing<'report, C: Clock = SystemClock> {
+    report: &'report RunReport<C>,
     bar: ProgressBar,
 }
 
-impl Drop for Doing<'_> {
+impl<C: Clock> Drop for Doing<'_, C> {
     fn drop(&mut self) {
         self.bar.finish_and_clear();
         self.report.shared.progress.remove(&self.bar);
@@ -548,7 +561,7 @@ impl Drop for Doing<'_> {
     }
 }
 
-fn watch_for_silence(shared: Arc<Shared>) -> SilenceWatchdog {
+fn watch_for_silence<C: Clock>(shared: Arc<Shared<C>>) -> SilenceWatchdog {
     let (end_of_run, watched_for) = mpsc::channel();
 
     let thread = thread::spawn(move || {

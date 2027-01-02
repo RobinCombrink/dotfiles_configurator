@@ -1,6 +1,8 @@
 use {
     super::*,
     crate::convergence::Lane,
+    chrono::DateTime,
+    clock::{FakeClock, TimeControl},
     configuration::{CargoPackage, CargoSource, Package, PackageName, Resource},
     gix::{Count, NestedProgress, Progress, odb::pack::index::write::ProgressId},
     indicatif::{InMemoryTerm, ProgressDrawTarget},
@@ -270,16 +272,49 @@ fn ripgrep() -> Entry {
     )
 }
 
-fn hear_nothing_for_longer_than_the_threshold(report: &RunReport) {
-    let long_ago = Instant::now()
-        .checked_sub(SILENCE_THRESHOLD + Duration::from_secs(1))
-        .expect("the machine has been up longer than the silence threshold");
-    for activity in report.shared.listening().values_mut() {
-        activity.last_spoke = long_ago;
-    }
+fn a_moment() -> Instant {
+    let (clock, _) = FakeClock::at(DateTime::UNIX_EPOCH);
+    clock.instant()
 }
 
-fn named_as_silent(report: &RunReport) -> Vec<String> {
+#[test]
+fn a_silence_is_reported_once_it_lasts_the_threshold_and_not_just_short_of_it() {
+    let heard = a_moment();
+    let speaking = Voice::LastHeard(heard);
+    let just_short = SILENCE_THRESHOLD - Duration::from_nanos(1);
+
+    assert_eq!(
+        [just_short, SILENCE_THRESHOLD].map(|silence| speaking.listened_for(heard + silence)),
+        [
+            (speaking, None),
+            (Voice::SilenceReported, Some(SILENCE_THRESHOLD))
+        ]
+    );
+}
+
+#[test]
+fn a_silence_already_reported_is_not_reported_again_however_long_it_lasts() {
+    let later = a_moment() + SILENCE_THRESHOLD * 3;
+
+    assert_eq!(
+        Voice::SilenceReported.listened_for(later),
+        (Voice::SilenceReported, None)
+    );
+}
+
+fn timed_report(directory: &Path) -> (RunReport<FakeClock>, TimeControl) {
+    let (clock, time) = FakeClock::at(DateTime::UNIX_EPOCH);
+    let report = RunReport::open_timed_by(
+        clock,
+        directory,
+        RunKind::Apply,
+        Screen::Lines(Box::new(std::io::sink())),
+    )
+    .unwrap();
+    (report, time)
+}
+
+fn named_as_silent(report: &RunReport<FakeClock>) -> Vec<String> {
     report
         .shared
         .fallen_silent()
@@ -291,10 +326,10 @@ fn named_as_silent(report: &RunReport) -> Vec<String> {
 #[tokio::test]
 async fn of_two_running_entries_only_the_one_that_went_quiet_is_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
     report.converging(&stop_gate(), async {}).await;
     report.converging(&ripgrep(), async {}).await;
-    hear_nothing_for_longer_than_the_threshold(&report);
+    time.advance(SILENCE_THRESHOLD);
 
     report.child_line(Some(&stop_gate()), "Compiling stop-gate v0.1.0");
 
@@ -304,12 +339,12 @@ async fn of_two_running_entries_only_the_one_that_went_quiet_is_named_as_silent(
 #[tokio::test]
 async fn an_entry_whose_download_moves_on_is_not_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
 
     let silent = report
         .converging(&ripgrep(), async {
             let progress = report.advancing("downloading", "ripgrep.zip", Some(100));
-            hear_nothing_for_longer_than_the_threshold(&report);
+            time.advance(SILENCE_THRESHOLD);
             progress.advance_by(1);
             named_as_silent(&report)
         })
@@ -321,13 +356,13 @@ async fn an_entry_whose_download_moves_on_is_not_named_as_silent() {
 #[tokio::test]
 async fn an_entry_whose_download_stands_still_is_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
 
     let silent = report
         .converging(&ripgrep(), async {
             let progress = report.advancing("cloning", "Alice/notes", Some(100));
             progress.set_position(40);
-            hear_nothing_for_longer_than_the_threshold(&report);
+            time.advance(SILENCE_THRESHOLD);
             progress.set_position(40);
             named_as_silent(&report)
         })
@@ -339,10 +374,10 @@ async fn an_entry_whose_download_stands_still_is_named_as_silent() {
 #[test]
 fn a_run_whose_own_download_moves_on_is_not_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
     let _doing = report.doing("reading what the machine already has");
     let progress = report.advancing("downloading", "gh.zip", Some(100));
-    hear_nothing_for_longer_than_the_threshold(&report);
+    time.advance(SILENCE_THRESHOLD);
 
     progress.advance_by(1);
 
