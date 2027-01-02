@@ -8,8 +8,10 @@ use {
         },
         reporting::RunReport,
     },
-    cargo_workspace::{AtCommit, Fingerprint, Member, PinnedRepositories, Workspace},
-    configuration::PackageName,
+    cargo_workspace::{
+        AtCommit, Fingerprint, Locked, Member, PinnedRepositories, Readable, Source, Workspace,
+    },
+    configuration::{BinaryName, PackageName},
     git_names::Commit,
     git_reading::{Presence, Repository, Tracking, Unreadable},
     machine_manifest_document::{MemberHosts, MemberMetadata},
@@ -29,22 +31,13 @@ pub fn read(
     let Some(repository) = readable(clone, opened_if_cloned(clone))? else {
         return Ok(None);
     };
-    let revision = tracked_commit_of(clone, &repository)?;
+    let revision = commit_tracked_by(clone, readable(clone, repository.tracked_commit())?)?;
     let workspace = workspace_at(clone, &repository, &revision)?;
-    let members_and_their_hosts = workspace
-        .members()
-        .map(|member| Ok((member, hosts_of(member)?)))
-        .collect::<Result<Vec<_>, WorkspaceReadFailure>>()?;
-    let members = installed_members_among(
-        members_and_their_hosts,
-        &workspace,
-        &revision,
-        cargo_home,
-        report,
-    )?
-    .into_iter()
-    .map(|(name, hosts, reading)| (name, TrackedMember { hosts, reading }))
-    .collect();
+    let members = Installed::on_their_hosts(&workspace, &revision)?
+        .fingerprinted(cargo_home, report)
+        .into_iter()
+        .map(|(name, hosts, reading)| (name, TrackedMember { hosts, reading }))
+        .collect();
 
     Ok(Some(TrackedWorkspace { revision, members }))
 }
@@ -66,13 +59,11 @@ pub fn read_at(
     let repository = readable(clone, opened(clone))?;
     let workspace = workspace_at(clone, &repository, commit)?;
 
-    let members = workspace.members().map(|member| (member, ()));
-    Ok(
-        installed_members_among(members, &workspace, commit, cargo_home, report)?
-            .into_iter()
-            .map(|(name, (), reading)| (name, reading.desired))
-            .collect(),
-    )
+    Ok(Installed::whatever_their_hosts(&workspace, commit)?
+        .fingerprinted(cargo_home, report)
+        .into_iter()
+        .map(|(name, (), reading)| (name, reading.desired))
+        .collect())
 }
 
 pub fn resolve_commit(clone: &Path, commit: &Commit) -> Result<Presence, Unreadable> {
@@ -89,11 +80,8 @@ fn readable<Read>(
     })
 }
 
-fn tracked_commit_of(
-    clone: &Path,
-    repository: &Repository,
-) -> Result<Commit, WorkspaceReadFailure> {
-    match readable(clone, repository.tracked_commit())? {
+fn commit_tracked_by(clone: &Path, tracking: Tracking) -> Result<Commit, WorkspaceReadFailure> {
+    match tracking {
         Tracking::Tracked { commit, .. } => Ok(commit),
         Tracking::Untracked(why) => Err(WorkspaceReadFailure::Untracked {
             clone: clone.to_path_buf(),
@@ -102,51 +90,92 @@ fn tracked_commit_of(
     }
 }
 
-fn installed_members_among<'workspace, Carried>(
-    members: impl IntoIterator<Item = (&'workspace Member, Carried)>,
-    workspace: &Workspace<AtCommit>,
-    commit: &Commit,
-    cargo_home: &Path,
-    report: &RunReport,
-) -> Result<Vec<(PackageName, Carried, MemberReading)>, WorkspaceReadFailure> {
-    let locked = workspace
-        .locked()
-        .map_err(|refusal| WorkspaceReadFailure::LockRefused(Arc::new(refusal)))?
-        .ok_or_else(|| WorkspaceReadFailure::NoLock {
-            commit: commit.clone(),
-        })?;
-    let pinned = PinnedRepositories::read_by(|commit| {
-        let Some(repository) = fetched_by_cargo(cargo_home, commit)? else {
-            return Ok(None);
-        };
-        pinned_in(&repository, commit).map_err(|error| {
-            DatabaseFaults(vec![DatabaseFault::Unreadable {
-                database: repository.git_directory().to_path_buf(),
-                error,
-            }])
-        })
-    });
+struct InstalledMember<'workspace, Carried> {
+    member: &'workspace Member,
+    carried: Carried,
+    binaries: BTreeSet<BinaryName>,
+}
 
-    let installed = members
-        .into_iter()
-        .map(|(member, carried)| (member, carried, member.binaries()))
-        .filter(|(_, _, binaries)| !binaries.is_empty())
-        .map(|(member, carried, binaries)| {
-            let reading = MemberReading {
-                directory: PathBuf::from(member.directory().as_str()),
-                desired: locked.fingerprint_of(member, &pinned),
-                binaries,
-            };
-            (member.name().clone(), carried, reading)
-        })
-        .collect();
-    for (pin, fault) in pinned.into_faults() {
-        report.note(&format!(
-            "what is pinned at {pin} is compared by that commit, because what cargo fetched of it \
-             could not be read: {fault}"
-        ));
+struct Installed<'workspace, S: Source, Carried> {
+    locked: Locked<'workspace, S>,
+    members: Vec<InstalledMember<'workspace, Carried>>,
+}
+
+impl<'workspace, S: Source> Installed<'workspace, S, MemberHosts> {
+    fn on_their_hosts(
+        workspace: &'workspace Workspace<S>,
+        commit: &Commit,
+    ) -> Result<Self, WorkspaceReadFailure> {
+        let members = workspace
+            .members()
+            .map(|member| Ok((member, hosts_of(member)?)))
+            .collect::<Result<Vec<_>, WorkspaceReadFailure>>()?;
+        Self::among(members, workspace, commit)
     }
-    Ok(installed)
+}
+
+impl<'workspace, S: Source> Installed<'workspace, S, ()> {
+    fn whatever_their_hosts(
+        workspace: &'workspace Workspace<S>,
+        commit: &Commit,
+    ) -> Result<Self, WorkspaceReadFailure> {
+        let members = workspace.members().map(|member| (member, ()));
+        Self::among(members, workspace, commit)
+    }
+}
+
+impl<'workspace, S: Source, Carried> Installed<'workspace, S, Carried> {
+    fn among(
+        members: impl IntoIterator<Item = (&'workspace Member, Carried)>,
+        workspace: &'workspace Workspace<S>,
+        commit: &Commit,
+    ) -> Result<Self, WorkspaceReadFailure> {
+        let locked = workspace
+            .locked()
+            .map_err(|refusal| WorkspaceReadFailure::LockRefused(Arc::new(refusal)))?
+            .ok_or_else(|| WorkspaceReadFailure::NoLock {
+                commit: commit.clone(),
+            })?;
+        let members = members
+            .into_iter()
+            .map(|(member, carried)| InstalledMember {
+                member,
+                carried,
+                binaries: member.binaries(),
+            })
+            .filter(|installed| !installed.binaries.is_empty())
+            .collect();
+        Ok(Self { locked, members })
+    }
+}
+
+impl<Carried> Installed<'_, AtCommit, Carried> {
+    fn fingerprinted(
+        self,
+        cargo_home: &Path,
+        report: &RunReport,
+    ) -> Vec<(PackageName, Carried, MemberReading)> {
+        let pinned = PinnedRepositories::read_by(|commit| pinned_workspace(cargo_home, commit));
+        let members = self
+            .members
+            .into_iter()
+            .map(|installed| {
+                let reading = MemberReading {
+                    directory: PathBuf::from(installed.member.directory().as_str()),
+                    desired: self.locked.fingerprint_of(installed.member, &pinned),
+                    binaries: installed.binaries,
+                };
+                (installed.member.name().clone(), installed.carried, reading)
+            })
+            .collect();
+        for (pin, fault) in pinned.into_faults() {
+            report.note(&format!(
+                "what is pinned at {pin} is compared by that commit, because what cargo fetched \
+                 of it could not be read: {fault}"
+            ));
+        }
+        members
+    }
 }
 
 fn workspace_at(
@@ -166,7 +195,11 @@ fn workspace_at(
     }
     let tree =
         readable(clone, repository.tree(commit))?.ok_or_else(|| not_held(Presence::Absent))?;
-    Workspace::load(&tree).map_err(|refusal| WorkspaceReadFailure::LoadRefused(Arc::new(refusal)))
+    loaded(&tree)
+}
+
+fn loaded<Files: Readable>(files: Files) -> Result<Workspace<Files::Source>, WorkspaceReadFailure> {
+    Workspace::load(files).map_err(|refusal| WorkspaceReadFailure::LoadRefused(Arc::new(refusal)))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -187,18 +220,38 @@ enum DatabaseFault {
 #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
 struct DatabaseFaults(Vec<DatabaseFault>);
 
-fn fetched_by_cargo(
+fn pinned_workspace(
     cargo_home: &Path,
     commit: &Commit,
-) -> Result<Option<Repository>, DatabaseFaults> {
-    let directory = cargo_home.join("git").join("db");
-    let databases = listed(&directory)
-        .map_err(|error| DatabaseFaults(vec![DatabaseFault::Unlisted { directory, error }]))?;
+) -> Result<Option<Workspace<AtCommit>>, DatabaseFaults> {
+    let found = databases_beneath(cargo_home)?.into_iter().map(|database| {
+        let held = holding(&database, commit);
+        (database, held)
+    });
+    let Some(repository) = first_holding(found)? else {
+        return Ok(None);
+    };
+    pinned_in(&repository, commit).map_err(|error| {
+        DatabaseFaults(vec![DatabaseFault::Unreadable {
+            database: repository.git_directory().to_path_buf(),
+            error,
+        }])
+    })
+}
 
+fn databases_beneath(cargo_home: &Path) -> Result<BTreeSet<PathBuf>, DatabaseFaults> {
+    let directory = cargo_home.join("git").join("db");
+    listed(&directory)
+        .map_err(|error| DatabaseFaults(vec![DatabaseFault::Unlisted { directory, error }]))
+}
+
+fn first_holding<Held>(
+    databases: impl IntoIterator<Item = (PathBuf, Result<Option<Held>, Unreadable>)>,
+) -> Result<Option<Held>, DatabaseFaults> {
     let mut faults = Vec::new();
-    for database in databases {
-        match holding(&database, commit) {
-            Ok(Some(repository)) => return Ok(Some(repository)),
+    for (database, found) in databases {
+        match found {
+            Ok(Some(held)) => return Ok(Some(held)),
             Ok(None) => {}
             Err(error) => faults.push(DatabaseFault::Unreadable { database, error }),
         }
@@ -235,3 +288,6 @@ fn holding(database: &Path, commit: &Commit) -> Result<Option<Repository>, Unrea
     let held = repository.presence(commit)? == Presence::Present;
     Ok(held.then_some(repository))
 }
+
+#[cfg(test)]
+mod tests;

@@ -128,6 +128,206 @@ fn a_members_own_change_is_a_difference_in_content_alone() {
     );
 }
 
+fn two_members(rest: &str) -> String {
+    format!("[workspace]\nresolver = \"2\"\nmembers = [\"alpha\", \"beta\"]\n{rest}")
+}
+
+fn alpha_beside_beta(dependency_sections: &str) -> Committed {
+    let lock = [
+        "version = 4\n".to_owned(),
+        entry("alpha", "0.1.0", "", &[]),
+        entry("beta", "0.1.0", "", &[]),
+    ]
+    .concat();
+    Committed::default()
+        .holding("Cargo.toml", &two_members(""))
+        .holding("alpha/Cargo.toml", &manifest("alpha", dependency_sections))
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding("beta/Cargo.toml", &manifest("beta", ""))
+        .holding("beta/src/lib.rs", "pub fn beta() {}\n")
+        .holding("Cargo.lock", &lock)
+}
+
+fn drift_of(
+    member: &str,
+    before: &Committed,
+    path: &str,
+    content: &str,
+) -> Option<FingerprintDifference> {
+    let after = before.clone().holding(path, content);
+    fingerprint(&after, member).difference_from(&fingerprint(before, member))
+}
+
+fn drift_of_alpha_once_beta_changes(before: &Committed) -> Option<FingerprintDifference> {
+    drift_of("alpha", before, "beta/src/lib.rs", "pub fn changed() {}\n")
+}
+
+#[test]
+fn a_file_the_member_is_not_built_from_leaves_the_fingerprint_equal() {
+    let before = alpha_beside_beta("");
+
+    assert_eq!(
+        ["README.md", "beta/src/lib.rs"].map(|path| drift_of("alpha", &before, path, "changed\n")),
+        [None, None]
+    );
+}
+
+#[test]
+fn a_change_to_a_crate_a_member_builds_on_by_path_is_a_difference_in_dependencies() {
+    let depending = [
+        "[dependencies]\nbeta = { path = \"../beta\" }\n",
+        "[target.'cfg(windows)'.dependencies]\nbeta = { path = \"../beta\" }\n",
+        "[build-dependencies]\nbeta = { path = \"../beta\" }\n",
+    ];
+
+    assert_eq!(
+        depending.map(|sections| drift_of_alpha_once_beta_changes(&alpha_beside_beta(sections))),
+        [Some(FingerprintDifference::Dependencies); 3]
+    );
+}
+
+#[test]
+fn a_change_to_a_crate_only_a_members_tests_build_on_leaves_the_fingerprint_equal() {
+    let before = alpha_beside_beta("[dev-dependencies]\nbeta = { path = \"../beta\" }\n");
+
+    assert_eq!(drift_of_alpha_once_beta_changes(&before), None);
+}
+
+#[test]
+fn a_change_to_a_crate_inherited_from_the_workspace_dependencies_is_part_of_the_fingerprint() {
+    let before = alpha_beside_beta("[dependencies]\nbeta = { workspace = true }\n").holding(
+        "Cargo.toml",
+        &two_members("[workspace.dependencies]\nbeta = { path = \"beta\" }\n"),
+    );
+
+    assert_eq!(
+        drift_of_alpha_once_beta_changes(&before),
+        Some(FingerprintDifference::Dependencies)
+    );
+}
+
+#[test]
+fn a_change_to_a_crate_its_dependency_builds_on_is_part_of_the_fingerprint() {
+    let lock = [
+        "version = 4\n".to_owned(),
+        entry("alpha", "0.1.0", "", &["gamma"]),
+        entry("beta", "0.1.0", "", &[]),
+        entry("gamma", "0.1.0", "", &["beta"]),
+    ]
+    .concat();
+    let before = alpha_beside_beta("[dependencies]\ngamma = { path = \"../gamma\" }\n")
+        .holding(
+            "gamma/Cargo.toml",
+            &manifest("gamma", "[dependencies]\nbeta = { path = \"../beta\" }\n"),
+        )
+        .holding("gamma/src/lib.rs", "pub fn gamma() {}\n")
+        .holding("Cargo.lock", &lock);
+
+    assert_eq!(
+        drift_of_alpha_once_beta_changes(&before),
+        Some(FingerprintDifference::Dependencies)
+    );
+}
+
+fn drift_of_alpha_once_what_beta_inherits_moves(
+    dependency_sections: &str,
+) -> Option<FingerprintDifference> {
+    let root = |requirement: &str| {
+        two_members(&format!(
+            "[workspace.dependencies]\nleft-pad = \"{requirement}\"\n"
+        ))
+    };
+    let before = alpha_beside_beta(dependency_sections)
+        .holding("Cargo.toml", &root("1.3.0"))
+        .holding(
+            "beta/Cargo.toml",
+            &manifest("beta", "[dependencies]\nleft-pad = { workspace = true }\n"),
+        );
+    drift_of("alpha", &before, "Cargo.toml", &root("1.4.0"))
+}
+
+#[test]
+fn a_requirement_only_another_member_inherits_leaves_the_fingerprint_equal() {
+    assert_eq!(drift_of_alpha_once_what_beta_inherits_moves(""), None);
+}
+
+#[test]
+fn what_a_crate_it_builds_on_by_path_inherits_is_part_of_the_fingerprint() {
+    assert_eq!(
+        drift_of_alpha_once_what_beta_inherits_moves(
+            "[dependencies]\nbeta = { path = \"../beta\" }\n"
+        ),
+        Some(FingerprintDifference::Dependencies)
+    );
+}
+
+#[test]
+fn a_member_added_to_the_workspace_leaves_every_other_fingerprint_equal() {
+    let before = alpha_beside_beta("");
+    let lock = [
+        "version = 4\n".to_owned(),
+        entry("alpha", "0.1.0", "", &[]),
+        entry("beta", "0.1.0", "", &[]),
+        entry("epsilon", "0.1.0", "", &[]),
+    ]
+    .concat();
+    let after = before
+        .clone()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"alpha\", \"beta\", \"epsilon\"]\n",
+        )
+        .holding("epsilon/Cargo.toml", &manifest("epsilon", ""))
+        .holding("epsilon/src/main.rs", "fn main() {}\n")
+        .holding("Cargo.lock", &lock);
+
+    assert_eq!(
+        ["alpha", "beta"].map(|member| {
+            fingerprint(&after, member).difference_from(&fingerprint(&before, member))
+        }),
+        [None, None]
+    );
+}
+
+#[test]
+fn a_release_profile_is_part_of_every_members_fingerprint() {
+    let before = alpha_beside_beta("");
+
+    assert_eq!(
+        ["alpha", "beta"].map(|member| {
+            drift_of(
+                member,
+                &before,
+                "Cargo.toml",
+                &two_members("[profile.release]\nlto = true\n"),
+            )
+        }),
+        [Some(FingerprintDifference::Dependencies); 2]
+    );
+}
+
+#[test]
+fn a_version_locked_several_levels_beneath_a_member_is_part_of_its_fingerprint() {
+    let locked_on = |pad_bytes: &str| {
+        [
+            "version = 4\n".to_owned(),
+            entry("alpha", "0.1.0", "", &["left-pad"]),
+            entry("beta", "0.1.0", "", &[]),
+            entry("left-pad", "1.3.0", REGISTRY, &["pad-core"]),
+            entry("pad-core", "1.0.0", REGISTRY, &["pad-bytes"]),
+            entry("pad-bytes", pad_bytes, REGISTRY, &[]),
+        ]
+        .concat()
+    };
+    let before = alpha_beside_beta("[dependencies]\nleft-pad = \"1\"\n")
+        .holding("Cargo.lock", &locked_on("1.0.0"));
+
+    assert_eq!(
+        drift_of("alpha", &before, "Cargo.lock", &locked_on("1.0.1")),
+        Some(FingerprintDifference::Dependencies)
+    );
+}
+
 fn drifts_once_the_shared_requirement_moves(inheriting: &str) -> Option<FingerprintDifference> {
     let root = |requirement: &str| {
         format!(
