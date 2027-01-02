@@ -308,9 +308,9 @@
       "type": "string"
     },
     "DotnetToolVersion": {
-      "description": "The exact version dotnet installs the tool at, written as MAJOR.MINOR.PATCH. A version that does not parse is refused.",
+      "description": "The exact version dotnet installs the tool at, written as NuGet writes it: one to four numbers, such as 5.0.0 or 11.3.0.10298, and an optional pre-release label. Anything else is refused.",
       "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+([-+].+)?$"
+      "pattern": "^[0-9]+(\\.[0-9]+){0,3}(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
     },
     "EstateDeclaration": {
       "description": "The estate this configuration governs.",

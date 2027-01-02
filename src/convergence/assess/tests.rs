@@ -602,21 +602,20 @@ fn a_search_finding_nothing_lists_no_version() {
 }
 
 #[test]
-fn a_dotnet_tool_listed_at_a_version_that_does_not_parse_is_unreadable_rather_than_absent() {
+fn a_dotnet_tool_listed_at_a_five_part_version_is_unreadable_naming_the_line_rather_than_absent() {
     let listing = concat!(
-        "Package Id          Version      Commands\n",
-        "-----------------------------------------\n",
-        "csharp-ls           preview      csharp-ls\n",
+        "Package Id          Version        Commands\n",
+        "-------------------------------------------\n",
+        "ilspycmd   1.2.3.4.5   ilspycmd\n",
     );
 
-    assert!(
-        matches!(
-            listed_dotnet_tool(listing, &DotnetToolId::from("csharp-ls")),
-            Err(UnreadableReason::DotnetListsAnUnreadableVersion { .. })
-        ),
-        "{:?}",
-        listed_dotnet_tool(listing, &DotnetToolId::from("csharp-ls"))
-    );
+    let read = listed_dotnet_tool(listing, &DotnetToolId::from("ilspycmd"));
+
+    let Err(UnreadableReason::DotnetListsAnUnreadableVersion { id, line }) = read else {
+        panic!("{read:?}");
+    };
+    assert_eq!(id, DotnetToolId::from("ilspycmd"));
+    assert_eq!(line, "ilspycmd   1.2.3.4.5   ilspycmd");
 }
 
 fn a_mutation_of(transcript: &'static str) -> impl Strategy<Value = String> {

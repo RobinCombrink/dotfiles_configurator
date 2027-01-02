@@ -7,6 +7,7 @@ use {
     std::fmt::Display,
 };
 
+pub mod dotnet_tool_version;
 pub mod estate;
 pub mod generation;
 pub mod identity;
@@ -24,6 +25,7 @@ mod version;
 pub mod workspace;
 
 pub use {
+    dotnet_tool_version::{DotnetToolVersion, NotANugetVersion, NugetVersionFault},
     estate::{
         EstateConflict, EstateDeclaration, EstateFileName, EstateFileRefused, OutsideTheRepository,
         ReadConfiguration, ReadEstate, WithinTheRepository, resolve_estates,
@@ -33,10 +35,9 @@ pub use {
     migration::Migration,
     names::{
         ApplicationName, BinaryName, BuildProfile, ConfigurationName, CrateVersion,
-        DartPackageName, DotnetToolId, DotnetToolVersion, FlutterVersion, GitCommit,
-        GitReferenceName, GitRemoteUrl, McpServerName, PackageName, PythonInterpreter,
-        RepositoryName, RepositorySubdirectory, UvToolName, UvToolVersion, VariableName,
-        VariableValue, WingetPackageId, WingetVersion,
+        DartPackageName, DotnetToolId, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
+        McpServerName, PackageName, PythonInterpreter, RepositoryName, RepositorySubdirectory,
+        UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
     },
     package_currency::PackageCurrency,
     presence_check::{Answer, AnsweringCandidate, Candidates, PresenceCheck},

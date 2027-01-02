@@ -744,6 +744,18 @@ async fn a_dotnet_tool_declaring_no_version_behind_the_newest_nuget_publishes_is
 }
 
 #[tokio::test]
+async fn a_dotnet_tool_installed_at_a_four_part_version_is_assessed_rather_than_blocked() {
+    let machine = FakeMachine::default();
+    let ilspycmd = "ilspycmd".to_owned().into();
+    machine.install_dotnet_tool(&ilspycmd, &dotnet_version("11.3.0.10298"));
+    machine.publish_dotnet_tool(&ilspycmd, &dotnet_version("11.3.0.10298"));
+
+    let change_set = planned_declaring(vec![dotnet_tool("ilspycmd")], &machine).await;
+
+    assert_converged(&change_set);
+}
+
+#[tokio::test]
 async fn a_dotnet_tool_declaring_no_version_at_the_newest_nuget_publishes_is_converged() {
     let machine = machine_holding_csharp_ls_at("0.29.0");
     publish_csharp_ls_at_0_29_0(&machine);

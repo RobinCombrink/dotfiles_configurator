@@ -1,11 +1,12 @@
 use {
     crate::{
+        dotnet_tool_version::DotnetToolVersion,
         estate::{OutsideTheRepository, WithinTheRepository},
         names::{
             ApplicationName, BinaryName, CrateVersion, DartPackageName, DotnetToolId,
-            DotnetToolVersion, FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl,
-            McpServerName, PackageName, PythonInterpreter, RepositoryName, RepositorySubdirectory,
-            UvToolName, UvToolVersion, VariableName, VariableValue, WingetPackageId, WingetVersion,
+            FlutterVersion, GitCommit, GitReferenceName, GitRemoteUrl, McpServerName, PackageName,
+            PythonInterpreter, RepositoryName, RepositorySubdirectory, UvToolName, UvToolVersion,
+            VariableName, VariableValue, WingetPackageId, WingetVersion,
         },
         package_currency::PackageCurrency,
         presence_check::PresenceCheck,

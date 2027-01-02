@@ -104,7 +104,9 @@ fn a_dotnet_tool_declaring_an_exact_version_is_pinned_to_it() {
 
 #[test]
 fn a_dotnet_tool_pinned_to_a_version_that_does_not_parse_is_refused() {
-    assert!(dotnet_tool(r#", "version": "5.0""#).is_err());
+    let refused = dotnet_tool(r#", "version": "1.2.3.4.5""#).unwrap_err();
+
+    assert!(refused.is_data(), "{refused:?}");
 }
 
 fn flutter_sdk(fields: &str) -> Result<Resource, serde_json::Error> {
