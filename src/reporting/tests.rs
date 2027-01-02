@@ -6,6 +6,7 @@ use {
     configuration::{CargoPackage, CargoSource, Package, PackageName, Resource},
     gix::{Count, NestedProgress, Progress, odb::pack::index::write::ProgressId},
     indicatif::{InMemoryTerm, ProgressDrawTarget},
+    proptest::prelude::*,
 };
 
 #[test]
@@ -71,15 +72,52 @@ fn every_kind_of_run_names_the_build_that_wrote_its_log_in_the_opening_line() {
     }
 }
 
+fn logged_by_runs(directory: &Path, count: usize) -> Vec<PathBuf> {
+    (0..count)
+        .map(|_| quiet_report(directory, RunKind::Plan).log_path())
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+
+    #[test]
+    fn every_run_keeps_its_log_up_to_the_twenty_newest(runs in 0_usize..30) {
+        let directory = tempfile::tempdir().unwrap();
+
+        logged_by_runs(directory.path(), runs);
+
+        prop_assert_eq!(logs_in(directory.path()).len(), runs.min(20));
+    }
+}
+
 #[test]
-fn the_oldest_logs_are_discarded_once_more_runs_are_logged_than_are_kept() {
+fn twenty_runs_leave_the_log_of_each() {
     let directory = tempfile::tempdir().unwrap();
 
-    for _ in 0..RETAINED_RUNS + 10 {
-        RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
-    }
+    logged_by_runs(directory.path(), 20);
 
-    assert_eq!(logs_in(directory.path()).len(), RETAINED_RUNS);
+    assert_eq!(logs_in(directory.path()).len(), 20);
+}
+
+#[test]
+fn the_twenty_first_run_discards_the_oldest_log_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut kept = logged_by_runs(directory.path(), 20);
+    let oldest = kept.remove(7);
+    File::options()
+        .write(true)
+        .open(&oldest)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+
+    kept.extend(logged_by_runs(directory.path(), 1));
+
+    let mut left = logs_in(directory.path());
+    left.sort();
+    kept.sort();
+    assert_eq!(left, kept);
 }
 
 #[test]
@@ -166,59 +204,59 @@ async fn output_captured_while_converging_an_entry_reaches_the_log_prefixed_with
     );
 }
 
-fn watched_for_silence(report: &RunReport, entry: &Entry) -> bool {
-    report
-        .shared
-        .listening()
-        .contains_key(&Speaker::Entry(entry.clone()))
-}
-
 #[tokio::test]
-async fn an_entry_waiting_for_its_lane_is_not_watched_for_silence() {
+async fn an_entry_waiting_for_its_lane_is_not_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
 
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_its_lane(&stop_gate());
+    time.advance(SILENCE_THRESHOLD);
 
-    assert!(!watched_for_silence(&report, &stop_gate()));
+    assert_eq!(named_as_silent(&report), Vec::<String>::new());
 }
 
 #[tokio::test]
-async fn an_entry_waiting_for_elevation_is_not_watched_for_silence() {
+async fn an_entry_waiting_for_elevation_is_not_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
 
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_elevation(&stop_gate(), "os error 1314");
+    time.advance(SILENCE_THRESHOLD);
 
-    assert!(!watched_for_silence(&report, &stop_gate()));
+    assert_eq!(named_as_silent(&report), Vec::<String>::new());
 }
 
 #[tokio::test]
-async fn an_entry_resumed_once_its_lane_reaches_it_is_watched_for_silence_again() {
+async fn an_entry_that_goes_quiet_after_its_lane_reached_it_is_named_as_silent() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, time) = timed_report(directory.path());
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_its_lane(&stop_gate());
 
-    let watched = report
+    let silent = report
         .resuming(&stop_gate(), async {
-            watched_for_silence(&report, &stop_gate())
+            time.advance(SILENCE_THRESHOLD);
+            named_as_silent(&report)
         })
         .await;
 
-    assert!(watched);
+    assert_eq!(silent, vec![stop_gate().to_string()]);
 }
 
-fn shown_status(report: &RunReport, entry: &Entry) -> Option<entries::EntryStatus> {
-    entries::tests::status_of(&report.shared.presenting(), entry, Instant::now())
+fn shown_status(report: &RunReport<FakeClock>, entry: &Entry) -> Option<entries::EntryStatus> {
+    entries::tests::status_of(
+        &report.shared.presenting(),
+        entry,
+        report.shared.clock.instant(),
+    )
 }
 
 #[tokio::test]
 async fn an_entry_refused_for_elevation_is_shown_waiting_for_elevation() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, _) = timed_report(directory.path());
 
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_elevation(&stop_gate(), "os error 1314");
@@ -232,7 +270,7 @@ async fn an_entry_refused_for_elevation_is_shown_waiting_for_elevation() {
 #[tokio::test]
 async fn an_entry_fetched_ahead_of_its_lane_is_shown_waiting_for_its_lane() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, _) = timed_report(directory.path());
 
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_its_lane(&stop_gate());
@@ -246,7 +284,7 @@ async fn an_entry_fetched_ahead_of_its_lane_is_shown_waiting_for_its_lane() {
 #[tokio::test]
 async fn an_entry_resumed_once_its_lane_reaches_it_is_shown_running_again() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let (report, _) = timed_report(directory.path());
     report.converging(&stop_gate(), async {}).await;
     report.awaiting_its_lane(&stop_gate());
 
