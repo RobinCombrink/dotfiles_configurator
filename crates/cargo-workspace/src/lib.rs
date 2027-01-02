@@ -22,8 +22,7 @@ pub use closure::{Build, Kind, Reached, Test};
 pub use directory::MemberDirectory;
 #[cfg(feature = "at-commit")]
 pub use fingerprint::{
-    Fingerprint, FingerprintDifference, PinnedFault, PinnedPackage, PinnedRepositories,
-    PinnedSource,
+    Fingerprint, FingerprintDifference, PinnedPackage, PinnedRepositories, PinnedSource,
 };
 pub use lock::{LockClosure, Locked, LockedDependency, LockedPackage};
 pub use member::{

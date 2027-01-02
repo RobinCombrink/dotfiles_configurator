@@ -86,18 +86,42 @@ impl Files for Disk {
 }
 
 #[cfg(feature = "at-commit")]
-pub struct Listed<'tree, 'repository> {
-    tree: &'tree git_reading::Tree<'repository>,
+pub trait CommitFiles {
+    fn tree_id(&self) -> git_reading::TreeId;
+
+    fn entries(&self) -> Result<BTreeMap<Vec<u8>, git_reading::Entry>, git_reading::Unreadable>;
+
+    fn content_at(&self, path: &str) -> Result<Option<Vec<u8>>, git_reading::Unreadable>;
+}
+
+#[cfg(feature = "at-commit")]
+impl CommitFiles for git_reading::Tree<'_> {
+    fn tree_id(&self) -> git_reading::TreeId {
+        self.id()
+    }
+
+    fn entries(&self) -> Result<BTreeMap<Vec<u8>, git_reading::Entry>, git_reading::Unreadable> {
+        self.raw_entries()
+    }
+
+    fn content_at(&self, path: &str) -> Result<Option<Vec<u8>>, git_reading::Unreadable> {
+        self.blob(path)
+    }
+}
+
+#[cfg(feature = "at-commit")]
+pub struct Listed<'commit, Committed> {
+    files: &'commit Committed,
     directories: BTreeMap<String, Listing>,
     subtrees: BTreeMap<MemberDirectory, git_reading::TreeId>,
 }
 
 #[cfg(feature = "at-commit")]
-impl<'tree, 'repository> Listed<'tree, 'repository> {
-    pub fn of(tree: &'tree git_reading::Tree<'repository>) -> Result<Self, Fault> {
+impl<'commit, Committed: CommitFiles> Listed<'commit, Committed> {
+    pub fn of(files: &'commit Committed) -> Result<Self, Fault> {
         use git_reading::Entry;
 
-        let entries = tree.raw_entries().map_err(Fault::Git)?;
+        let entries = files.entries().map_err(Fault::Git)?;
         let holds_a_file = |path: &[u8]| {
             entries.get(path).is_some_and(|entry| match entry {
                 Entry::Blob(_) | Entry::ExecutableBlob(_) | Entry::Symlink(_) => true,
@@ -105,7 +129,7 @@ impl<'tree, 'repository> Listed<'tree, 'repository> {
             })
         };
         let mut directories = BTreeMap::from([(String::new(), Listing::default())]);
-        let mut subtrees = BTreeMap::from([(MemberDirectory::root(), tree.id())]);
+        let mut subtrees = BTreeMap::from([(MemberDirectory::root(), files.tree_id())]);
         for (raw, entry) in &entries {
             let Ok(path) = std::str::from_utf8(raw) else {
                 if let Some((parent, name)) = undecodable_in_its_directory(raw) {
@@ -140,7 +164,7 @@ impl<'tree, 'repository> Listed<'tree, 'repository> {
                 .insert(name.to_owned(), kind);
         }
         Ok(Self {
-            tree,
+            files,
             directories,
             subtrees,
         })
@@ -152,9 +176,9 @@ impl<'tree, 'repository> Listed<'tree, 'repository> {
 }
 
 #[cfg(feature = "at-commit")]
-impl Files for Listed<'_, '_> {
+impl<Committed: CommitFiles> Files for Listed<'_, Committed> {
     fn read(&self, path: &str) -> Result<Option<Vec<u8>>, Fault> {
-        self.tree.blob(path).map_err(Fault::Git)
+        self.files.content_at(path).map_err(Fault::Git)
     }
 
     fn entries_in(&self, directory: &MemberDirectory) -> Result<Option<Listing>, Fault> {

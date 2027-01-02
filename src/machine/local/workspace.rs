@@ -115,7 +115,17 @@ fn installed_members_among<'workspace, Carried>(
         .ok_or_else(|| WorkspaceReadFailure::NoLock {
             commit: commit.clone(),
         })?;
-    let pinned = PinnedRepositories::read_by(|commit| fetched_by_cargo(cargo_home, commit));
+    let pinned = PinnedRepositories::read_by(|commit| {
+        let Some(repository) = fetched_by_cargo(cargo_home, commit)? else {
+            return Ok(None);
+        };
+        pinned_in(&repository, commit).map_err(|error| {
+            DatabaseFaults(vec![DatabaseFault::Unreadable {
+                database: repository.git_directory().to_path_buf(),
+                error,
+            }])
+        })
+    });
 
     let installed = members
         .into_iter()
@@ -196,6 +206,16 @@ fn fetched_by_cargo(
     match faults.is_empty() {
         true => Ok(None),
         false => Err(DatabaseFaults(faults)),
+    }
+}
+
+fn pinned_in(
+    repository: &Repository,
+    commit: &Commit,
+) -> Result<Option<Workspace<AtCommit>>, Unreadable> {
+    match repository.tree(commit)? {
+        Some(tree) => Workspace::unless_refused(&tree),
+        None => Ok(None),
     }
 }
 

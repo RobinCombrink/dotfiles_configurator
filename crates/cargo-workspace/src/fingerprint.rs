@@ -1,13 +1,13 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
 
 use cargo_names::PackageName;
 use git_names::Commit;
-use git_reading::{Repository, TreeId, Unreadable};
+use git_reading::{TreeId, Unreadable};
 
 use crate::closure::{Build, Reached};
+use crate::files::CommitFiles;
 use crate::lock::{LockClosure, Locked, LockedPackage};
 use crate::member::{Binding, Member};
 use crate::refusal::{Fault, LoadRefusal};
@@ -79,26 +79,14 @@ impl fmt::Display for FingerprintDifference {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum PinnedFault<E> {
-    #[error("{0}")]
-    Unfound(#[source] E),
-    #[error("{}: {error}", repository.display())]
-    Unreadable {
-        repository: PathBuf,
-        #[source]
-        error: Unreadable,
-    },
-}
+type Loaded<E> = Result<Option<Workspace<AtCommit>>, E>;
 
-type Loaded<E> = Result<Option<Workspace<AtCommit>>, PinnedFault<E>>;
-
-pub struct PinnedRepositories<Read, E = Unreadable> {
+pub struct PinnedRepositories<Read, E> {
     read: Read,
     loaded: RefCell<BTreeMap<Commit, Loaded<E>>>,
 }
 
-impl<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>> PinnedRepositories<Read, E> {
+impl<E, Read: Fn(&Commit) -> Loaded<E>> PinnedRepositories<Read, E> {
     pub fn read_by(read: Read) -> Self {
         Self {
             read,
@@ -106,7 +94,7 @@ impl<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>> PinnedRepositories<R
         }
     }
 
-    pub fn into_faults(self) -> impl Iterator<Item = (Commit, PinnedFault<E>)> {
+    pub fn into_faults(self) -> impl Iterator<Item = (Commit, E)> {
         self.loaded
             .into_inner()
             .into_iter()
@@ -117,7 +105,7 @@ impl<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>> PinnedRepositories<R
         let mut loaded = self.loaded.borrow_mut();
         let workspace = loaded
             .entry(commit.clone())
-            .or_insert_with(|| self.workspace_at(commit));
+            .or_insert_with(|| (self.read)(commit));
         let held = match workspace {
             Ok(Some(workspace)) => workspace
                 .member(package)
@@ -138,31 +126,23 @@ impl<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>> PinnedRepositories<R
             dependency_subtrees: built.dependency_subtrees,
         }
     }
+}
 
-    fn workspace_at(&self, commit: &Commit) -> Loaded<E> {
-        let Some(repository) = (self.read)(commit).map_err(PinnedFault::Unfound)? else {
-            return Ok(None);
-        };
-        let unreadable = |error| PinnedFault::Unreadable {
-            repository: repository.git_directory().to_path_buf(),
-            error,
-        };
-        let Some(tree) = repository.tree(commit).map_err(unreadable)? else {
-            return Ok(None);
-        };
-        match Workspace::load(&tree) {
+impl Workspace<AtCommit> {
+    pub fn unless_refused(files: &impl CommitFiles) -> Result<Option<Self>, Unreadable> {
+        match Workspace::load(files) {
             Ok(workspace) => Ok(Some(workspace)),
             Err(LoadRefusal::ManifestUnreadable {
                 fault: Fault::Git(error),
                 ..
-            }) => Err(unreadable(error)),
+            }) => Err(error),
             Err(_) => Ok(None),
         }
     }
 }
 
 impl Locked<'_, AtCommit> {
-    pub fn fingerprint_of<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>>(
+    pub fn fingerprint_of<E, Read: Fn(&Commit) -> Loaded<E>>(
         &self,
         member: &Member,
         pinned: &PinnedRepositories<Read, E>,

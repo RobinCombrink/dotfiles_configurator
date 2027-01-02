@@ -268,7 +268,7 @@ fn every_generated_workspace_loads_as_cargo_reads_it_or_is_refused_as_cargo_refu
         let fixture = a_workspace(&mut seeding);
 
         let differences: Vec<Difference> = fixture
-            .differences_from_cargo_at("")
+            .differences_from_cargo()
             .into_iter()
             .filter(|difference| {
                 !matches!(difference, Difference::RefusedOnlyByModel(_))

@@ -4,11 +4,20 @@ use std::path::Path;
 use git_reading::{Repository, TreeId};
 use seeding::Seeding;
 
-use crate::seeders::{Fixture, named, package, root_cargo_locates_from};
+use crate::seeders::{Committed, Fixture, Written, named, package};
 use crate::{
     AtCommit, EDITION, Fault, LoadRefusal, MemberDirectory, UnsupportedLayout, WorkingTree,
     Workspace,
 };
+
+pub(crate) const LOCATED: [(Written, &str); 3] = [
+    (a_workspace_excluding_a_package, "alone"),
+    (a_globbing_workspace_excluding_a_package, "tools/parked"),
+    (
+        a_package_beneath_a_listed_member_an_exclusion_covers,
+        "vendor/gate/macros",
+    ),
+];
 
 #[test]
 fn the_root_containing_a_member_is_the_nearest_manifest_declaring_a_workspace() {
@@ -74,36 +83,28 @@ fn an_ancestor_naming_its_workspace_is_refused_as_an_unsupported_layout() {
     );
 }
 
-#[test]
-fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_workspace_excluding_a_package(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"gate\"]\nexclude = [\"alone\"]\n",
         )
-        .package("gate", &package(&mut seeding, "gate"))
-        .package("alone", &package(&mut seeding, "alone"));
+        .package("gate", &package(seeding, "gate"))
+        .package("alone", &package(seeding, "alone"))
+}
+
+#[test]
+fn a_package_its_nearest_workspace_excludes_is_its_own_root() {
+    let fixture = a_workspace_excluding_a_package(&mut seeding::seeding!());
 
     let found = WorkingTree::containing(&fixture.path().join("alone/src")).expect("a root");
 
     assert_eq!(found.root(), fixture.path().join("alone"));
-    assert_eq!(
-        found.root(),
-        root_cargo_locates_from(&fixture.path().join("alone"))
-    );
 }
 
 #[test]
 fn a_path_climbing_back_into_an_excluded_package_finds_the_package_as_its_root() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding(
-            "Cargo.toml",
-            "[workspace]\nmembers = [\"gate\"]\nexclude = [\"alone\"]\n",
-        )
-        .package("gate", &package(&mut seeding, "gate"))
-        .package("alone", &package(&mut seeding, "alone"));
+    let fixture = a_workspace_excluding_a_package(&mut seeding::seeding!());
 
     let found = WorkingTree::containing(&fixture.path().join("alone/src/../src")).expect("a root");
 
@@ -122,25 +123,29 @@ fn an_undecodable_name() -> OsString {
     OsString::from_wide(&[0x67, 0xD800, 0x65])
 }
 
-fn the_root_cargo_locates_from(relative: &str) -> bool {
-    let here = std::env::current_dir().expect("a current directory");
+#[track_caller]
+fn is_held_by_the_workspace_of_this_crate(relative: &str) {
     let found = WorkingTree::containing(Path::new(relative)).expect("a root is found");
-    found.root() == root_cargo_locates_from(&here.join(relative))
+
+    assert_eq!(
+        Some(found.root()),
+        Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)
+    );
 }
 
 #[test]
-fn the_current_directory_spelled_as_a_dot_is_held_by_the_root_cargo_locates() {
-    assert!(the_root_cargo_locates_from("."));
+fn the_current_directory_spelled_as_a_dot_is_held_by_its_workspace() {
+    is_held_by_the_workspace_of_this_crate(".");
 }
 
 #[test]
-fn a_relative_path_that_cancels_out_is_held_by_the_root_cargo_locates() {
-    assert!(the_root_cargo_locates_from("src/.."));
+fn a_relative_path_that_cancels_out_is_held_by_its_workspace() {
+    is_held_by_the_workspace_of_this_crate("src/..");
 }
 
 #[test]
-fn a_relative_path_climbing_to_a_sibling_package_is_held_by_the_root_cargo_locates() {
-    assert!(the_root_cargo_locates_from("../cargo-names"));
+fn a_relative_path_climbing_to_a_sibling_package_is_held_by_its_workspace() {
+    is_held_by_the_workspace_of_this_crate("../cargo-names");
 }
 
 #[test]
@@ -190,30 +195,27 @@ fn a_package_whose_path_does_not_decode_beneath_an_excluding_workspace_is_unread
     );
 }
 
-#[test]
-fn a_package_a_globbing_workspace_excludes_is_its_own_root() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_globbing_workspace_excluding_a_package(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/parked\"]\n",
         )
-        .package("tools/gate", &package(&mut seeding, "gate"))
-        .package("tools/parked", &package(&mut seeding, "parked"));
+        .package("tools/gate", &package(seeding, "gate"))
+        .package("tools/parked", &package(seeding, "parked"))
+}
+
+#[test]
+fn a_package_a_globbing_workspace_excludes_is_its_own_root() {
+    let fixture = a_globbing_workspace_excluding_a_package(&mut seeding::seeding!());
 
     let found = WorkingTree::containing(&fixture.path().join("tools/parked")).expect("a root");
 
     assert_eq!(found.root(), fixture.path().join("tools/parked"));
-    assert_eq!(
-        found.root(),
-        root_cargo_locates_from(&fixture.path().join("tools/parked"))
-    );
 }
 
-#[test]
-fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusion_covers_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_package_beneath_a_listed_member_an_exclusion_covers(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"vendor/gate\"]\nexclude = [\"vendor\"]\n",
@@ -222,19 +224,20 @@ fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusio
             "vendor/gate",
             &format!(
                 "{}[dependencies]\nmacros = {{ path = \"macros\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
-        .package("vendor/gate/macros", &package(&mut seeding, "macros"));
+        .package("vendor/gate/macros", &package(seeding, "macros"))
+}
+
+#[test]
+fn a_package_beneath_a_listed_member_is_held_by_the_workspace_though_an_exclusion_covers_it() {
+    let fixture = a_package_beneath_a_listed_member_an_exclusion_covers(&mut seeding::seeding!());
 
     let found =
         WorkingTree::containing(&fixture.path().join("vendor/gate/macros")).expect("a root");
 
     assert_eq!(found.root(), fixture.path());
-    assert_eq!(
-        found.root(),
-        root_cargo_locates_from(&fixture.path().join("vendor/gate/macros"))
-    );
 }
 
 #[test]
@@ -298,44 +301,17 @@ fn a_workspace_at_a_commit_is_read_from_its_tree_not_the_working_tree() {
     );
 }
 
-#[track_caller]
-fn stage_undecodable(top: &Path, path: &[u8], held_at: &str) {
-    let blob = git_seeding::git(top, &["rev-parse", &format!(":{held_at}")]);
-    let mut listing = format!("100644 {blob}\t").into_bytes();
-    listing.extend_from_slice(path);
-    listing.push(0);
-    child_answer::ask_feeding(
-        child_answer::git_environment::git_command()
-            .arg("-C")
-            .arg(top)
-            .args(["update-index", "-z", "--index-info"]),
-        &listing,
-    )
-    .expect("git is on PATH")
-    .required()
-    .expect("git stages the path");
-}
-
 fn loaded_holding_undecodable(
     seeding: &mut Seeding,
     path: &[u8],
-    held_at: &str,
 ) -> Result<Vec<String>, LoadRefusal> {
-    let repository = git_seeding::a_committed_repository(seeding);
-    let top = repository.path();
-    written(top, "Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n");
-    written(top, "tools/gate/Cargo.toml", &package(seeding, "gate"));
-    written(top, "tools/gate/src/bin/sweep.rs", "fn main() {}\n");
-    git_seeding::git(top, &["add", "--all"]);
-    stage_undecodable(top, path, held_at);
-    git_seeding::git(top, &["commit", "--quiet", "--message", "a workspace"]);
-    let opened = Repository::open(top).expect("a repository");
-    let tree = opened
-        .tree(&git_seeding::head_of(top))
-        .expect("it reads")
-        .expect("a tree");
+    let committed = Committed::default()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .holding("tools/gate/Cargo.toml", &package(seeding, "gate"))
+        .holding("tools/gate/src/bin/sweep.rs", "fn main() {}\n")
+        .holding(path, "");
 
-    Workspace::load(&tree).map(|workspace| {
+    Workspace::load(&committed).map(|workspace| {
         workspace
             .members()
             .flat_map(|member| member.binaries())
@@ -355,7 +331,7 @@ fn a_commit_holding_a_name_that_does_not_decode_loads_where_no_crate_needs_it() 
     ];
 
     let binaries = unneeded.map(|path| {
-        loaded_holding_undecodable(&mut seeding, path, "tools/gate/src/bin/sweep.rs")
+        loaded_holding_undecodable(&mut seeding, path)
             .unwrap_or_else(|refusal| panic!("{}: {refusal}", path.escape_ascii()))
     });
 
@@ -364,12 +340,8 @@ fn a_commit_holding_a_name_that_does_not_decode_loads_where_no_crate_needs_it() 
 
 #[test]
 fn a_crate_directory_under_a_member_glob_at_a_commit_whose_name_does_not_decode_is_unreadable() {
-    let refusal = loaded_holding_undecodable(
-        &mut seeding::seeding!(),
-        b"tools/caf\xe9/Cargo.toml",
-        "tools/gate/Cargo.toml",
-    )
-    .expect_err("the crate has no name to list");
+    let refusal = loaded_holding_undecodable(&mut seeding::seeding!(), b"tools/caf\xe9/Cargo.toml")
+        .expect_err("the crate has no name to list");
 
     let LoadRefusal::ManifestUnreadable {
         manifest,

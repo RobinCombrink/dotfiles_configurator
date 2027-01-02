@@ -136,4 +136,4 @@ impl Workspace<crate::AtCommit> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

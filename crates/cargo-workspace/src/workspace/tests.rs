@@ -5,11 +5,28 @@ use seeding::Seeding;
 
 use crate::files::{Disk, Files, Listing, Undecodable};
 use crate::loading::load;
-use crate::seeders::{Fixture, locked, named, package, package_with};
+use crate::seeders::{Fixture, Written, locked, named, package, package_with};
 use crate::{
     Build, DependencyKind, EDITION, Fault, LoadRefusal, LockRefusal, Member, MemberDirectory,
-    Reached, Resolver, TargetSource, Test, UnsupportedLayout, WorkingTree, Workspace,
+    Reached, Resolver, TargetSource, Test, UnsupportedLayout,
 };
+
+pub(crate) const WRITTEN: [Written; 14] = [
+    a_glob_excluding_one_of_three_directories,
+    a_glob_excluding_all_but_one_package,
+    a_virtual_root_stating_no_resolver,
+    an_outside_package_inheriting_from_a_workspace_of_another_edition,
+    targets_whose_files_lie_outside_the_root,
+    a_build_dependency_table_spelled_with_an_underscore,
+    a_platform_table_spelled_with_an_underscore,
+    a_dependency_table_spelled_both_ways,
+    a_library_crate_type_spelled_with_an_underscore,
+    a_path_dependency_beneath_a_listed_member_an_exclusion_holds,
+    a_path_dependency_an_exclusion_holds_beneath_a_glob,
+    a_root_excluding_itself,
+    a_vendored_package_whose_dev_dependency_is_absent,
+    a_vendored_package_whose_dev_dependency_climbs_out,
+];
 
 fn directories(reached: &[Reached<'_>]) -> Vec<String> {
     reached
@@ -35,28 +52,51 @@ fn a_lone_package_loads_as_a_workspace_of_one() {
     );
 }
 
-#[test]
-fn a_member_glob_admits_every_directory_beneath_it_but_the_excluded_ones() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn directories_of_the_members(fixture: &Fixture) -> Vec<String> {
+    fixture
+        .workspace()
+        .members()
+        .map(|member| member.directory().as_str().to_owned())
+        .collect()
+}
+
+fn a_glob_excluding_one_of_three_directories(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\"tools/parked\"]\n",
         )
-        .package("tools/gate", &package(&mut seeding, "gate"))
-        .package("tools/ledger", &package(&mut seeding, "ledger"))
-        .package("tools/parked", &package(&mut seeding, "parked"))
-        .holding("tools/README.md", "");
+        .package("tools/gate", &package(seeding, "gate"))
+        .package("tools/ledger", &package(seeding, "ledger"))
+        .package("tools/parked", &package(seeding, "parked"))
+        .holding("tools/README.md", "")
+}
 
-    let workspace = fixture.workspace();
+#[test]
+fn a_member_glob_admits_every_directory_beneath_it_but_the_excluded_ones() {
+    let fixture = a_glob_excluding_one_of_three_directories(&mut seeding::seeding!());
 
     assert_eq!(
-        workspace
-            .members()
-            .map(|member| member.directory().as_str().to_owned())
-            .collect::<BTreeSet<_>>(),
-        BTreeSet::from(["tools/gate".to_owned(), "tools/ledger".to_owned()])
+        directories_of_the_members(&fixture),
+        ["tools/gate", "tools/ledger"]
     );
+}
+
+fn a_glob_excluding_all_but_one_package(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"crates/vendored\"]\n",
+        )
+        .package("crates/gate", &package(seeding, "gate"))
+        .package("crates/vendored", &package(seeding, "vendored"))
+}
+
+#[test]
+fn a_package_an_exclusion_names_beneath_a_member_glob_is_no_member() {
+    let fixture = a_glob_excluding_all_but_one_package(&mut seeding::seeding!());
+
+    assert_eq!(directories_of_the_members(&fixture), ["crates/gate"]);
 }
 
 #[test]
@@ -79,27 +119,14 @@ fn a_path_dependency_beneath_the_root_becomes_a_member_unlisted() {
 }
 
 #[test]
-fn an_untracked_directory_is_a_member_of_the_working_tree() {
+fn a_directory_git_is_told_to_ignore_is_a_member_of_the_working_tree() {
     let mut seeding = seeding::seeding!();
-    let repository = git_seeding::a_committed_repository(&mut seeding);
-    let fixture_root = repository.path();
-    std::fs::write(
-        fixture_root.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"tools/*\"]\n",
-    )
-    .expect("a manifest");
-    std::fs::create_dir_all(fixture_root.join("tools/gate/src")).expect("a directory");
-    std::fs::write(
-        fixture_root.join("tools/gate/Cargo.toml"),
-        package(&mut seeding, "gate"),
-    )
-    .expect("one");
-    std::fs::write(fixture_root.join("tools/gate/src/lib.rs"), "").expect("a library");
+    let fixture = Fixture::new()
+        .holding(".gitignore", "/tools/\n")
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/gate", &package(&mut seeding, "gate"));
 
-    let workspace = crate::Workspace::load(crate::WorkingTree::at(fixture_root))
-        .expect("the working tree loads");
-
-    assert!(workspace.member(&named("gate")).is_some());
+    assert_eq!(directories_of_the_members(&fixture), ["tools/gate"]);
 }
 
 #[test]
@@ -180,15 +207,18 @@ fn a_gate_depending_on_each_kind(seeding: &mut Seeding) -> Fixture {
         .package("tools/vendored/under", &package(seeding, "under"))
 }
 
-#[test]
-fn a_build_closure_reaches_normal_and_build_dependencies_but_no_dev_dependency() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_depending_on_each_kind(&mut seeding);
+fn directories_the_gate_builds_on(fixture: &Fixture) -> Vec<String> {
     let workspace = fixture.workspace();
     let gate = workspace.member(&named("gate")).expect("the gate");
+    directories(&workspace.closure::<Build>(gate))
+}
+
+#[test]
+fn a_build_closure_reaches_normal_and_build_dependencies_but_no_dev_dependency() {
+    let fixture = a_gate_depending_on_each_kind(&mut seeding::seeding!());
 
     assert_eq!(
-        directories(&workspace.closure::<Build>(gate)),
+        directories_the_gate_builds_on(&fixture),
         ["tools/shared", "tools/vendored", "tools/vendored/under"]
     );
 }
@@ -437,15 +467,17 @@ fn resolver_of_the_gate(fixture: &Fixture) -> Resolver {
         .resolver()
 }
 
+fn a_virtual_root_stating_no_resolver(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
+        .package("tools/gate", &package(seeding, "gate"))
+}
+
 #[test]
 fn a_virtual_root_stating_no_resolver_binds_every_member_to_resolver_one() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
-        .holding("Cargo.toml", "[workspace]\nmembers = [\"tools/*\"]\n")
-        .package("tools/gate", &package(&mut seeding, "gate"));
+    let fixture = a_virtual_root_stating_no_resolver(&mut seeding::seeding!());
 
     assert_eq!(resolver_of_the_gate(&fixture), Resolver::V1);
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
 #[test]
@@ -899,9 +931,8 @@ fn a_package_inheriting_another_edition_spelling_a_table_with_an_underscore_is_r
     ));
 }
 
-#[test]
-fn an_outside_package_inheriting_from_a_workspace_whose_own_package_is_of_another_edition_loads() {
-    let fixture = Fixture::new()
+fn an_outside_package_inheriting_from_a_workspace_of_another_edition(_: &mut Seeding) -> Fixture {
+    Fixture::new()
         .package(
             "",
             &format!(
@@ -917,10 +948,15 @@ fn an_outside_package_inheriting_from_a_workspace_whose_own_package_is_of_anothe
         .package(
             "suite/inner",
             "[package]\nname = \"inner\"\nedition.workspace = true\n",
-        );
+        )
+}
 
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    assert!(fixture.workspace().member(&named("gate")).is_some());
+#[test]
+fn an_outside_package_inheriting_from_a_workspace_whose_own_package_is_of_another_edition_loads() {
+    let fixture =
+        an_outside_package_inheriting_from_a_workspace_of_another_edition(&mut seeding::seeding!());
+
+    assert_eq!(directories_the_gate_builds_on(&fixture), ["suite/inner"]);
 }
 
 #[test]
@@ -1136,24 +1172,27 @@ fn a_file_a_member_glob_walks_whose_name_does_not_decode_is_passed_over() {
     );
 }
 
-#[test]
-fn a_target_whose_file_lies_outside_the_root_is_held_as_outside() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn targets_whose_files_lie_outside_the_root(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding("ws/Cargo.toml", "[workspace]\nmembers = [\"gate\"]\n")
         .package(
             "ws/gate",
             &format!(
                 "{}build = \"../../shared/build.rs\"\n\n[lib]\npath = \"../../shared/lib.rs\"\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
         .holding("shared/lib.rs", "")
-        .holding("shared/build.rs", "fn main() {}");
+        .holding("shared/build.rs", "fn main() {}")
+        .rooted_at("ws")
+}
 
-    let workspace = Workspace::load(WorkingTree::at(&fixture.path().join("ws"))).expect("it loads");
+#[test]
+fn a_target_whose_file_lies_outside_the_root_is_held_as_outside() {
+    let fixture = targets_whose_files_lie_outside_the_root(&mut seeding::seeding!());
 
-    assert_eq!(fixture.differences_from_cargo_at("ws"), []);
+    let workspace = fixture.workspace();
+
     let gate = workspace.member(&named("gate")).expect("the gate");
     assert_eq!(
         gate.targets()
@@ -1175,59 +1214,62 @@ fn a_gate_spelling(seeding: &mut Seeding, rest: &str) -> Fixture {
         .package("fixtures", &package(seeding, "fixtures"))
 }
 
+fn a_build_dependency_table_spelled_with_an_underscore(seeding: &mut Seeding) -> Fixture {
+    a_gate_spelling(
+        seeding,
+        "\n[build_dependencies]\nshared = { path = \"shared\" }\n",
+    )
+}
+
 #[test]
 fn a_dependency_table_spelled_with_an_underscore_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_spelling(
-        &mut seeding,
-        "\n[build_dependencies]\nshared = { path = \"shared\" }\n",
-    );
+    let fixture = a_build_dependency_table_spelled_with_an_underscore(&mut seeding::seeding!());
 
     assert!(fixture.refused_as_unparsable());
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+fn a_platform_table_spelled_with_an_underscore(seeding: &mut Seeding) -> Fixture {
+    a_gate_spelling(
+        seeding,
+        "\n[target.'cfg(unix)'.dev_dependencies]\nfixtures = { path = \"fixtures\" }\n",
+    )
 }
 
 #[test]
 fn a_platform_dependency_table_spelled_with_an_underscore_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_spelling(
-        &mut seeding,
-        "\n[target.'cfg(unix)'.dev_dependencies]\nfixtures = { path = \"fixtures\" }\n",
-    );
+    let fixture = a_platform_table_spelled_with_an_underscore(&mut seeding::seeding!());
 
     assert!(fixture.refused_as_unparsable());
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+fn a_dependency_table_spelled_both_ways(seeding: &mut Seeding) -> Fixture {
+    a_gate_spelling(
+        seeding,
+        "\n[dev-dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
+         [dev_dependencies]\nshared = { path = \"shared\" }\n",
+    )
 }
 
 #[test]
 fn a_dependency_table_spelled_both_ways_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_spelling(
-        &mut seeding,
-        "\n[dev-dependencies]\nfixtures = { path = \"fixtures\" }\n\n\
-         [dev_dependencies]\nshared = { path = \"shared\" }\n",
-    );
+    let fixture = a_dependency_table_spelled_both_ways(&mut seeding::seeding!());
 
     assert!(fixture.refused_as_unparsable());
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+}
+
+fn a_library_crate_type_spelled_with_an_underscore(seeding: &mut Seeding) -> Fixture {
+    a_gate_spelling(seeding, "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n")
 }
 
 #[test]
 fn a_library_crate_type_spelled_with_an_underscore_is_refused() {
-    let mut seeding = seeding::seeding!();
-    let fixture = a_gate_spelling(
-        &mut seeding,
-        "\n[lib]\ncrate_type = [\"rlib\", \"cdylib\"]\n",
-    );
+    let fixture = a_library_crate_type_spelled_with_an_underscore(&mut seeding::seeding!());
 
     assert!(fixture.refused_as_unparsable());
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
 }
 
-#[test]
-fn a_path_dependency_beneath_a_listed_member_is_a_member_though_an_exclusion_holds_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_path_dependency_beneath_a_listed_member_an_exclusion_holds(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"vendor/gate\"]\nexclude = [\"vendor\"]\n",
@@ -1236,22 +1278,26 @@ fn a_path_dependency_beneath_a_listed_member_is_a_member_though_an_exclusion_hol
             "vendor/gate",
             &format!(
                 "{}[dependencies]\nmacros = {{ path = \"macros\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
-        .package("vendor/gate/macros", &package(&mut seeding, "macros"))
-        .package("vendor/other", &package(&mut seeding, "other"));
-
-    let workspace = fixture.workspace();
-
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    assert!(workspace.member(&named("macros")).is_some());
+        .package("vendor/gate/macros", &package(seeding, "macros"))
+        .package("vendor/other", &package(seeding, "other"))
 }
 
 #[test]
-fn a_path_dependency_an_exclusion_holds_stays_outside_though_a_glob_lists_its_parent() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_path_dependency_beneath_a_listed_member_is_a_member_though_an_exclusion_holds_it() {
+    let fixture =
+        a_path_dependency_beneath_a_listed_member_an_exclusion_holds(&mut seeding::seeding!());
+
+    assert_eq!(
+        directories_of_the_members(&fixture),
+        ["vendor/gate", "vendor/gate/macros"]
+    );
+}
+
+fn a_path_dependency_an_exclusion_holds_beneath_a_glob(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"vendor/*\"]\nexclude = [\"vendor/parked\"]\n",
@@ -1260,31 +1306,33 @@ fn a_path_dependency_an_exclusion_holds_stays_outside_though_a_glob_lists_its_pa
             "vendor/gate",
             &format!(
                 "{}[dependencies]\nparked = {{ path = \"../parked\" }}\n",
-                package(&mut seeding, "gate")
+                package(seeding, "gate")
             ),
         )
-        .package("vendor/parked", &package(&mut seeding, "parked"));
-
-    let workspace = fixture.workspace();
-
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    assert!(workspace.member(&named("parked")).is_none());
+        .package("vendor/parked", &package(seeding, "parked"))
 }
 
 #[test]
-fn excluding_the_root_itself_leaves_out_every_directory_a_glob_lists() {
-    let mut seeding = seeding::seeding!();
-    let fixture = Fixture::new()
+fn a_path_dependency_an_exclusion_holds_stays_outside_though_a_glob_lists_its_parent() {
+    let fixture = a_path_dependency_an_exclusion_holds_beneath_a_glob(&mut seeding::seeding!());
+
+    assert_eq!(directories_of_the_members(&fixture), ["vendor/gate"]);
+}
+
+fn a_root_excluding_itself(seeding: &mut Seeding) -> Fixture {
+    Fixture::new()
         .holding(
             "Cargo.toml",
             "[workspace]\nmembers = [\"tools/*\"]\nexclude = [\".\"]\n",
         )
-        .package("tools/gate", &package(&mut seeding, "gate"));
+        .package("tools/gate", &package(seeding, "gate"))
+}
 
-    let workspace = fixture.workspace();
+#[test]
+fn excluding_the_root_itself_leaves_out_every_directory_a_glob_lists() {
+    let fixture = a_root_excluding_itself(&mut seeding::seeding!());
 
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
-    assert_eq!(workspace.members().count(), 0);
+    assert_eq!(fixture.workspace().members().count(), 0);
 }
 
 fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(
@@ -1312,22 +1360,26 @@ fn a_gate_reaching_a_vendored_package_whose_dev_dependency_is(
         )
 }
 
+fn a_vendored_package_whose_dev_dependency_is_absent(seeding: &mut Seeding) -> Fixture {
+    a_gate_reaching_a_vendored_package_whose_dev_dependency_is(seeding, "../absent")
+}
+
+fn a_vendored_package_whose_dev_dependency_climbs_out(seeding: &mut Seeding) -> Fixture {
+    a_gate_reaching_a_vendored_package_whose_dev_dependency_is(seeding, "../../../beyond")
+}
+
 #[test]
 fn a_vendored_package_whose_dev_dependency_is_absent_loads_as_cargo_builds_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture =
-        a_gate_reaching_a_vendored_package_whose_dev_dependency_is(&mut seeding, "../absent");
+    let fixture = a_vendored_package_whose_dev_dependency_is_absent(&mut seeding::seeding!());
 
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(directories_the_gate_builds_on(&fixture), ["vendored/outer"]);
 }
 
 #[test]
 fn a_vendored_package_whose_dev_dependency_climbs_out_loads_as_cargo_builds_it() {
-    let mut seeding = seeding::seeding!();
-    let fixture =
-        a_gate_reaching_a_vendored_package_whose_dev_dependency_is(&mut seeding, "../../../beyond");
+    let fixture = a_vendored_package_whose_dev_dependency_climbs_out(&mut seeding::seeding!());
 
-    assert_eq!(fixture.differences_from_cargo_at(""), []);
+    assert_eq!(directories_the_gate_builds_on(&fixture), ["vendored/outer"]);
 }
 
 fn a_gate_reaching_a_nested_package_inheriting(

@@ -132,11 +132,11 @@ pub use at_commit::AtCommit;
 mod at_commit {
     use std::collections::BTreeMap;
 
-    use git_reading::{Tree, TreeId};
+    use git_reading::TreeId;
 
     use super::{Readable, Source, sealed};
     use crate::MemberDirectory;
-    use crate::files::Listed;
+    use crate::files::{CommitFiles, Listed};
     use crate::refusal::LoadRefusal;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,11 +148,11 @@ mod at_commit {
 
     impl Source for AtCommit {}
 
-    impl sealed::Sealed for &Tree<'_> {}
+    impl<Committed: CommitFiles> sealed::Sealed for &Committed {}
 
-    impl<'tree, 'repository> Readable for &'tree Tree<'repository> {
+    impl<'commit, Committed: CommitFiles> Readable for &'commit Committed {
         type Source = AtCommit;
-        type Files = Listed<'tree, 'repository>;
+        type Files = Listed<'commit, Committed>;
 
         fn opened(self) -> Result<Self::Files, LoadRefusal> {
             Listed::of(self).map_err(|fault| LoadRefusal::ManifestUnreadable {
@@ -170,4 +170,4 @@ mod at_commit {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

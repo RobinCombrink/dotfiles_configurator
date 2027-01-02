@@ -1,17 +1,16 @@
 use std::cell::Cell;
-use std::path::Path;
 
-use git_reading::Presence;
-use git_seeding::{a_commit, a_repository, git};
 use proptest::prelude::*;
-use seeding::Seeding;
-use tempfile::TempDir;
 
 use super::*;
-use crate::seeders::named;
+use crate::seeders::{Committed, Lost, named, unreadable};
 
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const SHARED: &str = "https://example.invalid/shared.git";
+
+fn commit(digit: char) -> Commit {
+    Commit::try_from(digit.to_string().repeat(40)).expect("a full commit")
+}
 
 fn manifest(name: &str, rest: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}")
@@ -31,56 +30,22 @@ fn entry(name: &str, version: &str, source: &str, dependencies: &[&str]) -> Stri
     )
 }
 
-fn committed(seeding: &mut Seeding, repository: &Path, files: &[(&str, &str)]) -> Commit {
-    for (file, content) in files {
-        let path = repository.join(file);
-        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
-        std::fs::write(path, content).expect("a file");
-        git(repository, &["add", "--", file]);
-    }
-    a_commit(seeding).empty().made_in(repository)
-}
+type Fetched = BTreeMap<Commit, Committed>;
 
-fn read_from(repository: &Path) -> impl Fn(&Commit) -> Result<Option<Repository>, Unreadable> {
-    |commit| {
-        let repository = Repository::open(repository)?;
-        let held = repository.presence(commit)? == Presence::Present;
-        Ok(held.then_some(repository))
+fn read_from(fetched: &Fetched) -> impl Fn(&Commit) -> Loaded<Unreadable> {
+    |commit| match fetched.get(commit) {
+        Some(files) => Workspace::unless_refused(files),
+        None => Ok(None),
     }
 }
 
-fn no_repository(_: &Commit) -> Result<Option<Repository>, Unreadable> {
-    Ok(None)
-}
-
 #[track_caller]
-fn fingerprint_reading(
-    workspace: &Path,
-    commit: &Commit,
-    member: &str,
-    read: impl Fn(&Commit) -> Result<Option<Repository>, Unreadable>,
-) -> Fingerprint {
-    fingerprint_through(
-        workspace,
-        commit,
-        member,
-        &PinnedRepositories::read_by(read),
-    )
-}
-
-#[track_caller]
-fn fingerprint_through<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>>(
-    workspace: &Path,
-    commit: &Commit,
+fn fingerprint_through<E, Read: Fn(&Commit) -> Loaded<E>>(
+    workspace: &Committed,
     member: &str,
     pinned: &PinnedRepositories<Read, E>,
 ) -> Fingerprint {
-    let repository = Repository::open(workspace).expect("the workspace opens");
-    let tree = repository
-        .tree(commit)
-        .expect("the store reads")
-        .expect("the commit is held");
-    let workspace = Workspace::load(&tree).expect("the workspace loads");
+    let workspace = workspace.workspace();
     let locked = workspace.locked().expect("the lock reads").expect("a lock");
     locked.fingerprint_of(
         workspace.member(&named(member)).expect("the member"),
@@ -88,8 +53,18 @@ fn fingerprint_through<E, Read: Fn(&Commit) -> Result<Option<Repository>, E>>(
     )
 }
 
-fn fingerprint(workspace: &Path, commit: &Commit, member: &str) -> Fingerprint {
-    fingerprint_reading(workspace, commit, member, no_repository)
+#[track_caller]
+fn fingerprint_reading(workspace: &Committed, member: &str, fetched: &Fetched) -> Fingerprint {
+    fingerprint_through(
+        workspace,
+        member,
+        &PinnedRepositories::read_by(read_from(fetched)),
+    )
+}
+
+#[track_caller]
+fn fingerprint(workspace: &Committed, member: &str) -> Fingerprint {
+    fingerprint_reading(workspace, member, &Fetched::new())
 }
 
 fn locking(left_pad: &str, pad_check: &str) -> String {
@@ -102,45 +77,32 @@ fn locking(left_pad: &str, pad_check: &str) -> String {
     .concat()
 }
 
-fn a_member_with_a_test_dependency(seeding: &mut Seeding) -> (TempDir, Commit) {
-    let workspace = a_repository(seeding);
-    let commit = committed(
-        seeding,
-        workspace.path(),
-        &[
-            ("Cargo.toml", "[workspace]\nmembers = [\"alpha\"]\n"),
-            (
-                "alpha/Cargo.toml",
-                &manifest(
-                    "alpha",
-                    "[dependencies]\nleft-pad = \"1\"\n[dev-dependencies]\npad-check = \"1\"\n",
-                ),
+fn a_member_with_a_test_dependency() -> Committed {
+    Committed::default()
+        .holding("Cargo.toml", "[workspace]\nmembers = [\"alpha\"]\n")
+        .holding(
+            "alpha/Cargo.toml",
+            &manifest(
+                "alpha",
+                "[dependencies]\nleft-pad = \"1\"\n[dev-dependencies]\npad-check = \"1\"\n",
             ),
-            ("alpha/src/main.rs", "fn main() {}\n"),
-            ("Cargo.lock", &locking("1.0.0", "1.0.0")),
-        ],
-    );
-    (workspace, commit)
+        )
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding("Cargo.lock", &locking("1.0.0", "1.0.0"))
 }
 
 #[test]
 fn a_version_only_tests_use_leaves_the_fingerprint_equal_and_one_a_build_uses_does_not() {
-    let mut seeding = seeding::seeding!();
-    let (workspace, before) = a_member_with_a_test_dependency(&mut seeding);
-    let at = workspace.path();
-    let tested = committed(
-        &mut seeding,
-        at,
-        &[("Cargo.lock", &locking("1.0.0", "1.0.1"))],
-    );
-    let built = committed(
-        &mut seeding,
-        at,
-        &[("Cargo.lock", &locking("1.0.1", "1.0.1"))],
-    );
+    let before = a_member_with_a_test_dependency();
+    let tested = before
+        .clone()
+        .holding("Cargo.lock", &locking("1.0.0", "1.0.1"));
+    let built = before
+        .clone()
+        .holding("Cargo.lock", &locking("1.0.1", "1.0.1"));
 
     let [before, tested, built] =
-        [before, tested, built].map(|commit| fingerprint(at, &commit, "alpha"));
+        [before, tested, built].map(|workspace| fingerprint(&workspace, "alpha"));
 
     assert_eq!(before, tested);
     assert_eq!(
@@ -153,16 +115,12 @@ fn a_version_only_tests_use_leaves_the_fingerprint_equal_and_one_a_build_uses_do
 
 #[test]
 fn a_members_own_change_is_a_difference_in_content_alone() {
-    let mut seeding = seeding::seeding!();
-    let (workspace, before) = a_member_with_a_test_dependency(&mut seeding);
-    let after = committed(
-        &mut seeding,
-        workspace.path(),
-        &[("alpha/src/main.rs", "fn main() { std::process::abort() }\n")],
-    );
+    let before = a_member_with_a_test_dependency();
+    let after = before
+        .clone()
+        .holding("alpha/src/main.rs", "fn main() { std::process::abort() }\n");
 
-    let [before, after] =
-        [before, after].map(|commit| fingerprint(workspace.path(), &commit, "alpha"));
+    let [before, after] = [before, after].map(|workspace| fingerprint(&workspace, "alpha"));
 
     assert_eq!(
         after.difference_from(&before),
@@ -170,50 +128,39 @@ fn a_members_own_change_is_a_difference_in_content_alone() {
     );
 }
 
-fn drifts_once_the_shared_requirement_moves(
-    seeding: &mut Seeding,
-    inheriting: &str,
-) -> Option<FingerprintDifference> {
-    let workspace = a_repository(seeding);
-    let at = workspace.path();
+fn drifts_once_the_shared_requirement_moves(inheriting: &str) -> Option<FingerprintDifference> {
     let root = |requirement: &str| {
         format!(
             "[workspace]\nmembers = [\"alpha\"]\n[workspace.dependencies]\n\
              left-pad = \"{requirement}\"\n"
         )
     };
-    let before = committed(
-        seeding,
-        at,
-        &[
-            ("Cargo.toml", &root("1")),
-            ("alpha/Cargo.toml", &manifest("alpha", inheriting)),
-            ("alpha/src/main.rs", "fn main() {}\n"),
-            ("Cargo.lock", &locking("1.0.0", "1.0.0")),
-        ],
-    );
-    let after = committed(seeding, at, &[("Cargo.toml", &root("1.0"))]);
-    let [before, after] = [before, after].map(|commit| fingerprint(at, &commit, "alpha"));
+    let before = Committed::default()
+        .holding("Cargo.toml", &root("1"))
+        .holding("alpha/Cargo.toml", &manifest("alpha", inheriting))
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding("Cargo.lock", &locking("1.0.0", "1.0.0"));
+    let after = before.clone().holding("Cargo.toml", &root("1.0"));
+
+    let [before, after] = [before, after].map(|workspace| fingerprint(&workspace, "alpha"));
     after.difference_from(&before)
 }
 
 #[test]
 fn a_requirement_only_tests_inherit_leaves_the_fingerprint_equal() {
-    let mut seeding = seeding::seeding!();
     let inheriting = [
         "[dev-dependencies]\nleft-pad.workspace = true\n",
         "[target.'cfg(unix)'.dev-dependencies]\nleft-pad.workspace = true\n",
     ];
 
-    let drifts = inheriting
-        .map(|inheriting| drifts_once_the_shared_requirement_moves(&mut seeding, inheriting));
-
-    assert_eq!(drifts, [None, None]);
+    assert_eq!(
+        inheriting.map(drifts_once_the_shared_requirement_moves),
+        [None, None]
+    );
 }
 
 #[test]
 fn a_requirement_a_build_inherits_is_part_of_the_fingerprint() {
-    let mut seeding = seeding::seeding!();
     let inheriting = [
         "[dependencies]\nleft-pad.workspace = true\n",
         "[build-dependencies]\nleft-pad.workspace = true\n",
@@ -221,10 +168,10 @@ fn a_requirement_a_build_inherits_is_part_of_the_fingerprint() {
         "[dependencies]\nleft-pad.workspace = true\n[dev-dependencies]\nleft-pad.workspace = true\n",
     ];
 
-    let drifts = inheriting
-        .map(|inheriting| drifts_once_the_shared_requirement_moves(&mut seeding, inheriting));
-
-    assert_eq!(drifts, [Some(FingerprintDifference::Dependencies); 4]);
+    assert_eq!(
+        inheriting.map(drifts_once_the_shared_requirement_moves),
+        [Some(FingerprintDifference::Dependencies); 4]
+    );
 }
 
 fn vendored_workspace(requirement: &str) -> String {
@@ -233,8 +180,7 @@ fn vendored_workspace(requirement: &str) -> String {
     )
 }
 
-fn a_member_reaching_an_outside_package(seeding: &mut Seeding) -> (TempDir, Commit) {
-    let workspace = a_repository(seeding);
+fn a_member_reaching_an_outside_package() -> Committed {
     let lock = [
         "version = 4\n".to_owned(),
         entry("alpha", "0.1.0", "", &["inner"]),
@@ -242,46 +188,36 @@ fn a_member_reaching_an_outside_package(seeding: &mut Seeding) -> (TempDir, Comm
         entry("itoa", "1.0.0", REGISTRY, &[]),
     ]
     .concat();
-    let commit = committed(
-        seeding,
-        workspace.path(),
-        &[
-            (
-                "Cargo.toml",
-                "[workspace]\nmembers = [\"alpha\"]\nexclude = [\"vendored\"]\n",
+    Committed::default()
+        .holding(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"alpha\"]\nexclude = [\"vendored\"]\n",
+        )
+        .holding(
+            "alpha/Cargo.toml",
+            &manifest(
+                "alpha",
+                "[dependencies]\ninner = { path = \"../vendored/inner\" }\n",
             ),
-            (
-                "alpha/Cargo.toml",
-                &manifest(
-                    "alpha",
-                    "[dependencies]\ninner = { path = \"../vendored/inner\" }\n",
-                ),
-            ),
-            ("alpha/src/main.rs", "fn main() {}\n"),
-            ("vendored/Cargo.toml", &vendored_workspace("1")),
-            (
-                "vendored/inner/Cargo.toml",
-                &manifest("inner", "[dependencies]\nitoa.workspace = true\n"),
-            ),
-            ("vendored/inner/src/lib.rs", ""),
-            ("Cargo.lock", &lock),
-        ],
-    );
-    (workspace, commit)
+        )
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding("vendored/Cargo.toml", &vendored_workspace("1"))
+        .holding(
+            "vendored/inner/Cargo.toml",
+            &manifest("inner", "[dependencies]\nitoa.workspace = true\n"),
+        )
+        .holding("vendored/inner/src/lib.rs", "")
+        .holding("Cargo.lock", &lock)
 }
 
 #[test]
 fn what_a_package_outside_the_workspace_inherits_is_part_of_the_fingerprint() {
-    let mut seeding = seeding::seeding!();
-    let (workspace, before) = a_member_reaching_an_outside_package(&mut seeding);
-    let after = committed(
-        &mut seeding,
-        workspace.path(),
-        &[("vendored/Cargo.toml", &vendored_workspace("1.0"))],
-    );
+    let before = a_member_reaching_an_outside_package();
+    let after = before
+        .clone()
+        .holding("vendored/Cargo.toml", &vendored_workspace("1.0"));
 
-    let [before, after] =
-        [before, after].map(|commit| fingerprint(workspace.path(), &commit, "alpha"));
+    let [before, after] = [before, after].map(|workspace| fingerprint(&workspace, "alpha"));
 
     assert_eq!(before.dependency_subtrees, after.dependency_subtrees);
     assert_eq!(
@@ -297,45 +233,27 @@ fn shared_workspace(requirement: &str, rest: &str) -> String {
     )
 }
 
-struct Shared {
-    repository: TempDir,
-    first: Commit,
+fn shared() -> Committed {
+    Committed::default()
+        .holding("Cargo.toml", &shared_workspace("1", ""))
+        .holding(
+            "clock/Cargo.toml",
+            &manifest(
+                "clock",
+                "[dependencies]\ninstants = { path = \"../instants\" }\n",
+            ),
+        )
+        .holding("clock/src/lib.rs", "pub fn now() {}\n")
+        .holding(
+            "instants/Cargo.toml",
+            &manifest("instants", "[dependencies]\nitoa.workspace = true\n"),
+        )
+        .holding("instants/src/lib.rs", "pub fn instant() {}\n")
+        .holding("seeding/Cargo.toml", &manifest("seeding", ""))
+        .holding("seeding/src/lib.rs", "pub fn seed() {}\n")
 }
 
-impl Shared {
-    fn seeded(seeding: &mut Seeding) -> Self {
-        let repository = a_repository(seeding);
-        let first = committed(
-            seeding,
-            repository.path(),
-            &[
-                ("Cargo.toml", &shared_workspace("1", "")),
-                (
-                    "clock/Cargo.toml",
-                    &manifest(
-                        "clock",
-                        "[dependencies]\ninstants = { path = \"../instants\" }\n",
-                    ),
-                ),
-                ("clock/src/lib.rs", "pub fn now() {}\n"),
-                (
-                    "instants/Cargo.toml",
-                    &manifest("instants", "[dependencies]\nitoa.workspace = true\n"),
-                ),
-                ("instants/src/lib.rs", "pub fn instant() {}\n"),
-                ("seeding/Cargo.toml", &manifest("seeding", "")),
-                ("seeding/src/lib.rs", "pub fn seed() {}\n"),
-            ],
-        );
-        Self { repository, first }
-    }
-
-    fn path(&self) -> &Path {
-        self.repository.path()
-    }
-}
-
-fn pinning(seeding: &mut Seeding, workspace: &Path, pin: &Commit) -> Commit {
+fn pinning(pin: &Commit) -> Committed {
     let pinned = format!("{{ git = \"{SHARED}\", rev = \"{pin}\" }}");
     let source = format!("git+{SHARED}?rev={pin}#{pin}");
     let lock = [
@@ -347,91 +265,69 @@ fn pinning(seeding: &mut Seeding, workspace: &Path, pin: &Commit) -> Commit {
         entry("seeding", "0.1.0", &source, &[]),
     ]
     .concat();
-    committed(
-        seeding,
-        workspace,
-        &[
-            (
-                "Cargo.toml",
-                &format!(
-                    "[workspace]\nmembers = [\"alpha\", \"delta\"]\n[workspace.dependencies]\n\
-                     clock = {pinned}\nseeding = {pinned}\n\
-                     [patch.crates-io]\ninstants = {pinned}\n"
-                ),
+    Committed::default()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"alpha\", \"delta\"]\n[workspace.dependencies]\n\
+                 clock = {pinned}\nseeding = {pinned}\n\
+                 [patch.crates-io]\ninstants = {pinned}\n"
             ),
-            (
-                "alpha/Cargo.toml",
-                &manifest("alpha", "[dependencies]\nclock.workspace = true\n"),
-            ),
-            ("alpha/src/main.rs", "fn main() {}\n"),
-            (
-                "delta/Cargo.toml",
-                &manifest("delta", "[dependencies]\nseeding.workspace = true\n"),
-            ),
-            ("delta/src/main.rs", "fn main() {}\n"),
-            ("Cargo.lock", &lock),
-        ],
-    )
+        )
+        .holding(
+            "alpha/Cargo.toml",
+            &manifest("alpha", "[dependencies]\nclock.workspace = true\n"),
+        )
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding(
+            "delta/Cargo.toml",
+            &manifest("delta", "[dependencies]\nseeding.workspace = true\n"),
+        )
+        .holding("delta/src/main.rs", "fn main() {}\n")
+        .holding("Cargo.lock", &lock)
 }
 
 fn moved_between(
-    seeding: &mut Seeding,
     pins: [&Commit; 2],
     member: &str,
-    read: impl Fn(&Commit) -> Result<Option<Repository>, Unreadable>,
+    fetched: &Fetched,
 ) -> Option<FingerprintDifference> {
-    let workspace = a_repository(seeding);
-    let [before, after] = pins.map(|pin| {
-        let commit = pinning(seeding, workspace.path(), pin);
-        fingerprint_reading(workspace.path(), &commit, member, &read)
-    });
+    let [before, after] = pins.map(|pin| fingerprint_reading(&pinning(pin), member, fetched));
     after.difference_from(&before)
 }
 
 fn drifts_once_shared_holds(
-    seeding: &mut Seeding,
     member: &str,
-    files: &[(&str, &str)],
+    path: &str,
+    content: &str,
 ) -> Option<FingerprintDifference> {
-    let shared = Shared::seeded(seeding);
-    let second = committed(seeding, shared.path(), files);
-    moved_between(
-        seeding,
-        [&shared.first, &second],
-        member,
-        read_from(shared.path()),
-    )
+    let (first, second) = (commit('1'), commit('2'));
+    let fetched = Fetched::from([
+        (first.clone(), shared()),
+        (second.clone(), shared().holding(path, content)),
+    ]);
+    moved_between([&first, &second], member, &fetched)
 }
 
 #[test]
 fn a_moved_pin_drifts_only_the_member_whose_shared_crate_changed() {
-    let mut seeding = seeding::seeding!();
-    let changed = [("seeding/src/lib.rs", "pub fn seeded() {}\n")];
+    let drifts = ["alpha", "delta"].map(|member| {
+        drifts_once_shared_holds(member, "seeding/src/lib.rs", "pub fn seeded() {}\n")
+    });
 
-    assert_eq!(
-        drifts_once_shared_holds(&mut seeding, "alpha", &changed),
-        None
-    );
-    assert_eq!(
-        drifts_once_shared_holds(&mut seeding, "delta", &changed),
-        Some(FingerprintDifference::Dependencies)
-    );
+    assert_eq!(drifts, [None, Some(FingerprintDifference::Dependencies)]);
 }
 
 #[test]
 fn a_moved_pin_drifts_a_member_whose_shared_crate_builds_on_one_that_changed() {
-    let mut seeding = seeding::seeding!();
-    let changed = [("instants/src/lib.rs", "pub fn moment() {}\n")];
-
     assert_eq!(
-        drifts_once_shared_holds(&mut seeding, "alpha", &changed),
+        drifts_once_shared_holds("alpha", "instants/src/lib.rs", "pub fn moment() {}\n"),
         Some(FingerprintDifference::Dependencies)
     );
 }
 
 #[test]
 fn what_cargo_ignores_in_a_pinned_repository_leaves_the_fingerprint_equal() {
-    let mut seeding = seeding::seeding!();
     let ignored = [
         ("Cargo.lock", "version = 4\n".to_owned()),
         (
@@ -462,18 +358,14 @@ fn what_cargo_ignores_in_a_pinned_repository_leaves_the_fingerprint_equal() {
         ),
     ];
 
-    let drifts = ignored.each_ref().map(|(file, content)| {
-        drifts_once_shared_holds(&mut seeding, "alpha", &[(file, content.as_str())])
-    });
+    let drifts = ignored
+        .each_ref()
+        .map(|(path, content)| drifts_once_shared_holds("alpha", path, content));
 
     assert_eq!(drifts, [None; 5]);
 }
 
-fn a_member_taking_clock_at(
-    seeding: &mut Seeding,
-    workspace: &Path,
-    [direct, through_delta]: [&Commit; 2],
-) -> Commit {
+fn a_member_taking_clock_at(direct: &Commit, through_delta: &Commit) -> Committed {
     let sourced = |pin: &Commit| format!("git+{SHARED}?rev={pin}#{pin}");
     let lock = [
         "version = 4\n".to_owned(),
@@ -494,69 +386,51 @@ fn a_member_taking_clock_at(
     ]
     .concat();
     let taking = |pin: &Commit| format!("clock = {{ git = \"{SHARED}\", rev = \"{pin}\" }}\n");
-    committed(
-        seeding,
-        workspace,
-        &[
-            (
-                "Cargo.toml",
-                &format!(
-                    "[workspace]\nmembers = [\"alpha\", \"delta\"]\n[workspace.dependencies]\n{}",
-                    taking(direct)
-                ),
+    Committed::default()
+        .holding(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"alpha\", \"delta\"]\n[workspace.dependencies]\n{}",
+                taking(direct)
             ),
-            (
-                "alpha/Cargo.toml",
-                &manifest(
-                    "alpha",
-                    "[dependencies]\nclock.workspace = true\ndelta = { path = \"../delta\" }\n",
-                ),
+        )
+        .holding(
+            "alpha/Cargo.toml",
+            &manifest(
+                "alpha",
+                "[dependencies]\nclock.workspace = true\ndelta = { path = \"../delta\" }\n",
             ),
-            ("alpha/src/main.rs", "fn main() {}\n"),
-            (
-                "delta/Cargo.toml",
-                &manifest(
-                    "delta",
-                    &format!("[dependencies]\n{}", taking(through_delta)),
-                ),
+        )
+        .holding("alpha/src/main.rs", "fn main() {}\n")
+        .holding(
+            "delta/Cargo.toml",
+            &manifest(
+                "delta",
+                &format!("[dependencies]\n{}", taking(through_delta)),
             ),
-            ("delta/src/lib.rs", ""),
-            ("Cargo.lock", &lock),
-        ],
-    )
+        )
+        .holding("delta/src/lib.rs", "")
+        .holding("Cargo.lock", &lock)
 }
 
 #[test]
 fn a_package_pinned_twice_is_compared_by_its_contents_whichever_pin_sorts_first() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let of_one_content: Vec<Commit> = (0..8)
-        .map(|_| {
-            a_commit(&mut seeding)
-                .touching("README.md")
-                .made_in(shared.path())
-        })
-        .collect();
-    let another = loop {
-        let content = format!("pub fn now() {{}} // {}\n", git_seeding::word(&mut seeding));
-        let another = committed(
-            &mut seeding,
-            shared.path(),
-            &[("clock/src/lib.rs", content.as_str())],
-        );
-        if of_one_content.iter().any(|commit| *commit < another)
-            && of_one_content.iter().any(|commit| *commit > another)
-        {
-            break another;
-        }
-    };
-    let [lowest, highest] = [of_one_content.iter().min(), of_one_content.iter().max()]
-        .map(|commit| commit.expect("a commit of the one content"));
-    let workspace = a_repository(&mut seeding);
+    let [lowest, another, highest] = ['1', '2', '3'].map(commit);
+    let fetched = Fetched::from([
+        (lowest.clone(), shared()),
+        (
+            another.clone(),
+            shared().holding("clock/src/lib.rs", "pub fn moment() {}\n"),
+        ),
+        (highest.clone(), shared()),
+    ]);
 
-    let [before, after] = [lowest, highest].map(|direct| {
-        let commit = a_member_taking_clock_at(&mut seeding, workspace.path(), [direct, &another]);
-        fingerprint_reading(workspace.path(), &commit, "alpha", read_from(shared.path()))
+    let [before, after] = [&lowest, &highest].map(|direct| {
+        fingerprint_reading(
+            &a_member_taking_clock_at(direct, &another),
+            "alpha",
+            &fetched,
+        )
     });
 
     assert_eq!(before.pinned_packages.len(), 2);
@@ -565,169 +439,113 @@ fn a_package_pinned_twice_is_compared_by_its_contents_whichever_pin_sorts_first(
 
 #[test]
 fn a_changed_binding_in_a_pinned_repository_drifts_only_the_member_whose_crate_inherits_it() {
-    let mut seeding = seeding::seeding!();
-    let another_requirement = shared_workspace("1.0", "");
-    let changed = [("Cargo.toml", another_requirement.as_str())];
+    let drifts = ["alpha", "delta"]
+        .map(|member| drifts_once_shared_holds(member, "Cargo.toml", &shared_workspace("1.0", "")));
 
-    assert_eq!(
-        drifts_once_shared_holds(&mut seeding, "alpha", &changed),
-        Some(FingerprintDifference::Dependencies)
-    );
-    assert_eq!(
-        drifts_once_shared_holds(&mut seeding, "delta", &changed),
-        None
-    );
+    assert_eq!(drifts, [Some(FingerprintDifference::Dependencies), None]);
 }
 
 #[test]
 fn a_pin_no_repository_holds_is_compared_by_its_commit() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let second = committed(
-        &mut seeding,
-        shared.path(),
-        &[("seeding/src/lib.rs", "pub fn seeded() {}\n")],
-    );
-    let (first, second) = (&shared.first, &second);
+    let (first, second) = (commit('1'), commit('2'));
+    let none = Fetched::new();
 
-    let moved = moved_between(&mut seeding, [first, second], "alpha", no_repository);
-    let unmoved = moved_between(&mut seeding, [first, first], "alpha", no_repository);
+    let moved = moved_between([&first, &second], "alpha", &none);
+    let unmoved = moved_between([&first, &first], "alpha", &none);
 
     assert_eq!(moved, Some(FingerprintDifference::Dependencies));
     assert_eq!(unmoved, None);
 }
 
-#[test]
-fn a_pinned_repository_that_does_not_load_is_compared_by_its_commit() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let refused = committed(
-        &mut seeding,
-        shared.path(),
-        &[(
-            "seeding/Cargo.toml",
-            "[package]\nname = \"seeding\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )],
-    );
-    let workspace = a_repository(&mut seeding);
-    let commit = pinning(&mut seeding, workspace.path(), &refused);
-
-    let alpha = fingerprint_reading(workspace.path(), &commit, "alpha", read_from(shared.path()));
-
-    let built_from: Vec<PinnedSource> = alpha
+fn built_from(fingerprint: Fingerprint) -> Vec<PinnedSource> {
+    fingerprint
         .pinned_packages
         .into_iter()
         .map(|package| package.built_from)
-        .collect();
-    assert_eq!(
-        built_from,
-        [
-            PinnedSource::Commit(refused.clone()),
-            PinnedSource::Commit(refused)
-        ]
+        .collect()
+}
+
+#[test]
+fn a_pinned_repository_that_does_not_load_is_compared_by_its_commit() {
+    let pin = commit('1');
+    let refused = shared().holding(
+        "seeding/Cargo.toml",
+        "[package]\nname = \"seeding\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
-}
 
-#[track_caller]
-fn lose(repository: &Path, revision: &str) {
-    let object = git(repository, &["rev-parse", revision]);
-    let (folder, file) = object.split_at(2);
-    std::fs::remove_file(repository.join(".git/objects").join(folder).join(file))
-        .expect("the object is stored loose");
-}
+    let alpha = fingerprint_reading(
+        &pinning(&pin),
+        "alpha",
+        &Fetched::from([(pin.clone(), refused)]),
+    );
 
-fn faults_reading_a_shared_repository_without(
-    seeding: &mut Seeding,
-    lost: &str,
-) -> (Vec<PinnedSource>, Vec<(Commit, String)>, String) {
-    let shared = Shared::seeded(seeding);
-    lose(shared.path(), lost);
-    let workspace = a_repository(seeding);
-    let commit = pinning(seeding, workspace.path(), &shared.first);
-    let pinned = PinnedRepositories::read_by(read_from(shared.path()));
-
-    let delta = fingerprint_through(workspace.path(), &commit, "delta", &pinned);
-
-    let faults = pinned
-        .into_faults()
-        .map(|(commit, fault)| (commit, fault.to_string()))
-        .collect();
-    let built_from = delta
-        .pinned_packages
-        .into_iter()
-        .map(|pinned| pinned.built_from)
-        .collect();
-    (built_from, faults, shared.first.to_string())
+    assert_eq!(
+        built_from(alpha),
+        [PinnedSource::Commit(pin.clone()), PinnedSource::Commit(pin)]
+    );
 }
 
 #[test]
 fn a_pinned_repository_that_does_not_read_is_compared_by_its_commit_and_its_fault_is_kept() {
-    let mut seeding = seeding::seeding!();
-    for lost in ["HEAD^{tree}", "HEAD:clock", "HEAD:Cargo.toml"] {
-        let (built_from, faults, pin) =
-            faults_reading_a_shared_repository_without(&mut seeding, lost);
+    for lost in [Lost::Entries, Lost::Content("Cargo.toml")] {
+        let pin = commit('1');
+        let fetched = Fetched::from([(pin.clone(), shared().losing(lost))]);
+        let pinned = PinnedRepositories::read_by(read_from(&fetched));
 
-        let pin = Commit::try_from(pin).expect("a full commit");
-        assert_eq!(built_from, [PinnedSource::Commit(pin.clone())], "{lost}");
-        let [(commit, fault)] = faults.as_slice() else {
-            panic!("expected one fault for {lost}, got {faults:?}");
-        };
-        assert_eq!(commit, &pin);
-        assert!(fault.contains(".git: "), "{fault}");
+        let delta = fingerprint_through(&pinning(&pin), "delta", &pinned);
+
+        let faults: Vec<(Commit, String)> = pinned
+            .into_faults()
+            .map(|(commit, fault)| (commit, fault.to_string()))
+            .collect();
+        assert_eq!(
+            built_from(delta),
+            [PinnedSource::Commit(pin.clone())],
+            "{lost:?}"
+        );
+        assert_eq!(faults, [(pin, unreadable().to_string())], "{lost:?}");
     }
 }
 
 #[test]
 fn a_repository_that_could_not_be_looked_for_is_a_fault_naming_the_commit_wanted() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let workspace = a_repository(&mut seeding);
-    let commit = pinning(&mut seeding, workspace.path(), &shared.first);
+    let pin = commit('1');
     let pinned = PinnedRepositories::read_by(|_| Err("the shelf is locked"));
 
-    fingerprint_through(workspace.path(), &commit, "delta", &pinned);
+    fingerprint_through(&pinning(&pin), "delta", &pinned);
 
-    let faults: Vec<(Commit, String)> = pinned
-        .into_faults()
-        .map(|(commit, fault)| (commit, fault.to_string()))
-        .collect();
-    assert_eq!(faults, [(shared.first, "the shelf is locked".to_owned())]);
+    assert_eq!(
+        pinned.into_faults().collect::<Vec<_>>(),
+        [(pin, "the shelf is locked")]
+    );
 }
 
 #[test]
 fn a_pin_no_repository_holds_or_whose_workspace_is_refused_is_no_fault() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let refused = committed(
-        &mut seeding,
-        shared.path(),
-        &[("Cargo.toml", "[workspace\n")],
-    );
-    let workspace = a_repository(&mut seeding);
-    let commit = pinning(&mut seeding, workspace.path(), &refused);
-    let absent = PinnedRepositories::read_by(no_repository);
-    let unloadable = PinnedRepositories::read_by(read_from(shared.path()));
+    let pin = commit('1');
+    let refused = shared().holding("Cargo.toml", "[workspace\n");
 
-    fingerprint_through(workspace.path(), &commit, "delta", &absent);
-    fingerprint_through(workspace.path(), &commit, "delta", &unloadable);
+    for fetched in [Fetched::new(), Fetched::from([(pin.clone(), refused)])] {
+        let pinned = PinnedRepositories::read_by(read_from(&fetched));
 
-    assert_eq!(absent.into_faults().count(), 0);
-    assert_eq!(unloadable.into_faults().count(), 0);
+        fingerprint_through(&pinning(&pin), "delta", &pinned);
+
+        assert_eq!(pinned.into_faults().count(), 0);
+    }
 }
 
 #[test]
 fn a_pinned_repository_is_read_once_however_many_packages_it_holds() {
-    let mut seeding = seeding::seeding!();
-    let shared = Shared::seeded(&mut seeding);
-    let workspace = a_repository(&mut seeding);
-    let commit = pinning(&mut seeding, workspace.path(), &shared.first);
-    let read = read_from(shared.path());
+    let pin = commit('1');
+    let fetched = Fetched::from([(pin.clone(), shared())]);
+    let read = read_from(&fetched);
     let reads = Cell::new(0);
-
-    let alpha = fingerprint_reading(workspace.path(), &commit, "alpha", |commit| {
+    let pinned = PinnedRepositories::read_by(|commit: &Commit| {
         reads.set(reads.get() + 1);
         read(commit)
     });
+
+    let alpha = fingerprint_through(&pinning(&pin), "alpha", &pinned);
 
     assert_eq!(alpha.pinned_packages.len(), 2);
     assert_eq!(reads.get(), 1);

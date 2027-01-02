@@ -390,4 +390,4 @@ fn stem_of(path: &str) -> &str {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

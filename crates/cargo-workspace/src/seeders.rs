@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use seeding::Seeding;
 use seeding::rand::RngExt;
@@ -6,19 +6,33 @@ use tempfile::TempDir;
 
 use crate::{EDITION, LoadRefusal, WorkingTree, Workspace};
 
+mod committed;
+
+pub use committed::{Committed, Lost, unreadable};
+
+pub type Written = fn(&mut Seeding) -> Fixture;
+
 pub struct Fixture {
-    root: TempDir,
+    directory: TempDir,
+    root: PathBuf,
 }
 
 impl Fixture {
     pub fn new() -> Self {
+        let directory = tempfile::tempdir().expect("a temporary workspace");
+        let root = directory.path().to_path_buf();
+        Self { directory, root }
+    }
+
+    pub fn rooted_at(self, root: &str) -> Self {
         Self {
-            root: tempfile::tempdir().expect("a temporary workspace"),
+            root: self.directory.path().join(root),
+            ..self
         }
     }
 
     pub fn holding(self, path: &str, content: &str) -> Self {
-        let located = self.root.path().join(path);
+        let located = self.directory.path().join(path);
         std::fs::create_dir_all(located.parent().expect("a parent")).expect("a directory");
         std::fs::write(located, content).expect("a file");
         self
@@ -34,15 +48,15 @@ impl Fixture {
     }
 
     pub fn path(&self) -> &Path {
-        self.root.path()
+        &self.root
     }
 
     pub fn loaded(&self) -> Result<Workspace<WorkingTree>, LoadRefusal> {
         Workspace::load(WorkingTree::at(self.path()))
     }
 
-    pub fn differences_from_cargo_at(&self, root: &str) -> Vec<crate::oracle::Difference> {
-        crate::oracle::compare(&self.path().join(root))
+    pub fn differences_from_cargo(&self) -> Vec<crate::oracle::Difference> {
+        crate::oracle::compare(self.path())
             .unwrap_or_else(|unanswered| panic!("cargo or the model did not answer: {unanswered}"))
     }
 
@@ -59,7 +73,7 @@ impl Fixture {
     }
 }
 
-pub fn root_cargo_locates_from(directory: &Path) -> std::path::PathBuf {
+pub fn root_cargo_locates_from(directory: &Path) -> PathBuf {
     let mut asking = child_answer::git_environment::unredirected("cargo");
     asking
         .args(["locate-project", "--workspace", "--message-format", "plain"])
