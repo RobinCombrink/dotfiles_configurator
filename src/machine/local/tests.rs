@@ -459,6 +459,20 @@ fn a_superseded_image_that_cannot_be_removed_is_logged_with_its_cause_and_the_re
 }
 
 #[test]
+fn a_directory_that_does_not_exist_holds_no_entries_and_a_file_in_its_place_is_unreadable() {
+    let directory = tempfile::tempdir().unwrap();
+    let report = RunReport::open_in(&directory.path().join("logs"), RunKind::Apply).unwrap();
+    let machine = a_machine_in(directory.path(), &report);
+    let file = a_binary_at(directory.path(), "rg.exe", "not a directory");
+
+    let absent = machine.directory_entries(&directory.path().join("absent"));
+    let unreadable = machine.directory_entries(&file);
+
+    assert_eq!(absent.unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(unreadable.unwrap_err().path, file);
+}
+
+#[test]
 fn superseded_images_are_found_in_every_directory_the_program_can_displace_into() {
     let home_directory = tempfile::tempdir().unwrap();
     let cargo_home = tempfile::tempdir().unwrap();

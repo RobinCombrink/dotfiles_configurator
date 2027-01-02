@@ -571,10 +571,10 @@ fn planned_withdrawals(
         .iter()
         .filter_map(|workspace| workspace.source().repository().cloned())
         .collect();
-    let mut decided = decided(
-        unclaimed_binaries(listing, &clones, &declared, machine),
-        &declared,
-    );
+    let mut decided = match unclaimed_binaries(listing, &clones, &declared, machine) {
+        Ok(unclaimed) => decided(unclaimed, &declared),
+        Err(failure) => UndecidedRemoval::BinariesUnread(failure).into(),
+    };
     decided
         .withdrawals
         .extend(withdrawal::untracked(records, &repositories));

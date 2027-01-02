@@ -971,13 +971,16 @@ impl ReadMachine for LocalMachine<'_> {
     }
 
     fn directory_entries(&self, directory: &Path) -> Result<Vec<PathBuf>, FileReadFailure> {
-        fs::read_dir(directory)
-            .and_then(|entries| {
-                entries
-                    .map(|entry| entry.map(|entry| entry.path()))
-                    .collect()
-            })
-            .map_err(|error| FileReadFailure::of(directory, error))
+        let listed = fs::read_dir(directory).and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect()
+        });
+        match listed {
+            Ok(entries) => Ok(entries),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(FileReadFailure::of(directory, error)),
+        }
     }
 
     fn canonical_path(&self, path: &Path) -> Option<PathBuf> {

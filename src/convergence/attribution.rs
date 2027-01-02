@@ -7,7 +7,7 @@ use {
         },
         desired_state::SourceTree,
         machine::{
-            INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
+            FileReadFailure, INCOMING_EXTENSION, ReadMachine, SUPERSEDED_EXTENSION,
             workspace_reading::WorkspaceReadFailure,
         },
     },
@@ -190,13 +190,11 @@ pub fn unclaimed_binaries(
     clones: &[DeclaredClone],
     declared: &BTreeSet<BinaryName>,
     machine: &impl ReadMachine,
-) -> Vec<UnclaimedBinary> {
+) -> Result<Vec<UnclaimedBinary>, FileReadFailure> {
     let claimed = claimed_binary_files(listing);
-    let Ok(entries) = machine.directory_entries(&machine.cargo_binaries_directory()) else {
-        return Vec::new();
-    };
+    let entries = machine.directory_entries(&machine.cargo_binaries_directory())?;
 
-    entries
+    let unclaimed = entries
         .into_iter()
         .filter_map(|path| {
             let file_name = path.file_name()?.to_str()?;
@@ -218,7 +216,8 @@ pub fn unclaimed_binaries(
                 attribution,
             })
         })
-        .collect()
+        .collect();
+    Ok(unclaimed)
 }
 
 #[cfg(test)]

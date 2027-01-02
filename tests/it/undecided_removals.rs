@@ -1,17 +1,17 @@
 use {
     crate::{
         declarations::{
-            LAST_KNOWN, Reporting, dotfiles_repository, enacted, planned,
+            LAST_KNOWN, Reporting, commit, dotfiles_repository, enacted, package, planned,
             read_out_of_the_dotfiles_repository, workspace_at,
         },
         fake_machine::{FakeMachine, dotfiles_repository_path},
     },
-    configuration::CargoWorkspace,
+    configuration::{BinaryName, CargoWorkspace},
     dotfiles_configurator::{
-        convergence::{ChangeSet, UndecidedRemoval},
+        convergence::{ChangeSet, UndecidedRemoval, Withdrawal},
         desired_state::DesiredState,
         ending::Convergence,
-        machine::{CommandOutput, Exited, ReadInvocation},
+        machine::{CommandOutput, Exited, ReadInvocation, ReadMachine},
         reporting::RunKind,
     },
 };
@@ -101,6 +101,37 @@ async fn a_clone_that_cannot_be_opened_to_look_up_a_binarys_commit_is_named_as_u
             [UndecidedRemoval::CloneUnread(unread)] if unread.clone == dotfiles_repository_path()
         ),
         "{undecided:?}"
+    );
+}
+
+#[tokio::test]
+async fn cargos_binaries_that_cannot_be_listed_leave_binaries_undecided_and_its_records_decided() {
+    let desired_state = declaring_the_workspace();
+    let machine = converged(&desired_state, machine_holding_an_empty_workspace()).await;
+    let binaries = machine.cargo_binaries_directory();
+    machine.make_directory_unreadable(binaries.clone());
+    machine.hold_install_record(
+        &package("reach"),
+        &dotfiles_repository(),
+        &commit(LAST_KNOWN),
+        &[BinaryName::try_from("reach").expect("a binary name")],
+    );
+
+    let change_set = planned(&desired_state, &machine).await;
+
+    assert!(
+        matches!(
+            change_set.undecided.as_slice(),
+            [UndecidedRemoval::BinariesUnread(failure)] if failure.path == binaries
+        ),
+        "{change_set}"
+    );
+    assert!(
+        matches!(
+            change_set.withdrawals.as_slice(),
+            [Withdrawal::Untrack { .. }]
+        ),
+        "{change_set}"
     );
 }
 

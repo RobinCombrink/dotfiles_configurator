@@ -6,7 +6,7 @@ use {
             cargo_listing::{InstalledFrom, installed_crates},
         },
         desired_state::SourceTree,
-        machine::{ReadMachine, RecordUntracking, WriteMachine},
+        machine::{FileReadFailure, ReadMachine, RecordUntracking, WriteMachine},
         reporting::{Entry, EntryOutcome, RunReport},
     },
     anyhow::Result,
@@ -167,6 +167,7 @@ impl Display for Withdrawal {
 pub enum UndecidedRemoval {
     CargoRecordsUnread(UnreadableReason),
     CloneUnread(UnreadClone),
+    BinariesUnread(FileReadFailure),
 }
 
 impl Display for UndecidedRemoval {
@@ -182,6 +183,9 @@ impl Display for UndecidedRemoval {
                  ({impediment})",
                 clone.display()
             ),
+            UndecidedRemoval::BinariesUnread(failure) => {
+                write!(formatter, "which binaries to remove ({failure})")
+            }
         }
     }
 }
