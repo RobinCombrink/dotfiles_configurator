@@ -27,7 +27,7 @@ use {
             workspace_reading::{TrackedWorkspace, WorkspaceReadFailure},
         },
         prerequisite::gh_within,
-        reporting::{ObjectsReceived, RunReport, entry_of_this_task},
+        reporting::{ChildOutput, ObjectsReceived, RunReport, entry_of_this_task},
     },
     anyhow::{Context, Result, anyhow, bail},
     cargo_workspace::Fingerprint,
@@ -310,7 +310,7 @@ fn capture_with(
     report.captured_output(&standard_output);
     report.captured_output(&standard_error);
     let exited = Exited::from(output.status);
-    report.note(&format!("{} {exited}", program.display()));
+    report.exited(ChildOutput::Captured, program, exited);
 
     Ok(CommandOutput {
         exited,
@@ -383,7 +383,7 @@ fn capture_within(
     report.captured_output(&standard_output);
     report.captured_output(&standard_error);
     let exited = Exited::from(status);
-    report.note(&format!("{} {exited}", program.display()));
+    report.exited(ChildOutput::Captured, program, exited);
 
     if !exited.succeeded() {
         return Err(VersionReportFailure::Refused(FailedExit {
@@ -505,10 +505,7 @@ async fn stream(
         .await
         .with_context(|| format!("Could not wait for {}", program.display()))?;
     let exited = Exited::from(status);
-    report.child_line(
-        speaking_for.as_ref(),
-        &format!("{} {exited}", program.display()),
-    );
+    report.exited(ChildOutput::Streamed, program, exited);
 
     Ok(CommandOutput {
         exited,
@@ -696,9 +693,18 @@ fn placed_from(staged: &Path, destination_directory: &Path) -> Result<Placement<
         .with_context(|| format!("Could not read what cargo built into {}", staged.display()))?;
     built.sort();
     if built.is_empty() {
-        bail!("cargo built no binary into {}", staged.display());
+        return Err(NoBinaryBuilt {
+            staging: staged.to_path_buf(),
+        }
+        .into());
     }
     placed_onto(destination_directory, &built)
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("cargo built no binary into {}", .staging.display())]
+struct NoBinaryBuilt {
+    staging: PathBuf,
 }
 
 // ADR 0022
@@ -1746,6 +1752,18 @@ fn gh_out_of(archive_path: &Path) -> Result<Vec<u8>> {
     Ok(contents)
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "{} holds no entry {entry}. It holds {}",
+    .archive.display(),
+    .held.join(", ")
+)]
+struct NoSuchEntry {
+    archive: PathBuf,
+    entry: ArchiveEntry,
+    held: Vec<String>,
+}
+
 fn read_archive_entry(archive_path: &Path, entry: &ArchiveEntry) -> Result<Vec<u8>> {
     let file = fs::File::open(archive_path)
         .with_context(|| format!("Could not open {}", archive_path.display()))?;
@@ -1753,13 +1771,13 @@ fn read_archive_entry(archive_path: &Path, entry: &ArchiveEntry) -> Result<Vec<u
         .with_context(|| format!("Could not read {} as a zip archive", archive_path.display()))?;
 
     let held: Vec<String> = archive.file_names().map(str::to_owned).collect();
-    let mut held_entry = archive.by_name(&entry.to_string()).map_err(|_| {
-        anyhow!(
-            "{} holds no entry {entry}. It holds {}",
-            archive_path.display(),
-            held.join(", ")
-        )
-    })?;
+    let mut held_entry = archive
+        .by_name(&entry.to_string())
+        .map_err(|_| NoSuchEntry {
+            archive: archive_path.to_path_buf(),
+            entry: entry.clone(),
+            held,
+        })?;
 
     let mut contents = Vec::new();
     held_entry

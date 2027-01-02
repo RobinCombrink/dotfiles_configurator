@@ -34,7 +34,10 @@ use {
         },
         pinned_source::{PlannedSources, pinned_planning},
         prerequisite::{SignInCheck, SigningIn},
-        reporting::{RunKind, RunReport, Screen},
+        reporting::{
+            Audience, Entry, EntryChange, EntryStatus, Remark, Reported, RunKind, RunReport,
+            Screen, Tally,
+        },
     },
     estates::{Estates, ReadAnswer},
     git_names::Commit,
@@ -42,7 +45,6 @@ use {
         collections::{BTreeMap, BTreeSet},
         fs,
         hash::{DefaultHasher, Hash, Hasher},
-        io::{self, Write},
         num::NonZeroUsize,
         path::{Path, PathBuf},
         sync::{Arc, Mutex},
@@ -52,35 +54,24 @@ use {
 };
 
 #[derive(Debug, Clone, Default)]
-pub struct CapturedScreen(Arc<Mutex<Vec<u8>>>);
-
-impl Write for CapturedScreen {
-    fn write(&mut self, written: &[u8]) -> io::Result<usize> {
-        self.0
-            .lock()
-            .expect("a screen nothing panicked while writing to")
-            .extend_from_slice(written);
-        Ok(written.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+struct Transcript {
+    shown: Arc<Mutex<Vec<Reported>>>,
+    logged: Arc<Mutex<Vec<Reported>>>,
 }
 
-impl CapturedScreen {
-    pub fn text(&self) -> String {
-        String::from_utf8(
-            self.0
-                .lock()
-                .expect("a screen nothing panicked while writing to")
-                .clone(),
-        )
-        .expect("a run writes text to its screen")
+impl Audience for Transcript {
+    fn shown(&mut self, reported: &Reported) {
+        self.shown
+            .lock()
+            .expect("a transcript nothing panicked while writing to")
+            .push(reported.clone());
     }
 
-    pub fn showing(&self) -> Screen {
-        Screen::Lines(Box::new(self.clone()))
+    fn logged(&mut self, reported: &Reported) {
+        self.logged
+            .lock()
+            .expect("a transcript nothing panicked while writing to")
+            .push(reported.clone());
     }
 }
 
@@ -88,20 +79,24 @@ pub struct Reporting {
     alone: ApplyLock,
     _logs: TempDir,
     report: RunReport,
-    screen: CapturedScreen,
+    transcript: Transcript,
 }
 
 impl Reporting {
     pub fn opening(kind: RunKind) -> Self {
         let logs = tempfile::tempdir().expect("a directory to write run logs into");
-        let screen = CapturedScreen::default();
-        let report =
-            RunReport::open_showing(logs.path(), kind, screen.showing()).expect("a run log");
+        let transcript = Transcript::default();
+        let report = RunReport::open_showing(
+            logs.path(),
+            kind,
+            Screen::Lines(Box::new(transcript.clone())),
+        )
+        .expect("a run log");
         Self {
             alone: ApplyLock::taken(logs.path()).expect("an apply lock nothing else takes"),
             _logs: logs,
             report,
-            screen,
+            transcript,
         }
     }
 
@@ -113,12 +108,61 @@ impl Reporting {
         &self.report
     }
 
-    pub fn shown(&self) -> String {
-        self.screen.text()
+    pub fn shown(&self) -> Vec<Reported> {
+        self.transcript
+            .shown
+            .lock()
+            .expect("a transcript nothing panicked while writing to")
+            .clone()
     }
 
-    pub fn logged(&self) -> String {
-        fs::read_to_string(self.report.log_path()).expect("a run writes its log")
+    pub fn logged(&self) -> Vec<Reported> {
+        self.transcript
+            .logged
+            .lock()
+            .expect("a transcript nothing panicked while writing to")
+            .clone()
+    }
+
+    pub fn states_by_entry(&self) -> Vec<(Entry, Vec<EntryStatus>)> {
+        let mut states: Vec<(Entry, Vec<EntryStatus>)> = Vec::new();
+        for reported in self.shown() {
+            let Reported::Became(EntryChange { entry, status }) = reported else {
+                continue;
+            };
+            match states.iter_mut().find(|(known, _)| *known == entry) {
+                Some((_, held)) => held.push(status),
+                None => states.push((entry, vec![status])),
+            }
+        }
+        states
+    }
+
+    pub fn proposed(&self) -> ChangeSet {
+        self.shown()
+            .into_iter()
+            .find_map(|reported| match reported {
+                Reported::Proposed(change_set) => Some(*change_set),
+                _ => None,
+            })
+            .expect("a run shows its change set")
+    }
+
+    pub fn remarks(&self) -> Vec<Remark> {
+        self.shown()
+            .into_iter()
+            .filter_map(|reported| match reported {
+                Reported::Remarked(remark) => Some(remark),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn tally(&self) -> Tally {
+        match self.shown().pop() {
+            Some(Reported::Tallied(tally)) => tally,
+            last => panic!("a run closes on its tally, not on {last:?}"),
+        }
     }
 }
 

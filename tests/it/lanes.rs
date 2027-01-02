@@ -18,7 +18,10 @@ use {
     dotfiles_configurator::prerequisite::{SignInStanding, SigningIn},
     dotfiles_configurator::{
         confirmation::{Asking, Confirm, Confirmation},
-        convergence::{ApplyOutcome, Enactment, apply::apply},
+        convergence::{
+            ApplyOutcome, Enactment,
+            apply::{StayedChanged, apply},
+        },
         currency::{SelfReplacement, own_currency},
         desired_state::ChangeSetResource,
         ending::Convergence,
@@ -832,28 +835,28 @@ async fn an_apply_with_a_sign_in_it_could_not_assess_is_unconverged_naming_it() 
         "{assessed:#?}"
     );
     assert_eq!(outcome.convergence(), Convergence::Unconverged);
-    let named: Vec<String> = outcome
-        .work
-        .unassessed
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    assert!(
-        named.len() == 1 && named[0].contains("Stranger") && named[0].contains("work"),
-        "{named:#?}"
+    let [unassessed] = &outcome.work.unassessed[..] else {
+        panic!("{:#?}", outcome.work.unassessed);
+    };
+    assert_eq!(
+        (unassessed.estate.as_str(), &unassessed.account),
+        ("work", &estates::Account::try_from("Stranger").unwrap())
     );
 }
 
 #[tokio::test]
 async fn declining_after_a_sign_in_says_the_sign_in_stays() {
-    let (_machine, reporting, enactment) = declining_after_alice_signs_in().await;
+    let (_machine, _reporting, enactment) = declining_after_alice_signs_in().await;
 
-    assert!(matches!(enactment, Enactment::Declined(_)));
-    let shown = reporting.shown();
-    assert!(shown.contains("sign-in of Alice stays"), "{shown}");
-    assert!(
-        !shown.contains("Nothing on this machine was changed"),
-        "{shown}"
+    let Enactment::Declined(stayed) = enactment else {
+        panic!("{enactment:?}");
+    };
+    assert_eq!(
+        stayed,
+        StayedChanged {
+            signed_in: vec![estates::Account::try_from("Alice").unwrap()],
+            fetched_any_clone: false,
+        }
     );
 }
 

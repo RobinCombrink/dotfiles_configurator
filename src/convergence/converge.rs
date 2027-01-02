@@ -13,12 +13,16 @@ use {
     anyhow::{Context, Result, anyhow, bail},
     configuration::{
         Application, ApplicationSource, CargoPackage, ClaudeMcpServer, EnvironmentVariable,
-        FlutterSdkPackage, GitHubRepository, Installer, LinkSource, MachineManifest, Package,
-        PackageCurrency, Registration, ReleasedBinary, RepositoryClone, Resource, Symlink,
+        FlutterSdkPackage, GitHubRepository, Installer, LinkSource, MachineManifest, McpServerName,
+        Package, PackageCurrency, Registration, ReleasedBinary, RepositoryClone, Resource, Symlink,
         UvToolPackage, WingetPackage,
     },
     estates::ReadAnswer,
-    std::{convert::Infallible, path::Path},
+    std::{
+        convert::Infallible,
+        fmt::{self, Display},
+        path::{Path, PathBuf},
+    },
 };
 
 pub async fn converge(
@@ -334,11 +338,8 @@ async fn converge_claude_mcp_server(
     let removal = machine
         .remove_claude_mcp_server(server)
         .await
-        .with_context(|| {
-            format!(
-                "claude could not remove {} to make way for the declared one, which was not added",
-                server.name
-            )
+        .with_context(|| RegistrationNotRemoved {
+            server: server.name.clone(),
         })?;
 
     machine
@@ -346,12 +347,25 @@ async fn converge_claude_mcp_server(
         .await
         .map_err(|cause| match removal {
             Removal::NothingHeld => cause,
-            Removal::Removed => cause.context(format!(
-                "The registration claude held for {} was removed to make way for the declared \
-                 one, which could not be added, so claude now holds no server under that name",
-                server.name
-            )),
+            Removal::Removed => cause.context(RegistrationLost {
+                server: server.name.clone(),
+            }),
         })
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("claude could not remove {server} to make way for the declared one, which was not added")]
+pub struct RegistrationNotRemoved {
+    pub server: McpServerName,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "The registration claude held for {server} was removed to make way for the declared one, \
+     which could not be added, so claude now holds no server under that name"
+)]
+pub struct RegistrationLost {
+    pub server: McpServerName,
 }
 
 async fn converge_winget_package(
@@ -501,18 +515,30 @@ fn converge_symlink(
     };
 
     if !machine.path_exists(&source_path) {
-        match &symlink.source {
-            LinkSource::DotfilesRepository(_) => bail!(
-                "The dotfiles repository holds nothing at {}",
-                source_path.display()
-            ),
-            LinkSource::DeclaredRepository(within) => bail!(
-                "{} holds nothing at {}",
-                within.repository,
-                source_path.display()
-            ),
+        return Err(NothingAtTheSource {
+            linked: symlink.source.clone(),
+            path: source_path,
         }
+        .into());
     }
 
     machine.create_link(&link_path, &source_path)
 }
+
+#[derive(Debug)]
+pub struct NothingAtTheSource {
+    pub linked: LinkSource,
+    pub path: PathBuf,
+}
+
+impl Display for NothingAtTheSource {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.linked {
+            LinkSource::DotfilesRepository(_) => formatter.write_str("The dotfiles repository")?,
+            LinkSource::DeclaredRepository(within) => write!(formatter, "{}", within.repository)?,
+        }
+        write!(formatter, " holds nothing at {}", self.path.display())
+    }
+}
+
+impl std::error::Error for NothingAtTheSource {}

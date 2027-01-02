@@ -12,7 +12,7 @@ use {
         desired_state::DesiredState,
         ending::Convergence,
         machine::{CommandOutput, Exited, ReadInvocation, ReadMachine},
-        reporting::RunKind,
+        reporting::{Remark, RunKind},
     },
     std::path::PathBuf,
 };
@@ -205,6 +205,8 @@ async fn an_apply_that_leaves_a_removal_undecided_ends_unconverged_and_says_whic
         panic!("expected one undecided removal, got {outcome:?}");
     };
     assert_eq!(outcome.convergence(), Convergence::Unconverged);
-    let shown = reporting.shown();
-    assert!(shown.contains(&undecided.to_string()), "{shown}");
+    assert_eq!(
+        reporting.remarks(),
+        [Remark::Undecided(undecided.to_string())]
+    );
 }

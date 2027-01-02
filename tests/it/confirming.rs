@@ -17,13 +17,13 @@ use {
         confirmation::{Confirm, Confirmation, Operator},
         convergence::{Enactment, apply::apply},
         currency::SelfReplacement,
-        desired_state::DesiredState,
+        desired_state::{ChangeSetResource, DesiredState},
         ending::Convergence,
         machine::ReadMachine,
         newer_build::{Loaded, StillUnreadable, load_after_updating_if_it_must},
         pinned_source::PinnedSource,
         prerequisite::SigningIn,
-        reporting::RunKind,
+        reporting::{Reported, RunKind},
     },
     std::{cell::Cell, path::PathBuf},
 };
@@ -131,12 +131,18 @@ fn was_declined(enactment: &Enactment) -> bool {
 }
 
 #[track_caller]
-fn assert_neovim_is_shown_before_it_is_converged(logged: &str) {
-    let shown = logged.find("change  application Neovim");
-    let converged = logged.find("converged application Neovim");
+fn assert_neovim_is_proposed_before_it_is_converged(logged: &[Reported]) {
+    let is_neovim = |resource: &ChangeSetResource| resource.name() == "Neovim";
+    let proposed = logged.iter().position(|reported| {
+        matches!(reported, Reported::Proposed(change_set)
+            if change_set.changes.iter().any(|change| is_neovim(&change.resource)))
+    });
+    let converged = logged.iter().position(
+        |reported| matches!(reported, Reported::Converged(resource) if is_neovim(resource)),
+    );
 
-    assert!(shown.is_some() && converged.is_some(), "{logged}");
-    assert!(shown < converged, "{logged}");
+    assert!(proposed.is_some() && converged.is_some(), "{logged:?}");
+    assert!(proposed < converged, "{logged:?}");
 }
 
 #[tokio::test]
@@ -151,7 +157,7 @@ async fn the_change_set_is_shown_before_the_first_resource_is_converged() {
     )
     .await;
 
-    assert_neovim_is_shown_before_it_is_converged(&reporting.logged());
+    assert_neovim_is_proposed_before_it_is_converged(&reporting.logged());
 }
 
 #[tokio::test]
@@ -267,7 +273,7 @@ async fn an_answer_given_in_advance_is_still_shown_the_change_set() {
     )
     .await;
 
-    assert_neovim_is_shown_before_it_is_converged(&reporting.logged());
+    assert_neovim_is_proposed_before_it_is_converged(&reporting.logged());
 }
 
 #[tokio::test]

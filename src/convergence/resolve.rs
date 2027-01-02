@@ -1,11 +1,11 @@
 use {
     crate::{
-        convergence::assess::SourceReadings,
+        convergence::{Impediment, assess::SourceReadings},
         desired_state::{
             ChangeSetResource, ConflictingClaims, DesiredState, ResolvedResource, ResolvedWorkspace,
         },
     },
-    anyhow::{Result, bail},
+    anyhow::Result,
     configuration::{Identity, Resource},
     std::{collections::BTreeMap, path::Path},
 };
@@ -14,6 +14,16 @@ use {
 pub struct Resolution {
     pub resources: Vec<ChangeSetResource>,
     pub uncloned: Vec<ResolvedWorkspace>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "{} could not be read, so which crates it holds is unknown: {impediment}",
+    .workspace.source().named_with_its_directory()
+)]
+pub struct WorkspaceUnread {
+    pub workspace: ResolvedWorkspace,
+    pub impediment: Impediment,
 }
 
 pub fn resolve(
@@ -38,10 +48,13 @@ pub fn resolve(
                     .map(ChangeSetResource::Member),
             ),
             Ok(None) => uncloned.push(workspace.clone()),
-            Err(impediment) => bail!(
-                "{} could not be read, so which crates it holds is unknown: {impediment}",
-                workspace.source().named_with_its_directory()
-            ),
+            Err(impediment) => {
+                return Err(WorkspaceUnread {
+                    workspace: workspace.clone(),
+                    impediment,
+                }
+                .into());
+            }
         }
     }
 

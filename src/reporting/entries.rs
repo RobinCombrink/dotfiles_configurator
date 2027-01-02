@@ -1,4 +1,5 @@
 use {
+    super::reported::{Audience, Diagnosis, EntryChange, Remark, Reported, StandingTally, Tally},
     crate::{
         convergence::{HeldReason, Lane},
         machine::PrivilegeRefusal,
@@ -8,7 +9,7 @@ use {
     indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle},
     std::{
         fmt::{self, Display},
-        io::{self, Write},
+        io,
         sync::{Arc, Mutex, PoisonError},
         time::{Duration, Instant},
     },
@@ -94,7 +95,7 @@ impl Entry {
         )
     }
 
-    fn verb(&self) -> Verb {
+    pub(super) fn verb(&self) -> Verb {
         Verb::of(&self.subject)
     }
 }
@@ -106,7 +107,7 @@ impl Display for Entry {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Verb {
+pub(super) struct Verb {
     present: &'static str,
     past: &'static str,
 }
@@ -150,7 +151,7 @@ pub enum EntryStatus {
 }
 
 impl EntryStatus {
-    fn as_a_line(self, verb: Verb) -> String {
+    pub(super) fn as_a_line(self, verb: Verb) -> String {
         match self {
             EntryStatus::Running { .. } => verb.present.to_owned(),
             EntryStatus::Converged { took } => format!("{} {}", verb.past, Elapsed::from(took)),
@@ -257,6 +258,34 @@ pub struct Closing {
     pub left_standing: Option<StillStanding>,
 }
 
+impl Closing {
+    fn tally(&self, took: Duration) -> Tally {
+        Tally {
+            converged: self.converged,
+            failed: self.failed,
+            held: self.held,
+            left_standing: self.left_standing.as_ref().map(StillStanding::tally),
+            removed: self.removed,
+            migrated: self.migrated.len(),
+            passes: self.passes,
+            took,
+        }
+    }
+
+    fn remarks(self) -> Vec<Remark> {
+        let standing = self.left_standing.unwrap_or_default();
+        standing
+            .uncloned
+            .into_iter()
+            .map(Remark::Uncloned)
+            .chain(standing.unfetched.into_iter().map(Remark::Unfetched))
+            .chain(standing.undecided.into_iter().map(Remark::Undecided))
+            .chain(self.migrated.into_iter().map(Remark::Migrated))
+            .chain(self.notices.into_iter().map(Remark::Noticed))
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StillStanding {
     pub blocked: Vec<(Entry, String)>,
@@ -266,8 +295,20 @@ pub struct StillStanding {
     pub did_not_take: Vec<(Entry, String)>,
 }
 
+impl StillStanding {
+    fn tally(&self) -> StandingTally {
+        StandingTally {
+            blocked: self.blocked.len(),
+            uncloned: self.uncloned.len(),
+            unfetched: self.unfetched.len(),
+            undecided: self.undecided.len(),
+            did_not_take: self.did_not_take.len(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Elapsed {
+pub(super) enum Elapsed {
     Seconds(u64),
     Minutes {
         minutes: u64,
@@ -384,16 +425,20 @@ impl Row {
         }
     }
 
-    fn state_line(&self, now: Instant) -> String {
-        format!(
-            "{}: {}",
-            self.entry,
-            self.status(now).as_a_line(self.entry.verb())
-        )
+    fn change(&self, now: Instant) -> EntryChange {
+        EntryChange {
+            entry: self.entry.clone(),
+            status: self.status(now),
+        }
     }
 
-    fn reason(&self) -> Option<&str> {
-        self.ending.as_ref().and_then(|(ending, _)| ending.reason())
+    fn diagnosis(&self, now: Instant) -> Option<Diagnosis> {
+        let (ending, _) = self.ending.as_ref()?;
+        Some(Diagnosis {
+            change: self.change(now),
+            output: self.output.clone(),
+            reason: ending.reason()?.to_owned(),
+        })
     }
 }
 
@@ -466,62 +511,11 @@ impl Board {
         row
     }
 
-    fn diagnostics(&self, now: Instant) -> Option<String> {
-        let diagnosed: Vec<&Row> = self
-            .rows
+    fn diagnoses(&self, now: Instant) -> Vec<Diagnosis> {
+        self.rows
             .iter()
-            .filter(|row| row.reason().is_some())
-            .collect();
-        if diagnosed.is_empty() {
-            return None;
-        }
-
-        let mut written = String::from("diagnostics");
-        for row in diagnosed {
-            written.push('\n');
-            written.push_str(&row.state_line(now));
-            let reason = row.reason().unwrap_or_default();
-            for line in row.output.iter().map(String::as_str).chain(reason.lines()) {
-                written.push_str("\n  ");
-                written.push_str(line);
-            }
-        }
-        Some(written)
-    }
-}
-
-struct Tally<'closing> {
-    closing: &'closing Closing,
-    duration: Duration,
-}
-
-impl Display for Tally<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} converged, {} failed, {} held, ",
-            self.closing.converged, self.closing.failed, self.closing.held,
-        )?;
-        if let Some(standing) = &self.closing.left_standing {
-            write!(
-                formatter,
-                "{} still blocked, {} still uncloned, {} unfetched, {} undecided, \
-                 {} did not take, ",
-                standing.blocked.len(),
-                standing.uncloned.len(),
-                standing.unfetched.len(),
-                standing.undecided.len(),
-                standing.did_not_take.len(),
-            )?;
-        }
-        write!(
-            formatter,
-            "{} removed, {} migrated, over {} pass(es) in {}",
-            self.closing.removed,
-            self.closing.migrated.len(),
-            self.closing.passes,
-            Elapsed::from(self.duration)
-        )
+            .filter_map(|row| row.diagnosis(now))
+            .collect()
     }
 }
 
@@ -529,7 +523,7 @@ impl Display for Tally<'_> {
 // ADR 0013
 pub enum Screen {
     Terminal,
-    Lines(Box<dyn Write + Send>),
+    Lines(Box<dyn Audience>),
 }
 
 impl fmt::Debug for Screen {
@@ -581,15 +575,20 @@ impl<C: Clock> Presentation<C> {
         }
     }
 
-    pub(super) fn show(&mut self, message: &str) {
+    pub(super) fn show(&mut self, reported: &Reported) {
         match &mut self.screen {
-            Screen::Lines(output) => {
-                let _ = writeln!(output, "{message}");
-            }
-            Screen::Terminal if self.concluded => eprintln!("{message}"),
+            Screen::Lines(audience) => audience.shown(reported),
+            Screen::Terminal if self.concluded => eprintln!("{reported}"),
             Screen::Terminal => {
-                let _ = self.progress.println(message);
+                let _ = self.progress.println(reported.to_string());
             }
+        }
+    }
+
+    pub(super) fn logged(&mut self, reported: &Reported) {
+        match &mut self.screen {
+            Screen::Lines(audience) => audience.logged(reported),
+            Screen::Terminal => {}
         }
     }
 
@@ -600,14 +599,12 @@ impl<C: Clock> Presentation<C> {
         }
     }
 
-    pub(super) fn started(&mut self, entry: &Entry, at: Instant) -> String {
+    pub(super) fn started(&mut self, entry: &Entry, at: Instant) -> EntryChange {
         let row = self.board.started(entry, at);
-        let state_line = row.state_line(at);
+        let change = row.change(at);
         let phase = row.phase.clone();
         match &mut self.screen {
-            Screen::Lines(output) => {
-                let _ = writeln!(output, "{state_line}");
-            }
+            Screen::Lines(audience) => audience.shown(&Reported::Became(change.clone())),
             Screen::Terminal => {
                 let row = self
                     .progress
@@ -615,7 +612,7 @@ impl<C: Clock> Presentation<C> {
                 self.table.push((entry.clone(), row));
             }
         }
-        state_line
+        change
     }
 
     pub(super) fn spoke(&mut self, entry: &Entry, line: &str) {
@@ -658,31 +655,31 @@ impl<C: Clock> Presentation<C> {
             .map(|(_, row)| row)
     }
 
-    pub(super) fn finished(&mut self, entry: &Entry, outcome: EntryOutcome, at: Instant) -> String {
+    pub(super) fn finished(
+        &mut self,
+        entry: &Entry,
+        outcome: EntryOutcome,
+        at: Instant,
+    ) -> EntryChange {
         self.ended(entry, Ending::from(outcome), at)
     }
 
-    fn ended(&mut self, entry: &Entry, ending: Ending, at: Instant) -> String {
-        let row = self.board.ended(entry, ending, at);
-        let state_line = row.state_line(at);
-        let on_the_table = row.status(at).on_the_table(entry.verb());
-        self.redrawn(entry, &state_line, on_the_table);
-        state_line
+    fn ended(&mut self, entry: &Entry, ending: Ending, at: Instant) -> EntryChange {
+        let change = self.board.ended(entry, ending, at).change(at);
+        self.redrawn(&change);
+        change
     }
 
-    fn did_not_take(&mut self, entry: &Entry, reason: String, at: Instant) -> String {
-        let row = self.board.did_not_take(entry, reason, at);
-        let state_line = row.state_line(at);
-        let on_the_table = row.status(at).on_the_table(entry.verb());
-        self.redrawn(entry, &state_line, on_the_table);
-        state_line
+    fn did_not_take(&mut self, entry: &Entry, reason: String, at: Instant) -> EntryChange {
+        let change = self.board.did_not_take(entry, reason, at).change(at);
+        self.redrawn(&change);
+        change
     }
 
-    fn redrawn(&mut self, entry: &Entry, state_line: &str, on_the_table: String) {
+    fn redrawn(&mut self, change: &EntryChange) {
+        let EntryChange { entry, status } = change;
         match &mut self.screen {
-            Screen::Lines(output) => {
-                let _ = writeln!(output, "{state_line}");
-            }
+            Screen::Lines(audience) => audience.shown(&Reported::Became(change.clone())),
             Screen::Terminal => {
                 let drawn = self.running_on_the_table(entry).cloned().or_else(|| {
                     self.table
@@ -700,85 +697,59 @@ impl<C: Clock> Presentation<C> {
                 };
                 row.set_style(finished_row_style());
                 row.set_prefix(entry.on_the_table());
-                row.finish_with_message(on_the_table);
+                row.finish_with_message(status.on_the_table(entry.verb()));
             }
         }
     }
 
-    pub(super) fn concluded(&mut self, closing: Closing, at: Instant) -> Vec<String> {
+    pub(super) fn concluded(&mut self, closing: Closing, at: Instant) -> Vec<Reported> {
         if self.concluded {
             return Vec::new();
         }
 
         let mut written_down = Vec::new();
         let standing = closing.left_standing.clone().unwrap_or_default();
-        for (entry, reason) in &standing.blocked {
-            written_down.push(self.ended(entry, Ending::Blocked(reason.clone()), at));
+        for (entry, reason) in standing.blocked {
+            let change = self.ended(&entry, Ending::Blocked(reason), at);
+            written_down.push(Reported::Became(change));
         }
-        for (entry, reason) in &standing.did_not_take {
-            written_down.push(self.did_not_take(entry, reason.clone(), at));
+        for (entry, reason) in standing.did_not_take {
+            let change = self.did_not_take(&entry, reason, at);
+            written_down.push(Reported::Became(change));
         }
 
-        let tally = Tally {
-            closing: &closing,
-            duration: at.saturating_duration_since(self.board.began),
-        }
-        .to_string();
-        let mut afterwards: Vec<String> = standing
-            .uncloned
-            .iter()
-            .map(|workspace| {
-                format!("uncloned {workspace} (its members are unknown until it is cloned)")
-            })
-            .chain(
-                standing
-                    .unfetched
-                    .iter()
-                    .map(|unfetched| format!("unfetched {unfetched}")),
-            )
-            .chain(
-                standing
-                    .undecided
-                    .iter()
-                    .map(|undecided| format!("undecided {undecided}")),
-            )
-            .chain(
-                closing
-                    .migrated
-                    .iter()
-                    .map(|migration| format!("migrated {migration}")),
-            )
-            .chain(
-                closing
-                    .notices
-                    .iter()
-                    .map(|notice| format!("notice {notice}")),
-            )
+        let took = at.saturating_duration_since(self.board.began);
+        let tally = Reported::Tallied(closing.tally(took));
+        let remarks: Vec<Reported> = closing
+            .remarks()
+            .into_iter()
+            .map(Reported::Remarked)
             .collect();
-        written_down.extend(afterwards.iter().cloned());
+        written_down.extend(remarks.iter().cloned());
         written_down.push(tally.clone());
 
-        let diagnostics = self.board.diagnostics(at);
-        let shown: Vec<String> = match &self.screen {
-            Screen::Lines(_) => {
-                let mut shown: Vec<String> = diagnostics.into_iter().collect();
-                shown.append(&mut afterwards);
-                shown.push(tally);
-                shown
-            }
-            Screen::Terminal => {
-                let mut shown = vec![tally];
-                shown.append(&mut afterwards);
-                shown.extend(diagnostics);
-                shown
-            }
+        let diagnoses = self.board.diagnoses(at);
+        let diagnosed = (!diagnoses.is_empty()).then_some(Reported::Diagnosed(diagnoses));
+        let shown: Vec<Reported> = match &self.screen {
+            Screen::Lines(_) => diagnosed
+                .into_iter()
+                .chain(remarks)
+                .chain([tally])
+                .collect(),
+            Screen::Terminal => [tally]
+                .into_iter()
+                .chain(remarks)
+                .chain(diagnosed)
+                .collect(),
         };
 
         if let Screen::Terminal = self.screen {
             self.progress.set_draw_target(ProgressDrawTarget::hidden());
         }
         self.concluded = true;
-        self.show(&shown.join("\n"));
+        for reported in &shown {
+            self.show(reported);
+        }
         written_down
     }
 }

@@ -29,7 +29,7 @@ use {
     },
     anyhow::{Context, anyhow},
     clock::{Clock, Deadline, SystemClock},
-    configuration::{Identity, Migration, Notice, Resource, ResourceKind, path_folding},
+    configuration::{Identity, Migration, Notice, Resource, ResourceKind, Version, path_folding},
     estates::Account,
     futures::future,
     std::{
@@ -188,6 +188,20 @@ pub enum Enactment {
     },
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum Unplanned {
+    #[error("Nothing was applied")]
+    BeforeAnyChange {
+        #[source]
+        cause: anyhow::Error,
+    },
+    #[error("{cause:#}")]
+    AfterWork {
+        work: Box<WorkDone>,
+        cause: anyhow::Error,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StayedChanged {
     pub signed_in: Vec<Account>,
@@ -222,7 +236,7 @@ fn confirmed_by(
     signed_in: &[Account],
     clones: &ClonesFetched,
 ) -> Result<Yes<EnactTheChangeSet>, StayedChanged> {
-    report.announce(&change_set.to_string());
+    report.propose(change_set);
     EnactTheChangeSet::put_to(operator).ok_or_else(|| {
         let stayed = StayedChanged {
             signed_in: signed_in.to_vec(),
@@ -277,7 +291,7 @@ pub async fn apply(
     let (first_change_set, first_readings) =
         planned(desired_state, machine, report, &first_standings, &clones)
             .await
-            .context("Nothing was applied")?;
+            .map_err(|cause| Unplanned::BeforeAnyChange { cause })?;
 
     let mut confirmed = None;
     if first_change_set.would_enact_something() {
@@ -324,11 +338,15 @@ pub async fn apply(
             (Some(already_planned), true) => already_planned,
             _ => match planned(desired_state, machine, report, &standings, &clones).await {
                 Ok(planned) => planned,
-                Err(unplanned) => {
+                Err(cause) => {
                     work.notices
                         .extend(notice_of_an_environment_change(&work.converged));
                     report.conclude(work.closing());
-                    return Err(unplanned);
+                    return Err(Unplanned::AfterWork {
+                        work: Box::new(work),
+                        cause,
+                    }
+                    .into());
                 }
             },
         };
@@ -674,7 +692,9 @@ async fn attempt(
     let mut settled: Vec<Settled<Reached>> = Vec::new();
     for (position, change) in in_lane(&pending, Lane::Replacement) {
         let attempted = match refusal_to_replace_again(change, self_replacement) {
-            Some(refusal) => Reached::Attempted(failed(change, &change.entry(), refusal, report)),
+            Some(refusal) => {
+                Reached::Attempted(failed(change, &change.entry(), refusal.into(), report))
+            }
             None => converge_one(change, readings, machine, report).await,
         };
         let replaced_itself = match attempted {
@@ -1053,7 +1073,7 @@ async fn update_winget_sources(machine: &impl WriteMachine, report: &RunReport) 
 fn refusal_to_replace_again(
     change: &Change,
     self_replacement: &SelfReplacement,
-) -> Option<anyhow::Error> {
+) -> Option<AlreadyTookOver> {
     let SelfReplacement::Spent { replaced } = self_replacement else {
         return None;
     };
@@ -1061,12 +1081,21 @@ fn refusal_to_replace_again(
         return None;
     }
 
-    Some(anyhow!(
-        "{} took this run over from {replaced} and still reads as behind its latest release ({}). \
-         Replacing it a second time in one run could restart it without end.",
-        currency::this_build(),
-        change.reason
-    ))
+    Some(AlreadyTookOver {
+        replaced: replaced.clone(),
+        reason: change.reason.clone(),
+    })
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "{} took this run over from {replaced} and still reads as behind its latest release \
+     ({reason}). Replacing it a second time in one run could restart it without end.",
+    currency::this_build()
+)]
+pub struct AlreadyTookOver {
+    pub replaced: Version,
+    pub reason: DriftReason,
 }
 
 async fn converge_one(
@@ -1147,7 +1176,7 @@ fn conclude(
 ) -> Attempted {
     match outcome {
         Ok(Placement::Placed) => {
-            report.note(&format!("converged {}", change.resource));
+            report.converged(&change.resource);
             report.entry_finished(entry, EntryOutcome::Converged);
             Attempted::Converged
         }

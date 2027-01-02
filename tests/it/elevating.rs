@@ -9,12 +9,12 @@ use {
     configuration::{ApplicationName, Resource},
     dotfiles_configurator::{
         convergence::{
-            ApplyOutcome, HeldReason,
+            ApplyOutcome, HeldReason, Lane,
             apply::{Failure, FailureReason},
         },
         ending::Convergence,
         machine::ElevatedWork,
-        reporting::RunKind,
+        reporting::{Entry, EntryStatus, RunKind},
     },
     std::path::PathBuf,
 };
@@ -127,13 +127,19 @@ async fn an_entry_waiting_on_elevation_is_reported_once_when_the_elevated_run_se
 
     applied(&machine, vec![declared_application("Steam")], &reporting).await;
 
-    let shown = reporting.shown();
-    let states: Vec<&str> = shown
-        .lines()
-        .filter_map(|line| line.split_once(" Steam: "))
-        .map(|(_, state)| state.split(' ').next().unwrap_or(state))
-        .collect();
-    assert_eq!(states, ["installing", "installed"], "{shown}");
+    let installing_steam = Entry::new(Lane::Install, &declared_application("Steam"));
+    let (_, steam) = reporting
+        .states_by_entry()
+        .into_iter()
+        .find(|(entry, _)| *entry == installing_steam)
+        .expect("Steam's states");
+    assert!(
+        matches!(
+            steam[..],
+            [EntryStatus::Running { .. }, EntryStatus::Converged { .. }]
+        ),
+        "{steam:?}"
+    );
 }
 
 #[tokio::test]

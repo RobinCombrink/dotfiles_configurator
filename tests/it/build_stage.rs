@@ -15,7 +15,7 @@ use {
         machine::ReadMachine,
         machine::build_cache::{CloneName, KeptBuilds},
         machine::workspace_reading::{MemberReading, WorkspaceReading},
-        reporting::RunKind,
+        reporting::{EntryStatus, RunKind},
     },
     std::{
         collections::BTreeSet,
@@ -307,27 +307,31 @@ async fn a_build_that_fails_leaves_each_member_to_build_in_its_own_install() {
     assert_eq!(outcome.work.converged.len(), 2, "{outcome:?}");
 }
 
-fn states_of_the_build(shown: &str) -> Vec<&str> {
-    shown
-        .lines()
-        .take_while(|line| *line != "diagnostics")
-        .filter_map(|line| line.strip_prefix("[cargo] build: "))
-        .map(|state| state.split(' ').next().unwrap_or(state))
-        .collect()
+fn states_of_the_build_and_of_its_one_member(reporting: &Reporting) -> [Vec<EntryStatus>; 2] {
+    let states: Vec<Vec<EntryStatus>> = reporting
+        .states_by_entry()
+        .into_iter()
+        .map(|(_, states)| states)
+        .collect();
+    states
+        .try_into()
+        .expect("a build and its one member, each an entry of its own")
 }
 
 #[tokio::test]
-async fn a_workspace_build_is_reported_as_a_cargo_entry_from_building_to_built() {
+async fn a_workspace_build_is_reported_in_its_own_entry_from_running_to_converged() {
     let machine = machine_holding_the_workspace(&[("claude-session", never_installed())]);
     let reporting = Reporting::opening(RunKind::Apply);
 
     applying_reported_to(Vec::new(), &machine, &reporting).await;
 
-    let shown = reporting.shown();
-    assert_eq!(
-        states_of_the_build(&shown),
-        ["building", "built"],
-        "{shown}"
+    let [build, _] = states_of_the_build_and_of_its_one_member(&reporting);
+    assert!(
+        matches!(
+            build[..],
+            [EntryStatus::Running { .. }, EntryStatus::Converged { .. }]
+        ),
+        "{build:?}"
     );
 }
 
@@ -339,10 +343,16 @@ async fn a_workspace_build_that_fails_is_reported_failed_in_its_own_entry() {
 
     applying_reported_to(Vec::new(), &machine, &reporting).await;
 
-    let shown = reporting.shown();
-    assert_eq!(
-        states_of_the_build(&shown),
-        ["building", "failed"],
-        "{shown}"
+    let [build, member] = states_of_the_build_and_of_its_one_member(&reporting);
+    assert!(
+        matches!(
+            build[..],
+            [EntryStatus::Running { .. }, EntryStatus::Failed]
+        ),
+        "{build:?}"
+    );
+    assert!(
+        matches!(member.last(), Some(EntryStatus::Converged { .. })),
+        "{member:?}"
     );
 }

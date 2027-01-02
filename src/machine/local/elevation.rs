@@ -9,7 +9,10 @@ use {
 };
 #[cfg(target_family = "windows")]
 use {
-    crate::machine::{Answered, Elevation, Exited, local::wide::wide},
+    crate::{
+        machine::{Answered, Elevation, Exited, local::wide::wide},
+        reporting::ChildOutput,
+    },
     std::{
         env,
         ffi::OsStr,
@@ -149,7 +152,7 @@ pub async fn run_elevated<Asker: Copy>(
         }
         Launched::Exited(exited) => exited,
     };
-    report.note(&format!("{} {exited}", executable.display()));
+    report.exited(ChildOutput::Captured, &executable, exited);
 
     settled_by(exited, &results, batch).map(Elevation::Performed)
 }

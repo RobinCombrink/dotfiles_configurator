@@ -1,34 +1,66 @@
 use {
     super::*,
-    crate::{convergence::Impediment, machine::UvObstacle},
+    crate::{machine::UvObstacle, test_support::Transcript},
     chrono::DateTime,
     clock::{FakeClock, TimeControl},
     configuration::{
-        CargoPackage, CargoSource, Package, PackageName, Requirement, WingetPackage,
-        WingetPackageId,
+        CargoPackage, CargoSource, Package, PackageName, WingetPackage, WingetPackageId,
     },
     indicatif::InMemoryTerm,
     proptest::prelude::*,
-    std::sync::{Arc, Mutex},
 };
 
-#[derive(Clone, Default)]
-struct Transcript(Arc<Mutex<Vec<u8>>>);
+fn states_shown_in(transcript: &Transcript) -> Vec<(Entry, EntryStatus)> {
+    transcript
+        .everything_shown()
+        .into_iter()
+        .filter_map(|reported| match reported {
+            Reported::Became(EntryChange { entry, status }) => Some((entry, status)),
+            _ => None,
+        })
+        .collect()
+}
 
-impl Write for Transcript {
-    fn write(&mut self, written: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(written);
-        Ok(written.len())
-    }
+fn diagnoses_shown_in(transcript: &Transcript) -> Vec<Diagnosis> {
+    transcript
+        .everything_shown()
+        .into_iter()
+        .filter_map(|reported| match reported {
+            Reported::Diagnosed(diagnoses) => Some(diagnoses),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
 
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+fn only_tally_shown_in(transcript: &Transcript) -> Tally {
+    match transcript.everything_shown().as_slice() {
+        [Reported::Tallied(tally)] => tally.clone(),
+        shown => panic!("{shown:?}"),
     }
 }
 
-impl Transcript {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+fn just_started() -> EntryStatus {
+    EntryStatus::Running {
+        elapsed: Duration::ZERO,
+        advance: None,
+    }
+}
+
+fn converged_in(seconds: u64) -> EntryStatus {
+    EntryStatus::Converged {
+        took: Duration::from_secs(seconds),
+    }
+}
+
+fn diagnosed(entry: &Entry, status: EntryStatus, output: &[&str], reason: &str) -> Diagnosis {
+    Diagnosis {
+        change: EntryChange {
+            entry: entry.clone(),
+            status,
+        },
+        output: output.iter().map(|line| (*line).to_owned()).collect(),
+        reason: reason.to_owned(),
     }
 }
 
@@ -52,7 +84,7 @@ fn written_without_a_terminal(transcript: &Transcript) -> (Presentation<FakeCloc
     let (clock, _) = FakeClock::at(DateTime::UNIX_EPOCH);
     let began = clock.instant();
     let presentation = Presentation::new(
-        Screen::Lines(Box::new(transcript.clone())),
+        transcript.screen(),
         MultiProgress::with_draw_target(ProgressDrawTarget::hidden()),
         began,
         clock,
@@ -86,7 +118,31 @@ fn a_refusal_ends_its_entry_failed_with_the_refusal_as_its_reason() {
 }
 
 #[test]
-fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_tally() {
+fn without_a_terminal_each_state_change_is_shown_as_it_happens() {
+    let transcript = Transcript::default();
+    let (mut presentation, began) = written_without_a_terminal(&transcript);
+    let stop_gate = Entry::new(Lane::Cargo, &cargo_package("stop-gate"));
+
+    presentation.started(&stop_gate, began);
+    let once_started = states_shown_in(&transcript);
+    presentation.finished(
+        &stop_gate,
+        EntryOutcome::Converged,
+        began + Duration::from_secs(41),
+    );
+
+    assert_eq!(once_started, [(stop_gate.clone(), just_started())]);
+    assert_eq!(
+        states_shown_in(&transcript),
+        [
+            (stop_gate.clone(), just_started()),
+            (stop_gate, converged_in(41)),
+        ]
+    );
+}
+
+#[test]
+fn without_a_terminal_a_run_closes_on_its_diagnoses_then_its_notices_then_its_tally() {
     let transcript = Transcript::default();
     let (mut presentation, began) = written_without_a_terminal(&transcript);
     let at = |seconds: u64| began + Duration::from_secs(seconds);
@@ -103,13 +159,15 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
     presentation.finished(&neovim, failed("Could not install Neovim.Neovim"), at(60));
     presentation.started(&ripgrep, at(60));
     presentation.spoke(&ripgrep, "Replacing rg.exe");
+    let launcher_running = HeldReason::Uv(UvObstacle::LauncherRunning("rg.exe".into()));
     presentation.finished(
         &ripgrep,
         EntryOutcome::Held {
-            reason: HeldReason::Uv(UvObstacle::LauncherRunning("rg.exe".into())),
+            reason: launcher_running.clone(),
         },
         at(100),
     );
+    let shown_before_the_close = transcript.everything_shown().len();
     presentation.concluded(
         Closing {
             converged: 1,
@@ -118,7 +176,7 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
             notices: vec!["open a new shell".to_owned()],
             passes: 2,
             left_standing: Some(StillStanding {
-                blocked: vec![(coverage, "cargo is not on the path".to_owned())],
+                blocked: vec![(coverage.clone(), "cargo is not on the path".to_owned())],
                 ..StillStanding::default()
             }),
             ..Closing::default()
@@ -126,57 +184,146 @@ fn without_a_terminal_each_state_change_is_a_line_then_the_diagnostics_then_the_
         at(100),
     );
 
+    let shown = transcript.everything_shown();
+    let [
+        Reported::Became(blocked),
+        Reported::Diagnosed(diagnoses),
+        Reported::Remarked(remark),
+        Reported::Tallied(tally),
+    ] = &shown[shown_before_the_close..]
+    else {
+        panic!("{shown:?}");
+    };
     assert_eq!(
-        transcript.text(),
-        "[cargo] stop-gate: installing\n\
-         [cargo] stop-gate: installed 41s\n\
-         [install] Neovim.Neovim: installing\n\
-         [install] Neovim.Neovim: failed\n\
-         [cargo] ripgrep: installing\n\
-         [cargo] ripgrep: held\n\
-         [cargo] cargo-llvm-cov: blocked\n\
-         diagnostics\n\
-         [install] Neovim.Neovim: failed\n\
-         \x20 Installer failed with exit code: 1603\n\
-         \x20 Could not install Neovim.Neovim\n\
-         [cargo] ripgrep: held\n\
-         \x20 Replacing rg.exe\n\
-         \x20 rg.exe is being executed\n\
-         [cargo] cargo-llvm-cov: blocked\n\
-         \x20 cargo is not on the path\n\
-         notice open a new shell\n\
-         1 converged, 1 failed, 1 held, 1 still blocked, 0 still uncloned, 0 unfetched, \
-         0 undecided, 0 did not take, 0 removed, \
-         0 migrated, over 2 pass(es) in 1m40s\n"
+        *blocked,
+        EntryChange {
+            entry: coverage.clone(),
+            status: EntryStatus::Blocked
+        }
+    );
+    assert_eq!(
+        *diagnoses,
+        [
+            diagnosed(
+                &neovim,
+                EntryStatus::Failed,
+                &["Installer failed with exit code: 1603"],
+                "Could not install Neovim.Neovim"
+            ),
+            diagnosed(
+                &ripgrep,
+                EntryStatus::Held,
+                &["Replacing rg.exe"],
+                &launcher_running.to_string()
+            ),
+            diagnosed(
+                &coverage,
+                EntryStatus::Blocked,
+                &[],
+                "cargo is not on the path"
+            ),
+        ]
+    );
+    assert_eq!(*remark, Remark::Noticed("open a new shell".to_owned()));
+    assert_eq!(
+        *tally,
+        Tally {
+            converged: 1,
+            failed: 1,
+            held: 1,
+            left_standing: Some(StandingTally {
+                blocked: 1,
+                ..StandingTally::default()
+            }),
+            removed: 0,
+            migrated: 0,
+            passes: 2,
+            took: Duration::from_secs(100),
+        }
     );
 }
 
-#[test]
-fn a_blocked_entry_is_shown_with_what_blocks_it() {
-    let transcript = Transcript::default();
-    let (mut presentation, began) = written_without_a_terminal(&transcript);
-    let impediment = Impediment::Absent(Requirement::CargoBinariesOnSearchPath).to_string();
+fn told_about(count: usize, told: &str) -> Vec<String> {
+    (0..count).map(|index| format!("{told} {index}")).collect()
+}
 
-    presentation.concluded(
-        Closing {
+fn entries_told_about(count: usize) -> Vec<(Entry, String)> {
+    (0..count)
+        .map(|index| (link(&format!("link-{index}")), "a reason".to_owned()))
+        .collect()
+}
+
+proptest! {
+    #[test]
+    fn a_tally_counts_everything_its_run_closed_on(
+        (converged, failed, held, removed, passes) in (0_usize..5, 0_usize..5, 0_usize..5, 0_usize..5, 0_usize..5),
+        (blocked, uncloned, unfetched, undecided, did_not_take, migrated) in
+            (0_usize..5, 0_usize..5, 0_usize..5, 0_usize..5, 0_usize..5, 0_usize..5),
+        seconds in 0_u64..10_000,
+    ) {
+        let closing = Closing {
+            converged,
+            failed,
+            held,
+            removed,
+            migrated: told_about(migrated, "migration"),
+            notices: Vec::new(),
+            passes,
             left_standing: Some(StillStanding {
-                blocked: vec![(
-                    Entry::new(Lane::Cargo, &cargo_package("rg")),
-                    impediment.clone(),
-                )],
-                ..StillStanding::default()
+                blocked: entries_told_about(blocked),
+                uncloned: told_about(uncloned, "uncloned"),
+                unfetched: told_about(unfetched, "unfetched"),
+                undecided: told_about(undecided, "undecided"),
+                did_not_take: entries_told_about(did_not_take),
             }),
-            ..Closing::default()
-        },
-        began,
-    );
+        };
 
-    let shown = transcript.text();
-    let (_, diagnostics) = shown
-        .split_once("\ndiagnostics\n")
-        .expect("a run leaving an entry blocked closes on its diagnostics");
-    let lines: Vec<&str> = diagnostics.lines().take(2).map(str::trim).collect();
-    assert_eq!(lines, ["[cargo] rg: blocked", impediment.as_str()]);
+        prop_assert_eq!(
+            closing.tally(Duration::from_secs(seconds)),
+            Tally {
+                converged,
+                failed,
+                held,
+                left_standing: Some(StandingTally {
+                    blocked,
+                    uncloned,
+                    unfetched,
+                    undecided,
+                    did_not_take,
+                }),
+                removed,
+                migrated,
+                passes,
+                took: Duration::from_secs(seconds),
+            }
+        );
+    }
+}
+
+#[test]
+fn a_run_remarks_on_what_it_left_standing_then_what_it_migrated_then_its_notices() {
+    let closing = Closing {
+        migrated: vec!["the migration".to_owned()],
+        notices: vec!["the notice".to_owned()],
+        left_standing: Some(StillStanding {
+            uncloned: vec!["the uncloned".to_owned()],
+            unfetched: vec!["the unfetched".to_owned()],
+            undecided: vec!["the undecided".to_owned()],
+            ..StillStanding::default()
+        }),
+        ..Closing::default()
+    };
+
+    assert_eq!(
+        closing.remarks(),
+        [
+            Remark::Uncloned("the uncloned".to_owned()),
+            Remark::Unfetched("the unfetched".to_owned()),
+            Remark::Undecided("the undecided".to_owned()),
+            Remark::Migrated("the migration".to_owned()),
+            Remark::Noticed("the notice".to_owned()),
+        ]
+    );
 }
 
 #[test]
@@ -192,7 +339,7 @@ fn an_entry_that_converged_but_still_reads_as_drifted_is_reported_as_not_having_
             converged: 1,
             passes: 1,
             left_standing: Some(StillStanding {
-                did_not_take: vec![(stop_gate, "still at 0.1.0".to_owned())],
+                did_not_take: vec![(stop_gate.clone(), "still at 0.1.0".to_owned())],
                 ..StillStanding::default()
             }),
             ..Closing::default()
@@ -201,16 +348,21 @@ fn an_entry_that_converged_but_still_reads_as_drifted_is_reported_as_not_having_
     );
 
     assert_eq!(
-        transcript.text(),
-        "[cargo] stop-gate: installing\n\
-         [cargo] stop-gate: installed 0s\n\
-         [cargo] stop-gate: did not take\n\
-         diagnostics\n\
-         [cargo] stop-gate: did not take\n\
-         \x20 still at 0.1.0\n\
-         1 converged, 0 failed, 0 held, 0 still blocked, 0 still uncloned, 0 unfetched, \
-         0 undecided, 1 did not take, 0 removed, \
-         0 migrated, over 1 pass(es) in 0s\n"
+        states_shown_in(&transcript),
+        [
+            (stop_gate.clone(), just_started()),
+            (stop_gate.clone(), converged_in(0)),
+            (stop_gate.clone(), EntryStatus::DidNotTake),
+        ]
+    );
+    assert_eq!(
+        diagnoses_shown_in(&transcript),
+        [diagnosed(
+            &stop_gate,
+            EntryStatus::DidNotTake,
+            &[],
+            "still at 0.1.0"
+        )]
     );
 }
 
@@ -222,7 +374,10 @@ fn an_entry_that_fails_before_it_starts_is_still_reported_as_failed() {
 
     presentation.finished(&configurator, failed("still behind"), began);
 
-    assert_eq!(transcript.text(), "[self] dotfiles_configurator: failed\n");
+    assert_eq!(
+        states_shown_in(&transcript),
+        [(configurator, EntryStatus::Failed)]
+    );
 }
 
 #[test]
@@ -240,10 +395,17 @@ fn a_run_that_changed_nothing_still_closes_on_its_tally() {
     );
 
     assert_eq!(
-        transcript.text(),
-        "0 converged, 0 failed, 0 held, 0 still blocked, 0 still uncloned, 0 unfetched, \
-         0 undecided, 0 did not take, 0 removed, \
-         0 migrated, over 1 pass(es) in 0s\n"
+        only_tally_shown_in(&transcript),
+        Tally {
+            converged: 0,
+            failed: 0,
+            held: 0,
+            left_standing: Some(StandingTally::default()),
+            removed: 0,
+            migrated: 0,
+            passes: 1,
+            took: Duration::ZERO,
+        }
     );
 }
 
@@ -262,24 +424,7 @@ fn a_run_handed_to_a_newer_build_counts_only_what_it_did_itself() {
         began,
     );
 
-    assert_eq!(
-        transcript.text(),
-        "1 converged, 0 failed, 0 held, 0 removed, 0 migrated, over 1 pass(es) in 0s\n"
-    );
-}
-
-#[test]
-fn a_running_row_on_the_table_shows_how_long_it_has_been_running() {
-    let verb = Verb::of(&Subject::Resource(ResourceKind::Package));
-
-    assert_eq!(
-        EntryStatus::Running {
-            elapsed: Duration::from_secs(41),
-            advance: None,
-        }
-        .on_the_table(verb),
-        "installing… 41s"
-    );
+    assert_eq!(only_tally_shown_in(&transcript).left_standing, None);
 }
 
 #[test]
@@ -291,8 +436,16 @@ fn a_row_whose_download_has_a_known_size_shows_how_far_it_has_come() {
     presentation.started(&neovim, began);
     presentation.advanced(&neovim, Some(Advance::of("downloading", 68, Some(200))));
 
-    let status = presentation.board.rows[0].status(began);
-    assert_eq!(status.on_the_table(neovim.verb()), "downloading 34%");
+    assert_eq!(
+        status_of(&presentation, &neovim, began),
+        Some(EntryStatus::Running {
+            elapsed: Duration::ZERO,
+            advance: Some(Advance {
+                verb: "downloading",
+                percent: Some(34)
+            }),
+        })
+    );
 }
 
 #[test]
@@ -305,8 +458,10 @@ fn a_row_whose_download_has_finished_goes_back_to_how_long_it_has_been_running()
     presentation.advanced(&neovim, Some(Advance::of("downloading", 68, Some(200))));
     presentation.advanced(&neovim, None);
 
-    let status = presentation.board.rows[0].status(began);
-    assert_eq!(status.on_the_table(neovim.verb()), "installing… 0s");
+    assert_eq!(
+        status_of(&presentation, &neovim, began),
+        Some(just_started())
+    );
 }
 
 #[test]
@@ -724,7 +879,7 @@ fn a_settled_rows_elapsed_time_runs_from_its_start_through_its_wait_for_elevatio
 }
 
 #[test]
-fn without_a_terminal_a_wait_writes_no_line() {
+fn without_a_terminal_a_wait_is_not_shown() {
     let transcript = Transcript::default();
     let (mut presentation, began) = written_without_a_terminal(&transcript);
     let gitconfig = link(".gitconfig");
@@ -737,9 +892,8 @@ fn without_a_terminal_a_wait_writes_no_line() {
     presentation.resumed(&neovim);
 
     assert_eq!(
-        transcript.text(),
-        "[instant] .gitconfig: linking\n\
-         [install] Neovim.Neovim: installing\n"
+        states_shown_in(&transcript),
+        [(gitconfig, just_started()), (neovim, just_started())]
     );
 }
 

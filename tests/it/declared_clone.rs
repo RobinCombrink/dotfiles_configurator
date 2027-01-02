@@ -45,7 +45,8 @@ async fn a_clone_on_a_persons_own_branch_behind_its_remote_is_left_there_and_not
     let outcome = enacted(&desired_state, &machine, &applying).await;
 
     assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
-    assert!(!applying.shown().contains(FLUTTER), "{}", applying.shown());
+    assert_eq!(applying.states_by_entry(), []);
+    assert_eq!(applying.remarks(), []);
     assert_eq!(
         machine.checked_out_in(&clone_of_flutter()),
         Some(on_a_branch_of_alices_behind_its_remote())

@@ -8,7 +8,10 @@ use {
     },
     configuration::Resource,
     dotfiles_configurator::{
-        convergence::ApplyOutcome, ending::Convergence, machine::ReadMachine, reporting::RunKind,
+        convergence::ApplyOutcome,
+        ending::Convergence,
+        machine::ReadMachine,
+        reporting::{Reported, RunKind, StandingTally},
     },
 };
 
@@ -18,15 +21,6 @@ async fn applied(
     reporting: &Reporting,
 ) -> ApplyOutcome {
     enacted(&declaring(resources, Vec::new()), machine, reporting).await
-}
-
-fn last_shown(reporting: &Reporting) -> String {
-    reporting
-        .shown()
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .to_owned()
 }
 
 #[tokio::test]
@@ -40,8 +34,15 @@ async fn a_run_writes_down_what_it_converged() {
     )
     .await;
 
-    let logged = reporting.logged();
-    assert!(logged.contains("converged application Neovim"), "{logged}");
+    let converged: Vec<String> = reporting
+        .logged()
+        .into_iter()
+        .filter_map(|reported| match reported {
+            Reported::Converged(resource) => Some(resource.name()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(converged, ["Neovim"]);
 }
 
 #[tokio::test]
@@ -55,7 +56,12 @@ async fn a_run_that_finds_no_drift_is_still_written_down() {
     assert!(outcome.work.converged.is_empty(), "{outcome:?}");
     assert_eq!(outcome.convergence(), Convergence::Converged);
     let logged = reporting.logged();
-    assert!(logged.contains("reading application Neovim"), "{logged}");
+    assert!(
+        logged
+            .iter()
+            .any(|reported| matches!(reported, Reported::Reading(read) if read.name() == "Neovim")),
+        "{logged:?}"
+    );
 }
 
 #[tokio::test]
@@ -75,11 +81,8 @@ async fn a_run_closes_on_a_tally_of_what_it_converged_failed_and_held() {
         ),
         (0, 0, 1)
     );
-    let closing = last_shown(&reporting);
-    assert!(
-        closing.starts_with("0 converged, 0 failed, 1 held, "),
-        "{closing}"
-    );
+    let tally = reporting.tally();
+    assert_eq!((tally.converged, tally.failed, tally.held), (0, 0, 1));
 }
 
 #[tokio::test]
@@ -100,6 +103,11 @@ async fn a_runs_tally_counts_what_is_still_blocked() {
     .await;
 
     assert_eq!(outcome.left.blocked.len(), 1);
-    let closing = last_shown(&reporting);
-    assert!(closing.contains(" 1 still blocked, "), "{closing}");
+    assert_eq!(
+        reporting.tally().left_standing,
+        Some(StandingTally {
+            blocked: 1,
+            ..StandingTally::default()
+        })
+    );
 }

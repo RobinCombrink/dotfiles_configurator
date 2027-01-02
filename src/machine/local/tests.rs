@@ -2,8 +2,9 @@ use {
     super::*,
     crate::{
         convergence::Lane,
-        machine::superseded_name,
-        reporting::{Entry, RunKind, Screen},
+        machine::{CommandFailed, superseded_name},
+        reporting::{Entry, Reported, RunKind, Screen},
+        test_support::Transcript,
     },
     chrono::DateTime,
     clock::FakeClock,
@@ -790,11 +791,10 @@ fn a_member_whose_build_left_nothing_in_staging_is_refused_rather_than_called_in
     let staging = tempfile::tempdir().unwrap();
     let installed = tempfile::tempdir().unwrap();
 
-    let refusal = placed_from(staging.path(), installed.path())
-        .unwrap_err()
-        .to_string();
+    let refusal = placed_from(staging.path(), installed.path()).unwrap_err();
 
-    assert!(refusal.contains("built no binary"), "{refusal}");
+    let NoBinaryBuilt { staging: empty } = refusal.downcast_ref().expect("no binary built");
+    assert_eq!(empty, staging.path());
 }
 
 #[test]
@@ -1126,58 +1126,67 @@ fn exiting_with(code: &str) -> (&'static str, Vec<String>) {
     )
 }
 
-#[tokio::test]
-async fn a_streamed_child_that_fails_has_its_exit_code_written_to_the_log() {
-    let directory = tempfile::tempdir().unwrap();
-    let report = silent_report(directory.path());
-    let (program, arguments) = exiting_with("3");
+fn reported_to(transcript: &Transcript, directory: &Path) -> RunReport {
+    RunReport::open_showing(directory, RunKind::Apply, transcript.screen()).unwrap()
+}
 
-    stream(
-        Path::new(&program),
-        &arguments,
-        &[],
-        None,
-        StandardOutput::Shown,
-        &report,
-    )
-    .await
-    .unwrap();
-
-    let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains("exited with 3"), "{written}");
+fn exits_logged_in(transcript: &Transcript) -> Vec<(PathBuf, Exited)> {
+    transcript
+        .everything_logged()
+        .into_iter()
+        .filter_map(|reported| match reported {
+            Reported::Exited {
+                program, exited, ..
+            } => Some((program, exited)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[tokio::test]
-async fn a_streamed_child_that_succeeds_has_its_exit_code_written_to_the_log() {
+async fn a_streamed_child_has_the_code_it_exited_with_written_to_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = silent_report(directory.path());
-    let (program, arguments) = exiting_with("0");
+    for code in [0, 3] {
+        let transcript = Transcript::default();
+        let (program, arguments) = exiting_with(&code.to_string());
 
-    stream(
-        Path::new(&program),
-        &arguments,
-        &[],
-        None,
-        StandardOutput::Shown,
-        &report,
-    )
-    .await
-    .unwrap();
+        stream(
+            Path::new(&program),
+            &arguments,
+            &[],
+            None,
+            StandardOutput::Shown,
+            &reported_to(&transcript, directory.path()),
+        )
+        .await
+        .unwrap();
 
-    let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains("exited with 0"), "{written}");
+        assert_eq!(
+            exits_logged_in(&transcript),
+            [(PathBuf::from(program), Exited::Code(code))]
+        );
+    }
 }
 
 #[test]
-fn a_captured_child_that_fails_has_its_exit_code_written_to_the_log() {
+fn a_captured_child_has_the_code_it_exited_with_written_to_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
-    let (program, arguments) = exiting_with("3");
+    for code in [0, 3] {
+        let transcript = Transcript::default();
+        let (program, arguments) = exiting_with(&code.to_string());
 
-    capture(Path::new(&program), &arguments, &report).unwrap();
+        capture(
+            Path::new(&program),
+            &arguments,
+            &reported_to(&transcript, directory.path()),
+        )
+        .unwrap();
 
-    let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains("exited with 3"), "{written}");
+        assert_eq!(
+            exits_logged_in(&transcript),
+            [(PathBuf::from(program), Exited::Code(code))]
+        );
+    }
 }
 
 fn lingering_for_five_seconds() -> (&'static str, Vec<String>) {
@@ -1326,10 +1335,7 @@ fn a_program_refusing_the_version_request_is_refused_holding_its_exit_and_its_wo
         panic!("{refused:?}");
     };
     assert_eq!(failure.exited, Exited::Code(2));
-    assert_eq!(
-        refused.to_string(),
-        "`--version` failed, exited with 2: error: unexpected argument"
-    );
+    assert_eq!(failure.standard_error.trim(), "error: unexpected argument");
 }
 
 #[test]
@@ -1354,19 +1360,36 @@ fn a_version_report_finished_before_its_deadline_hands_back_what_it_printed() {
 }
 
 #[test]
-fn a_captured_child_that_succeeds_has_its_exit_code_written_to_the_log() {
+fn a_version_report_has_the_code_it_exited_with_written_to_the_log() {
     let directory = tempfile::tempdir().unwrap();
-    let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
-    let (program, arguments) = exiting_with("0");
+    let transcript = Transcript::default();
+    let (program, arguments) = exiting_with("3");
 
-    capture(Path::new(&program), &arguments, &report).unwrap();
+    capture_within(
+        Path::new(&program),
+        &arguments,
+        VERSION_REPORT_DEADLINE,
+        &SystemClock,
+        &reported_to(&transcript, directory.path()),
+    )
+    .unwrap_err();
 
-    let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains("exited with 0"), "{written}");
+    assert_eq!(
+        exits_logged_in(&transcript),
+        [(PathBuf::from(program), Exited::Code(3))]
+    );
+}
+
+fn exit_refused_with(refusal: &anyhow::Error) -> Exited {
+    refusal
+        .downcast_ref::<CommandFailed>()
+        .expect("a command that failed")
+        .output
+        .exited
 }
 
 #[tokio::test]
-async fn the_refusal_of_a_streamed_child_names_the_code_it_exited_with() {
+async fn the_refusal_of_a_streamed_child_holds_the_code_it_exited_with() {
     let directory = tempfile::tempdir().unwrap();
     let report = silent_report(directory.path());
     let (program, arguments) = exiting_with("3");
@@ -1382,26 +1405,20 @@ async fn the_refusal_of_a_streamed_child_names_the_code_it_exited_with() {
     .await
     .unwrap();
 
-    let refusal = format!(
-        "{:#}",
-        output.failure_of(&CommandLine::of(Tool::Cargo.program(), arguments))
-    );
-    assert!(refusal.contains("exited with 3"), "{refusal}");
+    let refusal = output.failure_of(&CommandLine::of(Tool::Cargo.program(), arguments));
+    assert_eq!(exit_refused_with(&refusal), Exited::Code(3));
 }
 
 #[test]
-fn the_refusal_of_a_captured_child_names_the_code_it_exited_with() {
+fn the_refusal_of_a_captured_child_holds_the_code_it_exited_with() {
     let directory = tempfile::tempdir().unwrap();
     let report = RunReport::open_in(directory.path(), RunKind::Plan).unwrap();
     let (program, arguments) = exiting_with("3");
 
     let output = capture(Path::new(&program), &arguments, &report).unwrap();
 
-    let refusal = format!(
-        "{:#}",
-        output.failure_of(&CommandLine::of(Tool::Git.program(), arguments))
-    );
-    assert!(refusal.contains("exited with 3"), "{refusal}");
+    let refusal = output.failure_of(&CommandLine::of(Tool::Git.program(), arguments));
+    assert_eq!(exit_refused_with(&refusal), Exited::Code(3));
 }
 
 #[tokio::test]
@@ -1525,11 +1542,10 @@ fn an_archive_holding_no_such_entry_is_refused_by_naming_what_it_does_hold() {
     let directory = tempfile::tempdir().unwrap();
     let archive_path = archive_holding(directory.path(), &[("rg.exe", b"the binary")]);
 
-    let error = read_archive_entry(&archive_path, &entry("bin/rg.exe"))
-        .unwrap_err()
-        .to_string();
+    let refusal = read_archive_entry(&archive_path, &entry("bin/rg.exe")).unwrap_err();
 
-    assert!(error.contains("rg.exe"), "{error}");
+    let NoSuchEntry { held, .. } = refusal.downcast_ref().expect("no such entry");
+    assert_eq!(held, &["rg.exe"]);
 }
 
 #[test]

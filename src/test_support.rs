@@ -1,7 +1,10 @@
 use {
-    crate::desired_state::{DesiredState, ResolvedResource},
+    crate::{
+        desired_state::{DesiredState, ResolvedResource},
+        reporting::{Audience, Reported, Screen},
+    },
     octocrab::Octocrab,
-    std::sync::Arc,
+    std::sync::{Arc, Mutex},
     tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -19,6 +22,36 @@ pub(crate) fn other_than_what_every_change_set_carries(
         .iter()
         .filter(|resource| !resource.is_the_runs())
         .collect()
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Transcript {
+    shown: Arc<Mutex<Vec<Reported>>>,
+    logged: Arc<Mutex<Vec<Reported>>>,
+}
+
+impl Audience for Transcript {
+    fn shown(&mut self, reported: &Reported) {
+        self.shown.lock().unwrap().push(reported.clone());
+    }
+
+    fn logged(&mut self, reported: &Reported) {
+        self.logged.lock().unwrap().push(reported.clone());
+    }
+}
+
+impl Transcript {
+    pub(crate) fn screen(&self) -> Screen {
+        Screen::Lines(Box::new(self.clone()))
+    }
+
+    pub(crate) fn everything_shown(&self) -> Vec<Reported> {
+        self.shown.lock().unwrap().clone()
+    }
+
+    pub(crate) fn everything_logged(&self) -> Vec<Reported> {
+        self.logged.lock().unwrap().clone()
+    }
 }
 
 // 2027-01-02: what GitHub answered a request without an account about `cli/cli`'s `docs` folder and

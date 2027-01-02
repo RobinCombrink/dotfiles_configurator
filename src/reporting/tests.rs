@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::convergence::Lane,
+    crate::{convergence::Lane, test_support::Transcript},
     chrono::DateTime,
     clock::{FakeClock, TimeControl},
     configuration::{CargoPackage, CargoSource, Package, PackageName, Resource},
@@ -325,7 +325,10 @@ fn a_silence_is_reported_once_it_lasts_the_threshold_and_not_just_short_of_it() 
         [just_short, SILENCE_THRESHOLD].map(|silence| speaking.listened_for(heard + silence)),
         [
             (speaking, None),
-            (Voice::SilenceReported, Some(SILENCE_THRESHOLD))
+            (
+                Voice::SilenceReported,
+                Some(Silence::from(SILENCE_THRESHOLD))
+            )
         ]
     );
 }
@@ -514,28 +517,45 @@ fn what_gix_counts_beside_the_objects_received_moves_no_bar() {
 #[test]
 fn a_reported_silence_is_written_down_rather_than_only_shown() {
     let directory = tempfile::tempdir().unwrap();
-    let report = quiet_report(directory.path(), RunKind::Apply);
+    let transcript = Transcript::default();
+    let report =
+        RunReport::open_showing(directory.path(), RunKind::Apply, transcript.screen()).unwrap();
+    let silence = Silence::from(Duration::from_secs(630));
 
     report
         .shared
-        .report_a_silence("installing cargo-llvm-cov", Duration::from_secs(630));
+        .report_a_silence("installing cargo-llvm-cov".to_owned(), silence);
 
-    let written = fs::read_to_string(report.log_path()).unwrap();
-    assert!(written.contains("installing cargo-llvm-cov"), "{written}");
+    let silences = |reported: Vec<Reported>| -> Vec<(String, Silence, PathBuf)> {
+        reported
+            .into_iter()
+            .filter_map(|reported| match reported {
+                Reported::Silent {
+                    label,
+                    silence,
+                    log_path,
+                } => Some((label, silence, log_path)),
+                _ => None,
+            })
+            .collect()
+    };
+    let told = [(
+        "installing cargo-llvm-cov".to_owned(),
+        silence,
+        report.log_path(),
+    )];
+    assert_eq!(silences(transcript.everything_logged()), told);
+    assert_eq!(silences(transcript.everything_shown()), told);
 }
 
-#[test]
-fn reporting_a_silence_names_the_log_the_missing_output_is_going_to() {
-    let message = silence_message(
-        "installing cargo-llvm-cov",
-        Duration::from_secs(630),
-        Path::new("/home/alice/.dotfiles_configurator/logs/apply-20260807-141233.000-91.log"),
-    );
+proptest! {
+    #[test]
+    fn a_silence_is_told_in_the_whole_minutes_it_has_lasted(
+        minutes in 0_u64..10_000,
+        seconds in 0_u64..60,
+    ) {
+        let silence = Silence::from(Duration::from_secs(minutes * 60 + seconds));
 
-    assert!(message.contains("installing cargo-llvm-cov"), "{message}");
-    assert!(message.contains("10 minutes"), "{message}");
-    assert!(
-        message.contains("apply-20260807-141233.000-91.log"),
-        "{message}"
-    );
+        prop_assert_eq!(silence.whole_minutes(), minutes);
+    }
 }

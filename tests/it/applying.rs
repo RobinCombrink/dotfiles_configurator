@@ -37,12 +37,14 @@ use {
         confirmation::Operator,
         convergence::{
             ApplyOutcome, Enactment, Withdrawal,
-            apply::{FailureReason, apply},
+            apply::{AlreadyTookOver, FailureReason, Unplanned, apply},
+            converge::{NothingAtTheSource, RegistrationLost, RegistrationNotRemoved},
+            resolve::WorkspaceUnread,
         },
         currency::SelfReplacement,
         desired_state::DesiredState,
         ending::Convergence,
-        machine::{CommandOutput, Exited, ReadMachine, dart_reading::DartReading},
+        machine::{CommandFailed, CommandOutput, Exited, ReadMachine, dart_reading::DartReading},
         prerequisite::SigningIn,
         reporting::RunKind,
     },
@@ -120,17 +122,15 @@ fn assert_failed_alone(outcome: &ApplyOutcome) {
     assert_eq!(outcome.convergence(), Convergence::Unconverged);
 }
 
-fn failures_said(outcome: &ApplyOutcome) -> String {
-    outcome
-        .work
-        .failed
-        .iter()
-        .map(|failure| match &failure.reason {
-            FailureReason::Error(error) => format!("{error:#}"),
-            FailureReason::Refused(refusal) => panic!("{refusal:?}"),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+#[track_caller]
+fn only_error_of(outcome: &ApplyOutcome) -> &anyhow::Error {
+    let [failure] = &outcome.work.failed[..] else {
+        panic!("expected one failure, got {outcome:?}");
+    };
+    match &failure.reason {
+        FailureReason::Error(error) => error,
+        FailureReason::Refused(refusal) => panic!("{refusal:?}"),
+    }
 }
 
 #[tokio::test]
@@ -214,8 +214,10 @@ async fn a_newer_configurator_that_still_reads_as_behind_is_not_installed_again_
 
     let outcome = carried_on_by_the_build_that_replaced_3_18_0(Vec::new(), &machine).await;
 
-    let said = failures_said(&outcome);
-    assert!(said.contains("3.18.0"), "{said}");
+    let AlreadyTookOver { replaced, .. } = only_error_of(&outcome)
+        .downcast_ref()
+        .expect("a build that already took over");
+    assert_eq!(*replaced, Version::try_from("3.18.0").unwrap());
     let printed = machine
         .configurator_reports()
         .expect("the configurator is installed in the tool directory");
@@ -608,8 +610,10 @@ async fn a_cargo_package_declared_from_a_folder_holding_another_crate_is_reporte
     let outcome = applied_declaring(vec![stop_gate_from_its_folder()], &machine).await;
 
     assert_failed_alone(&outcome);
-    let said = failures_said(&outcome);
-    assert!(said.contains("could not find `stop-gate`"), "{said}");
+    let CommandFailed { output, .. } = only_error_of(&outcome)
+        .downcast_ref()
+        .expect("a command that failed");
+    assert_eq!(output.exited, Exited::Code(101));
 }
 
 fn shfmt() -> WingetPackageId {
@@ -762,17 +766,30 @@ async fn a_dart_package_whose_install_is_refused_while_it_runs_is_held_rather_th
     assert_held_alone(&outcome);
 }
 
-async fn refused_applying(desired_state: &DesiredState, machine: &FakeMachine) -> (String, String) {
-    let reporting = Reporting::opening(RunKind::Apply);
-    let refusal = run_reported_to(
-        &reporting,
+async fn refused_applying(
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    reporting: &Reporting,
+) -> Unplanned {
+    run_reported_to(
+        reporting,
         desired_state,
         machine,
         SelfReplacement::Available,
     )
     .await
-    .expect_err("a run that could not read every repository");
-    (format!("{refusal:#}"), reporting.logged())
+    .expect_err("a run that could not read every repository")
+    .downcast()
+    .expect("a run that could not be planned")
+}
+
+#[track_caller]
+fn assert_the_dotfiles_workspace_is_unread(cause: &anyhow::Error) {
+    let WorkspaceUnread { workspace, .. } = cause.downcast_ref().expect("an unread workspace");
+    assert_eq!(
+        workspace.source().repository(),
+        Some(&dotfiles_repository())
+    );
 }
 
 fn repositories_uncloned(outcome: &ApplyOutcome) -> Vec<Option<&GitHubRepository>> {
@@ -851,18 +868,22 @@ async fn a_run_that_cannot_read_a_repository_it_has_just_cloned_still_reports_wh
     hold_the_workspace(&machine, &[]);
     machine.make_workspaces_unreadable();
 
-    let (refusal, logged) = refused_applying(
+    let reporting = Reporting::opening(RunKind::Apply);
+
+    let refusal = refused_applying(
         &from_the_dotfiles_repository_with_its_workspace(Vec::new()),
         &machine,
+        &reporting,
     )
     .await;
 
-    assert!(
-        refusal.contains("Alice/dotfiles") && refusal.contains("could not be read"),
-        "{refusal}"
-    );
-    assert!(!refusal.contains("Nothing was applied"), "{refusal}");
-    assert!(logged.contains("1 converged, 0 failed"), "{logged}");
+    let Unplanned::AfterWork { work, cause } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_the_dotfiles_workspace_is_unread(&cause);
+    assert_eq!((work.converged.len(), work.failed.len()), (1, 0));
+    let tally = reporting.tally();
+    assert_eq!((tally.converged, tally.failed), (1, 0));
 }
 
 #[tokio::test]
@@ -870,14 +891,17 @@ async fn a_run_that_cannot_read_a_repository_before_it_changes_anything_says_not
     let machine = machine_with_the_workspace_cloned(&[]);
     machine.make_workspaces_unreadable();
 
-    let (refusal, _) =
-        refused_applying(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+    let refusal = refused_applying(
+        &building_the_dotfiles_workspace(Vec::new()),
+        &machine,
+        &Reporting::opening(RunKind::Apply),
+    )
+    .await;
 
-    assert!(
-        refusal.contains("Alice/dotfiles") && refusal.contains("could not be read"),
-        "{refusal}"
-    );
-    assert!(refusal.contains("Nothing was applied"), "{refusal}");
+    let Unplanned::BeforeAnyChange { cause } = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert_the_dotfiles_workspace_is_unread(&cause);
 }
 
 fn shallow_clone_before_a_newer_commit(
@@ -1275,8 +1299,10 @@ async fn a_symlink_whose_repository_holds_nothing_at_its_source_fails_naming_tha
     let outcome = applied_declaring(linking_the_common_skills(), &FakeMachine::default()).await;
 
     assert_failed_alone(&outcome);
-    let said = failures_said(&outcome);
-    assert!(said.contains("Alice/notes holds nothing at"), "{said}");
+    let NothingAtTheSource { linked, .. } = only_error_of(&outcome)
+        .downcast_ref()
+        .expect("a source holding nothing");
+    assert_eq!(linked.declared_repository(), Some(&named_repository(NOTES)));
 }
 
 #[tokio::test]
@@ -1412,11 +1438,10 @@ async fn a_registration_claude_will_not_add_leaves_the_name_it_was_freed_from_ho
 
     assert_failed_alone(&outcome);
     assert_eq!(machine.claude_mcp_server(&serena().name), None);
-    let said = failures_said(&outcome);
-    assert!(
-        said.contains("claude now holds no server under that name"),
-        "{said}"
-    );
+    let RegistrationLost { server } = only_error_of(&outcome)
+        .downcast_ref()
+        .expect("a registration lost");
+    assert_eq!(*server, serena().name);
 }
 
 #[tokio::test]
@@ -1431,8 +1456,10 @@ async fn a_registration_claude_fails_to_remove_is_left_as_it_was_and_the_run_say
         machine.claude_mcp_server(&serena().name),
         Some(serena_started_for_an_ide())
     );
-    let said = failures_said(&outcome);
-    assert!(said.contains("claude could not remove serena"), "{said}");
+    let RegistrationNotRemoved { server } = only_error_of(&outcome)
+        .downcast_ref()
+        .expect("a registration not removed");
+    assert_eq!(*server, serena().name);
 }
 
 #[tokio::test]
@@ -1443,8 +1470,11 @@ async fn a_registration_claude_will_not_add_where_it_held_none_is_not_reported_a
     let outcome = applied_declaring(vec![claude_registration(serena())], &machine).await;
 
     assert_failed_alone(&outcome);
-    let said = failures_said(&outcome);
-    assert!(!said.contains("was removed to make way"), "{said}");
+    let error = only_error_of(&outcome);
+    assert!(
+        error.downcast_ref::<RegistrationLost>().is_none(),
+        "{error:?}"
+    );
 }
 
 #[tokio::test]

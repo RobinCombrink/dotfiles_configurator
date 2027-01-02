@@ -452,7 +452,7 @@ pub async fn plan(
         .iter()
         .enumerate()
         .map(|(position, resource)| {
-            let _doing = report.doing(format!("reading {resource}"));
+            let _doing = report.reading(resource);
             (
                 resource.precedence(),
                 position,

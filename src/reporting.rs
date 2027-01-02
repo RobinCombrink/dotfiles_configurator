@@ -1,5 +1,8 @@
 use {
-    crate::currency::this_build,
+    crate::{
+        convergence::ChangeSet, currency::this_build, desired_state::ChangeSetResource,
+        machine::Exited,
+    },
     anyhow::{Context, Result},
     chrono::Local,
     clock::{Clock, SystemClock},
@@ -24,10 +27,12 @@ use {
 
 mod entries;
 mod objects_received;
+mod reported;
 
 pub use {
-    entries::{Closing, Entry, EntryOutcome, Screen, StillStanding},
+    entries::{Closing, Entry, EntryOutcome, EntryStatus, Screen, StillStanding},
     objects_received::ObjectsReceived,
+    reported::{Audience, Diagnosis, EntryChange, Remark, Reported, Silence, StandingTally, Tally},
 };
 
 tokio::task_local! {
@@ -122,14 +127,14 @@ enum Voice {
 }
 
 impl Voice {
-    fn listened_for(self, now: Instant) -> (Self, Option<Duration>) {
+    fn listened_for(self, now: Instant) -> (Self, Option<Silence>) {
         let Voice::LastHeard(heard) = self else {
             return (self, None);
         };
         let silence = now.saturating_duration_since(heard);
         match silence < SILENCE_THRESHOLD {
             true => (self, None),
-            false => (Voice::SilenceReported, Some(silence)),
+            false => (Voice::SilenceReported, Some(Silence::from(silence))),
         }
     }
 }
@@ -206,8 +211,16 @@ impl<C: Clock> RunReport<C> {
     }
 
     pub fn doing(&self, activity: impl Display) -> Doing<'_, C> {
-        let label = activity.to_string();
-        self.note(&label);
+        self.doing_what_it_reports(&Reported::Said(activity.to_string()))
+    }
+
+    pub fn reading(&self, resource: &ChangeSetResource) -> Doing<'_, C> {
+        self.doing_what_it_reports(&Reported::Reading(resource.clone()))
+    }
+
+    fn doing_what_it_reports(&self, reported: &Reported) -> Doing<'_, C> {
+        let label = reported.to_string();
+        self.shared.write_down(reported);
 
         let spinner = ProgressBar::new_spinner().with_message(label.clone());
         let bar = match self.shared.presenting().table_is_live() {
@@ -231,8 +244,8 @@ impl<C: Clock> RunReport<C> {
         work: impl Future<Output = Output>,
     ) -> Output {
         let now = self.shared.clock.instant();
-        let state_line = self.shared.presenting().started(entry, now);
-        self.note(&state_line);
+        let change = self.shared.presenting().started(entry, now);
+        self.shared.write_down(&Reported::Became(change));
         self.shared
             .listening_to(Speaker::Entry(entry.clone()), entry.to_string());
 
@@ -273,23 +286,58 @@ impl<C: Clock> RunReport<C> {
         self.shared
             .no_longer_listening_to(&Speaker::Entry(entry.clone()));
         let now = self.shared.clock.instant();
-        let state_line = self.shared.presenting().finished(entry, outcome, now);
-        self.note(&state_line);
+        let change = self.shared.presenting().finished(entry, outcome, now);
+        self.shared.write_down(&Reported::Became(change));
     }
 
     pub fn conclude(&self, closing: Closing) {
         let now = self.shared.clock.instant();
         let written_down = self.shared.presenting().concluded(closing, now);
-        for line in written_down {
-            self.note(&line);
+        for reported in written_down {
+            self.shared.write_down(&reported);
+        }
+    }
+
+    pub fn converged(&self, resource: &ChangeSetResource) {
+        self.shared
+            .write_down(&Reported::Converged(resource.clone()));
+    }
+
+    pub fn propose(&self, change_set: &ChangeSet) {
+        let proposed = Reported::Proposed(Box::new(change_set.clone()));
+        self.shared.write_down(&proposed);
+        self.shared.show(&proposed);
+    }
+
+    pub fn exited(&self, output: ChildOutput, program: &Path, exited: Exited) {
+        let speaking_for = match output {
+            ChildOutput::Captured => None,
+            ChildOutput::Streamed => entry_of_this_task(),
+        };
+        let reported = Reported::Exited {
+            speaking_for: speaking_for.clone(),
+            program: program.to_path_buf(),
+            exited,
+        };
+        self.shared.write_down(&reported);
+        if output == ChildOutput::Captured {
+            return;
+        }
+
+        self.shared.heard_from(&Speaker::of(speaking_for.as_ref()));
+        match speaking_for {
+            Some(entry) => {
+                let line = format!("{} {exited}", program.display());
+                self.shared.presenting().spoke(&entry, &line);
+            }
+            None => self.shared.show(&reported),
         }
     }
 
     pub fn child_line(&self, speaking_for: Option<&Entry>, line: &str) {
         self.shared.heard_from(&Speaker::of(speaking_for));
         let Some(entry) = speaking_for else {
-            self.note(line);
-            self.shared.show(line);
+            self.announce(line);
             return;
         };
 
@@ -367,11 +415,11 @@ impl<C: Clock> RunReport<C> {
 
     pub fn announce(&self, message: &str) {
         self.note(message);
-        self.shared.show(message);
+        self.shared.show(&Reported::Said(message.to_owned()));
     }
 
     pub fn note(&self, message: &str) {
-        self.shared.write_down(message);
+        self.shared.write_down(&Reported::Said(message.to_owned()));
     }
 }
 
@@ -401,7 +449,7 @@ impl<C: Clock> Shared<C> {
         }
     }
 
-    fn fallen_silent(&self) -> Vec<(String, Duration)> {
+    fn fallen_silent(&self) -> Vec<(String, Silence)> {
         let mut silent = Vec::new();
         for activity in self.listening().values_mut() {
             let (voice, silence) = activity.voice.listened_for(self.clock.instant());
@@ -411,24 +459,30 @@ impl<C: Clock> Shared<C> {
         silent
     }
 
-    fn report_a_silence(&self, label: &str, silence: Duration) {
-        let message = silence_message(label, silence, &self.log_path());
-        self.write_down(&message);
-        self.show(&message);
+    fn report_a_silence(&self, label: String, silence: Silence) {
+        let silent = Reported::Silent {
+            label,
+            silence,
+            log_path: self.log_path(),
+        };
+        self.write_down(&silent);
+        self.show(&silent);
     }
 
-    fn show(&self, message: &str) {
-        self.presenting().show(message);
+    fn show(&self, reported: &Reported) {
+        self.presenting().show(reported);
     }
 
-    fn write_down(&self, message: &str) {
-        let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
-
-        let _ = writeln!(
-            log.file,
-            "{} {message}",
-            Local::now().format("%H:%M:%S%.3f")
-        );
+    fn write_down(&self, reported: &Reported) {
+        {
+            let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = writeln!(
+                log.file,
+                "{} {reported}",
+                Local::now().format("%H:%M:%S%.3f")
+            );
+        }
+        self.presenting().logged(reported);
     }
 
     fn log_path(&self) -> PathBuf {
@@ -438,6 +492,12 @@ impl<C: Clock> Shared<C> {
             .path
             .clone()
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildOutput {
+    Captured,
+    Streamed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -509,7 +569,8 @@ impl<C: Clock> Advancing<C> {
         match &self.shown_as {
             ShownAs::Row(entry) => {
                 self.shared.presenting().advanced(entry, None);
-                self.shared.write_down(&format!("{entry}: {finished}"));
+                self.shared
+                    .write_down(&Reported::Said(format!("{entry}: {finished}")));
             }
             ShownAs::Bar(bar) => bar.finish_with_message(finished),
         }
@@ -567,7 +628,7 @@ fn watch_for_silence<C: Clock>(shared: Arc<Shared<C>>) -> SilenceWatchdog {
     let thread = thread::spawn(move || {
         while let Err(RecvTimeoutError::Timeout) = watched_for.recv_timeout(SILENCE_POLL_INTERVAL) {
             for (label, silence) in shared.fallen_silent() {
-                shared.report_a_silence(&label, silence);
+                shared.report_a_silence(label, silence);
             }
         }
     });
@@ -576,14 +637,6 @@ fn watch_for_silence<C: Clock>(shared: Arc<Shared<C>>) -> SilenceWatchdog {
         end_of_run: Some(end_of_run),
         thread: Some(thread),
     }
-}
-
-fn silence_message(label: &str, silence: Duration, log_path: &Path) -> String {
-    let minutes = silence.as_secs() / 60;
-    format!(
-        "{label} has said nothing for {minutes} minutes. Still waiting; its output is going to {}",
-        log_path.display()
-    )
 }
 
 fn create_log(directory: &Path, kind: RunKind) -> Result<(PathBuf, File)> {

@@ -20,7 +20,7 @@ use {
         ending::Convergence,
         machine::clone_fetching::{FETCHES_SHARE, FetchFailureCause, FetchLimit},
         prerequisite::SigningIn,
-        reporting::RunKind,
+        reporting::{Remark, RunKind},
     },
     estates::{Account, TokenRefused},
     std::{num::NonZeroUsize, path::PathBuf, sync::Arc},
@@ -174,14 +174,15 @@ async fn a_workspace_not_cloned_yet_is_named_uncloned_and_not_unfetched() {
         .map(|(clone, _)| clone)
         .collect();
     assert_eq!(fetched, [dotfiles_repository_path()]);
-    let shown = reporting.shown();
-    let uncloned = format!(
-        "uncloned {} (its members are unknown until it is cloned)",
-        desired_state.workspaces[0]
+    assert_eq!(
+        reporting.remarks(),
+        [Remark::Uncloned(desired_state.workspaces[0].to_string())]
     );
-    assert!(shown.contains(&uncloned), "{shown}");
-    assert!(shown.contains("0 unfetched"), "{shown}");
-    assert!(!shown.contains("unfetched Alice/uncloned"), "{shown}");
+    let standing = reporting
+        .tally()
+        .left_standing
+        .expect("a run that was not handed over");
+    assert_eq!((standing.uncloned, standing.unfetched), (1, 0));
 }
 
 #[tokio::test]
@@ -201,19 +202,20 @@ async fn a_failed_fetch_is_listed_and_the_run_goes_on() {
 
     let outcome = enacted(&desired_state, &machine, &reporting).await;
 
-    let shown = reporting.shown();
-    let listed = format!("unfetched {} (", desired_state.workspaces[0]);
-    let (announced, closing) = shown
-        .split_once("already converged")
-        .expect("the change set is announced");
-    for said in [announced, closing] {
-        let line = said
-            .lines()
-            .find(|line| line.trim_start().starts_with(&listed))
-            .unwrap_or_else(|| panic!("{shown}"));
-        assert!(line.contains("the time the fetches share"), "{line}");
-        assert!(said.contains("uncloned, 1 unfetched"), "{shown}");
+    for listed in [&reporting.proposed().unfetched, &outcome.left.unfetched] {
+        let [unfetched] = &listed[..] else {
+            panic!("expected one unfetched workspace, got {listed:?}");
+        };
+        assert_eq!(unfetched.workspace, desired_state.workspaces[0]);
+        assert!(
+            matches!(unfetched.failure.cause, FetchFailureCause::Deadline),
+            "{unfetched:?}"
+        );
     }
+    assert_eq!(
+        reporting.remarks(),
+        [Remark::Unfetched(outcome.left.unfetched[0].to_string())]
+    );
     let converged: Vec<String> = outcome
         .work
         .converged
@@ -231,43 +233,50 @@ async fn a_failed_fetch_is_listed_and_the_run_goes_on() {
     assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
 }
 
+fn account_signed_out(cause: &FetchFailureCause) -> Option<&Account> {
+    match cause {
+        FetchFailureCause::UnreadToken { account, .. } => Some(account),
+        FetchFailureCause::RefusedCredential { account } => account.as_ref(),
+        FetchFailureCause::Deadline
+        | FetchFailureCause::OtherAddress
+        | FetchFailureCause::Moved
+        | FetchFailureCause::Gix(_) => None,
+    }
+}
+
 #[tokio::test]
 async fn a_clone_whose_account_is_signed_out_is_unfetched_naming_the_sign_in() {
     let causes = [
-        (
-            FetchFailureCause::UnreadToken {
+        FetchFailureCause::UnreadToken {
+            account: alice(),
+            refused: Arc::new(TokenRefused::NoLogin {
                 account: alice(),
-                refused: Arc::new(TokenRefused::NoLogin {
-                    account: alice(),
-                    complaint: NO_LOGIN.to_owned(),
-                }),
-            },
-            1,
-        ),
-        (
-            FetchFailureCause::RefusedCredential {
-                account: Some(alice()),
-            },
-            0,
-        ),
+                complaint: NO_LOGIN.to_owned(),
+            }),
+        },
+        FetchFailureCause::RefusedCredential {
+            account: Some(alice()),
+        },
     ];
-    for (cause, told) in causes {
+    for cause in causes {
         let machine = machine_with_both_tools_installed(&[("stop-gate", "installed")]);
         machine.fail_the_fetch_of(dotfiles_repository_path(), cause);
         let reporting = Reporting::opening(RunKind::Apply);
 
         let outcome = enacted(&of_the_dotfiles_workspace(), &machine, &reporting).await;
 
-        let shown = reporting.shown();
-        let listed: Vec<&str> = shown
-            .lines()
-            .filter(|line| line.trim_start().starts_with("unfetched "))
-            .collect();
-        assert!(!listed.is_empty(), "{shown}");
-        for line in listed {
-            assert!(line.contains("the sign-in of alice"), "{line}");
-            assert_eq!(line.matches(NO_LOGIN).count(), told, "{line}");
-        }
+        let [unfetched] = &outcome.left.unfetched[..] else {
+            panic!("expected one unfetched workspace, got {outcome:?}");
+        };
+        assert_eq!(
+            account_signed_out(&unfetched.failure.cause),
+            Some(&alice()),
+            "{unfetched:?}"
+        );
+        assert_eq!(
+            reporting.remarks(),
+            [Remark::Unfetched(unfetched.to_string())]
+        );
         assert_eq!(machine.fetches().len(), 1);
         assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
     }
