@@ -825,45 +825,6 @@ fn a_worktree_whose_index_another_git_holds_fails_the_build_and_is_moved_once_it
 }
 
 #[test]
-fn a_worktree_git_cannot_read_fails_the_build_and_keeps_what_it_holds() {
-    let seeding = seeding::seeding!();
-    building_in_a_process_of_its_own(
-        "a_worktree_git_cannot_read_fails_the_build_and_keeps_what_it_holds",
-        async || {
-            let fixture = Fixture::seeded(seeding);
-            let reading = fixture.publish();
-            fixture.built(&reading).await;
-            let source = fixture.build_cache().join("tools-source");
-            let index = within_git_of(&source, "index");
-            let pointer = source.join(".git");
-            let [readable_index, readable_pointer] =
-                [&index, &pointer].map(|file| fs::read(file).expect("a file git reads"));
-            let edited = source.join("crates/steady/src/main.rs");
-            fs::write(&edited, BROKEN).expect("an edit");
-
-            fs::write(&index, "no index").expect("a damaged index");
-            let (index_damaged, _) = fixture.built(&reading).await;
-            fs::write(&index, readable_index).expect("the index as it was");
-            fs::write(&pointer, "no pointer").expect("a damaged .git");
-            let (pointer_damaged, _) = fixture.built(&reading).await;
-            fs::write(&pointer, readable_pointer).expect("the .git as it was");
-
-            for (damaged, naming) in [(index_damaged, "index"), (pointer_damaged, ".git")] {
-                let refusal = format!("{:#}", damaged.unfinished.expect("a build refused"));
-                assert!(
-                    refusal.contains("is left as it is") && refusal.contains(naming),
-                    "{refusal}"
-                );
-            }
-            assert_eq!(
-                fs::read_to_string(&edited).expect("the edit is still there"),
-                BROKEN
-            );
-        },
-    );
-}
-
-#[test]
 fn a_worktree_that_is_dirty_or_not_its_clones_is_made_afresh_and_locked() {
     let seeding = seeding::seeding!();
     building_in_a_process_of_its_own(

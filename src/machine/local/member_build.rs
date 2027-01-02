@@ -13,8 +13,9 @@ use {
     },
     anyhow::{Context, Result},
     git_names::Commit,
+    persisted_file::present,
     std::{
-        fs, io,
+        fs,
         path::{Path, PathBuf},
     },
 };
@@ -145,7 +146,7 @@ impl StandingsAskedOfGit<'_> {
         // 2026-12-30: git run in a directory holding no `.git` of its own acts on the repository
         // of whichever directory above it has one. git 2.56.1.
         let pointer = worktree.join(".git");
-        if !if_present(fs::metadata(&pointer))?.is_some_and(|found| found.is_file()) {
+        if !present(fs::metadata(&pointer))?.is_some_and(|found| found.is_file()) {
             return Ok(false);
         }
         let pointing = fs::read_to_string(&pointer)
@@ -154,7 +155,7 @@ impl StandingsAskedOfGit<'_> {
             .strip_prefix("gitdir: ")
             .with_context(|| format!("{} names no git directory", pointer.display()))?;
         let named = worktree.join(named.trim_end());
-        let Some(git_directory) = if_present(fs::canonicalize(&named))
+        let Some(git_directory) = present(fs::canonicalize(&named))
             .with_context(|| format!("Could not read {}", named.display()))?
         else {
             return Ok(false);
@@ -167,17 +168,9 @@ impl StandingsAskedOfGit<'_> {
         )?
         .standard_output;
         let worktrees = Path::new(shared.trim_end()).join("worktrees");
-        let this_clones = if_present(fs::canonicalize(&worktrees))
+        let this_clones = present(fs::canonicalize(&worktrees))
             .with_context(|| format!("Could not read {}", worktrees.display()))?;
         Ok(this_clones.as_deref() == git_directory.parent())
-    }
-}
-
-fn if_present<Found>(read: io::Result<Found>) -> io::Result<Option<Found>> {
-    match read {
-        Ok(found) => Ok(Some(found)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
     }
 }
 
@@ -188,17 +181,19 @@ enum Preparation {
     Move,
 }
 
-fn preparation_of(standing: WorktreeStanding) -> Result<Preparation> {
-    match standing {
-        WorktreeStanding::Absent => Ok(Preparation::Add),
-        WorktreeStanding::NotThisClones => Ok(Preparation::MakeAfresh {
-            because: "it is not a worktree of this clone".to_owned(),
-        }),
-        WorktreeStanding::HoldingChanges(changes) => Ok(Preparation::MakeAfresh {
-            because: format!("it holds changes nothing committed: {changes}"),
-        }),
-        WorktreeStanding::Clean => Ok(Preparation::Move),
-        WorktreeStanding::Unread(cause) => Err(cause),
+impl WorktreeStanding {
+    fn preparation(self) -> Result<Preparation> {
+        match self {
+            WorktreeStanding::Absent => Ok(Preparation::Add),
+            WorktreeStanding::NotThisClones => Ok(Preparation::MakeAfresh {
+                because: "it is not a worktree of this clone".to_owned(),
+            }),
+            WorktreeStanding::HoldingChanges(changes) => Ok(Preparation::MakeAfresh {
+                because: format!("it holds changes nothing committed: {changes}"),
+            }),
+            WorktreeStanding::Clean => Ok(Preparation::Move),
+            WorktreeStanding::Unread(cause) => Err(cause),
+        }
     }
 }
 
@@ -221,12 +216,15 @@ fn check_out(
     report: &RunReport,
 ) -> Result<PathBuf> {
     let worktree = source.directory(build_cache);
-    let preparation = preparation_of(standings.standing_of(&worktree)).with_context(|| {
-        format!(
-            "{} could not be read and is left as it is",
-            worktree.display()
-        )
-    })?;
+    let preparation = standings
+        .standing_of(&worktree)
+        .preparation()
+        .with_context(|| {
+            format!(
+                "{} could not be read and is left as it is",
+                worktree.display()
+            )
+        })?;
     match preparation {
         Preparation::Add => recreate(source, &worktree, report)?,
         Preparation::MakeAfresh { because } => {

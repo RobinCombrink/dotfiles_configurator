@@ -68,7 +68,15 @@ pub fn read_bytes_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
     present(std::fs::read(path))
 }
 
-fn present<Content>(read: io::Result<Content>) -> io::Result<Option<Content>> {
+/// ```
+/// let directory = tempfile::tempdir().expect("a temporary directory");
+/// let absent = directory.path().join("absent");
+///
+/// let found = persisted_file::present(std::fs::metadata(&absent));
+///
+/// assert!(found.expect("absence is not a failure").is_none());
+/// ```
+pub fn present<Content>(read: io::Result<Content>) -> io::Result<Option<Content>> {
     match read {
         Ok(content) => Ok(Some(content)),
         Err(absent) if absent.kind() == io::ErrorKind::NotFound => Ok(None),

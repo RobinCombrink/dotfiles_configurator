@@ -6,8 +6,9 @@ How a tool reads, writes and locks a file it persists.
 the unchanged `io::Error` for every other failure — a permission refusal and text that is not
 UTF-8 included — so a read that failed never presents as an empty one. A caller wanting an empty
 value for a missing file writes `.unwrap_or_default()` on the `Option`, which only ever stands for
-absence, and attaches the path to an error in its own error type. This crate is the one place that
-matches `ErrorKind::NotFound` on a file read.
+absence, and attaches the path to an error in its own error type. `present` answers the same of any
+other question put to the file system, a `metadata` or a `canonicalize`. This crate is the one
+place that matches `ErrorKind::NotFound` on a file read.
 
 `write_atomically` writes a uniquely named temporary file beside the target, flushes it to disk,
 and only then renames it over the target, so a reader sees the old document or the new one and
