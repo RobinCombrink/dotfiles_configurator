@@ -1,12 +1,12 @@
 use {
     crate::{
-        declarations::{Reporting, plan, read_from_alice_and_her_employer},
+        declarations::{Reporting, enacted, plan, read_from_alice_and_her_employer},
         fake_machine::FakeMachine,
     },
     configuration::{Candidates, Command, PresenceCheck, Resource, ResourceKind, Shell},
     dotfiles_configurator::{
-        convergence::ChangeSet, desired_state::ChangeSetResource, machine::ReadMachine,
-        reporting::RunKind,
+        convergence::ChangeSet, desired_state::ChangeSetResource, ending::Convergence,
+        machine::ReadMachine, reporting::RunKind,
     },
     std::path::PathBuf,
 };
@@ -52,30 +52,49 @@ fn commands_to_run(change_set: &ChangeSet) -> Vec<String> {
     commands_among(change_set.changes.iter().map(|change| &change.resource))
 }
 
-#[tokio::test]
-async fn a_command_two_configurations_declare_is_listed_once() {
-    let change_set = planned(
-        &FakeMachine::default(),
-        command("refresh-completions", None),
-        command("refresh-completions", None),
+async fn apply_runs_everything_declared(
+    machine: &FakeMachine,
+    alices: Resource,
+    employers: Resource,
+) {
+    let outcome = enacted(
+        &read_from_alice_and_her_employer(vec![alices], vec![employers]),
+        machine,
+        &Reporting::opening(RunKind::Apply),
     )
     .await;
+    assert_eq!(outcome.convergence(), Convergence::Converged, "{outcome:?}");
+}
 
+#[tokio::test]
+async fn a_command_declared_twice_is_run_once() {
+    let machine = FakeMachine::default();
+    let refresh = || command("refresh-completions", None);
+
+    let change_set = planned(&machine, refresh(), refresh()).await;
+    apply_runs_everything_declared(&machine, refresh(), refresh()).await;
+
+    assert_eq!(commands_to_run(&change_set), vec![refresh().name()]);
     assert_eq!(
-        commands_to_run(&change_set),
-        vec![command("refresh-completions", None).name()]
+        machine.times_the_declared_command_ran("refresh-completions"),
+        1
     );
 }
 
 #[tokio::test]
-async fn two_commands_doing_different_work_are_both_listed() {
-    let change_set = planned(
-        &FakeMachine::default(),
-        command("refresh-completions", None),
-        command("sync-secrets", None),
-    )
-    .await;
+async fn two_configurations_declaring_different_commands_have_both_of_them_run() {
+    let machine = FakeMachine::default();
+    let refresh = || command("refresh-completions", None);
+    let sync = || command("sync-secrets", None);
 
+    let change_set = planned(&machine, refresh(), sync()).await;
+    apply_runs_everything_declared(&machine, refresh(), sync()).await;
+
+    assert_eq!(
+        ["refresh-completions", "sync-secrets"]
+            .map(|argument| machine.times_the_declared_command_ran(argument)),
+        [1, 1]
+    );
     assert_eq!(
         commands_to_run(&change_set),
         vec![

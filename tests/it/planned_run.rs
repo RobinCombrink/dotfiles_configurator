@@ -113,5 +113,6 @@ fn a_bare_run_with_no_manifest_asks_for_the_machine_and_host_together() {
         .expect_err("nothing recorded the run");
 
     let said = refusal.to_string();
+    assert!(said.contains("An apply naming no machine"), "{said}");
     assert!(said.contains("--machine and --host together"), "{said}");
 }

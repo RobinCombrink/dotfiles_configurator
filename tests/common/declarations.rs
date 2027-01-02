@@ -23,7 +23,7 @@ use {
     },
     dotfiles_configurator::{
         apply_lock::ApplyLock,
-        configuration_source::AbsoluteDirectory,
+        configuration_source::{AbsoluteDirectory, ConfigurationSource, load_desired_state},
         confirmation::Operator,
         convergence::{self, ApplyOutcome, ChangeSet, Enactment, SourceReadings, apply::apply},
         currency::SelfReplacement,
@@ -34,6 +34,7 @@ use {
             release_reading::{ReleaseAsset, ReleaseReading},
             workspace_reading::{MemberReading, WorkspaceReading},
         },
+        pinned_source::{PlannedSources, pinned_planning},
         prerequisite::{SignInCheck, SigningIn},
         reporting::{RunKind, RunReport, Screen},
     },
@@ -396,6 +397,71 @@ pub fn winget_package(id: &str) -> Resource {
         id: id.into(),
         version: PackageCurrency::Latest,
     }))
+}
+
+pub fn document_for_every_machine(also_declaring: &str, resources: &str) -> String {
+    format!(
+        r#"{{
+            "version": "{BUILD_GENERATION}",
+            "applies_to": {{}},
+            "slots_per_bank": 2,
+            {also_declaring}
+            "resources": [{resources}]
+        }}"#
+    )
+}
+
+pub const GITCONFIG_LINK: &str = r#"{
+    "kind": "symlink", "source_path": "gitconfig/.gitconfig", "link_path": ".gitconfig"
+}"#;
+
+pub const THE_PERSONAL_ESTATE: &str =
+    r#""estate": { "name": "personal", "folder": "estates/personal" },"#;
+
+pub fn hold_the_personal_estate_in(checkout: &Path, machine: &FakeMachine) {
+    let folder = checkout.join("estates").join("personal");
+    fs::create_dir_all(&folder).expect("a folder for the estate");
+    fs::write(
+        folder.join("estate.json"),
+        r#"{ "owners": { "Alice": {} }, "account": "Alice" }"#,
+    )
+    .expect("an estate file written");
+    machine.add_own_file(folder);
+}
+
+pub fn checkout_around(configurations: &Path) -> &Path {
+    configurations
+        .parent()
+        .expect("configurations are written into a directory of a checkout")
+}
+
+pub fn source_named_in(working_directory: &Path, directory: &Path) -> ConfigurationSource {
+    ConfigurationSource::named(
+        &format!("local:{}", directory.display()),
+        &AbsoluteDirectory::of(working_directory.to_path_buf())
+            .expect("a temporary directory is absolute"),
+    )
+    .expect("a local source names a directory")
+}
+
+pub async fn loaded_for_a_personal_machine(
+    source: ConfigurationSource,
+    machine: &FakeMachine,
+) -> DesiredState {
+    let pinned = pinned_planning(&[source], machine, &mut SignInCheck::made_on(machine))
+        .await
+        .unwrap_or_else(|unpinned| panic!("{unpinned}"));
+    let PlannedSources::Pinned(sources) = pinned else {
+        panic!("a local source waits for no sign-in");
+    };
+    load_desired_state(
+        &sources,
+        manifest_for(MachineClass::Personal).labels,
+        &repositories_root(),
+        machine.home_directory(),
+    )
+    .await
+    .unwrap_or_else(|refusal| panic!("{refusal}"))
 }
 
 pub fn winget_package_at(id: &str, version: &str) -> Resource {

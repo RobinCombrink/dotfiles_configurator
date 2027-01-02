@@ -216,7 +216,7 @@ async fn a_crate_from_outside_any_workspace_installs_with_no_build_or_reaping_be
 }
 
 #[tokio::test]
-async fn a_member_a_pass_already_attempted_is_not_built_again_on_a_later_pass() {
+async fn a_held_resource_is_reported_as_held_once() {
     let machine = machine_holding_the_workspace(&[("session-mining", never_installed())]);
     machine.execute_binary_that_cannot_be_displaced("session-mining");
     let powershell = Resource::Package(Package::Winget(WingetPackage {
@@ -227,10 +227,13 @@ async fn a_member_a_pass_already_attempted_is_not_built_again_on_a_later_pass() 
     let outcome = applying(vec![powershell], &machine).await;
 
     assert!(outcome.work.passes > 1, "{outcome:?}");
-    assert_eq!(
-        builds_and_installs(&machine),
-        vec![built(&["session-mining"]), placed("session-mining")]
-    );
+    let held: Vec<String> = outcome
+        .work
+        .held
+        .iter()
+        .map(|held| held.resource.name())
+        .collect();
+    assert_eq!(held, ["session-mining"]);
 }
 
 fn root_named_by(arguments: &[String]) -> Option<PathBuf> {

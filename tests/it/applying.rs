@@ -1,20 +1,25 @@
 use {
     crate::{
         declarations::{
-            A_NEWER_CONFIGURATOR, Reporting, cargo_package, cargo_package_at, coderabbit_findings,
-            crate_version, declared_application, declaring, dotnet_tool, dotnet_tool_at,
-            dotnet_version, enacted, package, publish_release, released_binary, uv_tool,
-            uv_tool_at, winget_package, winget_package_at,
+            A_NEWER_CONFIGURATOR, EARLIER_WORKSPACE_REVISION, HELD_BEFORE, HELD_NOW, Reporting,
+            UNKNOWN_REVISION, WORKSPACE_REVISION, building_the_dotfiles_workspace, cargo_package,
+            cargo_package_at, coderabbit_findings, commit, crate_version, declared_application,
+            declaring, dotfiles_repository, dotnet_tool, dotnet_tool_at, dotnet_version, enacted,
+            hold_a_binary_an_earlier_build_left, hold_a_binary_built_from, hold_cargos_record_of,
+            hold_the_workspace, linked_under_home, machine_with_the_workspace_cloned, package,
+            planned, publish_release, read_out_of_the_dotfiles_repository, released_binary,
+            symlink_from_the_dotfiles_repository, uv_tool, uv_tool_at, winget_package,
+            winget_package_at, workspace_at,
         },
         fake_machine::{
-            CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, FakeMachine, LauncherCopy,
-            dotfiles_repository_path,
+            CONFIGURATOR_VERSION_RUNNING_AND_NEWEST_PUBLISHED, CargoCommand, FakeMachine,
+            LauncherCopy, dotfiles_repository_path,
         },
     },
     configuration::{
-        ApplicationName, CargoPackage, CargoSource, Package, PackageCurrency, PythonInterpreter,
-        Resource, Tool, UvToolName, UvToolPackage, UvToolVersion, Version, WingetPackageId,
-        WingetVersion,
+        ApplicationName, CargoPackage, CargoSource, CargoWorkspace, CloneDepth, Command,
+        GitHubRepository, Notice, Package, PackageCurrency, PythonInterpreter, Resource, Shell,
+        Tool, UvToolName, UvToolPackage, UvToolVersion, Version, WingetPackageId, WingetVersion,
     },
     dotfiles_configurator::{
         confirmation::Operator,
@@ -29,6 +34,8 @@ use {
         prerequisite::SigningIn,
         reporting::RunKind,
     },
+    git_names::Commit,
+    std::{num::NonZeroU32, path::PathBuf},
 };
 
 async fn applied(desired_state: &DesiredState, machine: &FakeMachine) -> ApplyOutcome {
@@ -44,7 +51,21 @@ async fn run_replacing_itself(
     machine: &FakeMachine,
     self_replacement: SelfReplacement,
 ) -> anyhow::Result<Enactment> {
-    let reporting = Reporting::opening(RunKind::Apply);
+    run_reported_to(
+        &Reporting::opening(RunKind::Apply),
+        desired_state,
+        machine,
+        self_replacement,
+    )
+    .await
+}
+
+async fn run_reported_to(
+    reporting: &Reporting,
+    desired_state: &DesiredState,
+    machine: &FakeMachine,
+    self_replacement: SelfReplacement,
+) -> anyhow::Result<Enactment> {
     apply(
         reporting.alone(),
         desired_state,
@@ -737,6 +758,383 @@ async fn a_dart_package_whose_install_is_refused_while_it_runs_is_held_rather_th
         applied_declaring(vec![Resource::Package(Package::Dart(declared))], &machine).await;
 
     assert_held_alone(&outcome);
+}
+
+async fn refused_applying(desired_state: &DesiredState, machine: &FakeMachine) -> (String, String) {
+    let reporting = Reporting::opening(RunKind::Apply);
+    let refusal = run_reported_to(
+        &reporting,
+        desired_state,
+        machine,
+        SelfReplacement::Available,
+    )
+    .await
+    .expect_err("a run that could not read every repository");
+    (format!("{refusal:#}"), reporting.logged())
+}
+
+fn repositories_uncloned(outcome: &ApplyOutcome) -> Vec<Option<&GitHubRepository>> {
+    outcome
+        .left
+        .uncloned
+        .iter()
+        .map(|workspace| workspace.source().repository())
+        .collect()
+}
+
+fn from_the_dotfiles_repository_with_its_workspace(resources: Vec<Resource>) -> DesiredState {
+    read_out_of_the_dotfiles_repository(
+        resources,
+        vec![CargoWorkspace::from(dotfiles_repository())],
+        Vec::new(),
+    )
+}
+
+#[tokio::test]
+async fn a_symlink_waits_for_the_dotfiles_repository_and_converges_once_it_is_cloned() {
+    let machine = FakeMachine::default();
+    machine.repository_holds(PathBuf::from("gitconfig/.gitconfig"));
+    let desired_state = read_out_of_the_dotfiles_repository(
+        vec![symlink_from_the_dotfiles_repository(
+            "gitconfig/.gitconfig",
+            ".gitconfig",
+        )],
+        Vec::new(),
+        Vec::new(),
+    );
+
+    let outcome = applied(&desired_state, &machine).await;
+
+    assert_converged(&outcome);
+    assert!(machine.dotfiles_repository_is_cloned());
+    assert_eq!(
+        linked_under_home(&machine, ".gitconfig"),
+        Some(dotfiles_repository_path().join("gitconfig/.gitconfig"))
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_whose_repository_is_still_not_cloned_at_the_last_pass_is_carried_into_the_outcome()
+ {
+    let machine = FakeMachine::default();
+    hold_the_workspace(&machine, &["stop-gate"]);
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_eq!(
+        repositories_uncloned(&outcome),
+        [Some(&dotfiles_repository())]
+    );
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+}
+
+#[tokio::test]
+async fn a_workspace_whose_repository_the_run_clones_is_not_carried_into_the_outcome_as_uncloned() {
+    let machine = FakeMachine::default();
+    hold_the_workspace(&machine, &["stop-gate"]);
+
+    let outcome = applied(
+        &from_the_dotfiles_repository_with_its_workspace(Vec::new()),
+        &machine,
+    )
+    .await;
+
+    assert_converged(&outcome);
+    assert_eq!(repositories_uncloned(&outcome), []);
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_read_a_repository_it_has_just_cloned_still_reports_what_it_did() {
+    let machine = FakeMachine::default();
+    hold_the_workspace(&machine, &[]);
+    machine.make_workspaces_unreadable();
+
+    let (refusal, logged) = refused_applying(
+        &from_the_dotfiles_repository_with_its_workspace(Vec::new()),
+        &machine,
+    )
+    .await;
+
+    assert!(
+        refusal.contains("Alice/dotfiles") && refusal.contains("could not be read"),
+        "{refusal}"
+    );
+    assert!(!refusal.contains("Nothing was applied"), "{refusal}");
+    assert!(logged.contains("1 converged, 0 failed"), "{logged}");
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_read_a_repository_before_it_changes_anything_says_nothing_was_applied() {
+    let machine = machine_with_the_workspace_cloned(&[]);
+    machine.make_workspaces_unreadable();
+
+    let (refusal, _) =
+        refused_applying(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert!(
+        refusal.contains("Alice/dotfiles") && refusal.contains("could not be read"),
+        "{refusal}"
+    );
+    assert!(refusal.contains("Nothing was applied"), "{refusal}");
+}
+
+fn shallow_clone_before_a_newer_commit(
+    held: &[(&str, &str)],
+    fetched: &[(&str, &str)],
+) -> FakeMachine {
+    let machine = FakeMachine::default();
+    machine.hold_shallow_clone(
+        &dotfiles_repository_path(),
+        CloneDepth::from(NonZeroU32::MIN),
+    );
+    machine.hold_cargo_workspace(
+        dotfiles_repository_path(),
+        workspace_at(EARLIER_WORKSPACE_REVISION, held),
+    );
+    machine.hold_cargo_workspace_once_deepened(
+        dotfiles_repository_path(),
+        workspace_at(WORKSPACE_REVISION, fetched),
+    );
+    machine
+}
+
+#[tokio::test]
+async fn a_crate_is_built_from_the_commits_the_run_fetches_rather_than_the_ones_the_clone_held() {
+    let machine = shallow_clone_before_a_newer_commit(
+        &[("stop-gate", HELD_BEFORE)],
+        &[("stop-gate", HELD_NOW)],
+    );
+
+    let outcome = applied(
+        &from_the_dotfiles_repository_with_its_workspace(Vec::new()),
+        &machine,
+    )
+    .await;
+
+    assert_converged(&outcome);
+    let built_from: Vec<Commit> = machine
+        .cargo_commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            CargoCommand::Built {
+                revision, members, ..
+            } if members.contains(&package("stop-gate")) => Some(revision),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(built_from, [commit(WORKSPACE_REVISION)]);
+}
+
+#[tokio::test]
+async fn a_binary_the_commits_the_run_fetches_declare_again_is_not_removed() {
+    let machine = shallow_clone_before_a_newer_commit(&[], &[("session-census", HELD_NOW)]);
+    hold_a_binary_an_earlier_build_left(&machine, "session-census");
+
+    let outcome = applied(
+        &from_the_dotfiles_repository_with_its_workspace(Vec::new()),
+        &machine,
+    )
+    .await;
+
+    assert_converged(&outcome);
+    assert_eq!(outcome.work.removed, []);
+}
+
+#[tokio::test]
+async fn a_crate_whose_binary_is_being_executed_is_installed_over_the_image_moved_aside() {
+    let machine = machine_with_the_workspace_cloned(&["claude-session"]);
+    machine.execute_binary("claude-session");
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(machine.superseded_image_count(), 1);
+}
+
+fn machine_with_stop_gate_installed() -> FakeMachine {
+    let machine = machine_with_the_workspace_cloned(&["stop-gate"]);
+    hold_a_binary_built_from(&machine, "stop-gate", WORKSPACE_REVISION);
+    machine
+}
+
+fn machine_with_a_binary_left_behind() -> FakeMachine {
+    let machine = machine_with_stop_gate_installed();
+    hold_a_binary_an_earlier_build_left(&machine, "session-census");
+    machine
+}
+
+#[tokio::test]
+async fn applying_removes_a_binary_an_earlier_build_of_the_workspace_left_behind() {
+    let machine = machine_with_a_binary_left_behind();
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert!(!machine.holds_cargo_binary("session-census"));
+}
+
+#[tokio::test]
+async fn a_binary_left_behind_that_is_being_executed_is_removed_by_moving_it_aside() {
+    let machine = machine_with_a_binary_left_behind();
+    machine.execute_binary("session-census");
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert!(!machine.holds_cargo_binary("session-census"));
+    assert_eq!(machine.superseded_image_count(), 1);
+}
+
+#[tokio::test]
+async fn a_binary_left_behind_that_cannot_be_moved_aside_leaves_the_machine_unconverged() {
+    let machine = machine_with_a_binary_left_behind();
+    machine.execute_binary_that_cannot_be_displaced("session-census");
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert!(machine.holds_cargo_binary("session-census"));
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+}
+
+#[tokio::test]
+async fn applying_keeps_a_binary_built_from_a_commit_no_declared_clone_holds_and_names_it() {
+    let machine = machine_with_stop_gate_installed();
+    hold_a_binary_built_from(&machine, "session-census", UNKNOWN_REVISION);
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert!(machine.holds_cargo_binary("session-census"));
+    let [
+        Notice::UnattributedBinary {
+            binary,
+            commit: named,
+            ..
+        },
+    ] = outcome.work.notices.as_slice()
+    else {
+        panic!("{:?}", outcome.work.notices);
+    };
+    assert_eq!(
+        (binary.as_ref(), named.as_str()),
+        ("session-census", UNKNOWN_REVISION)
+    );
+}
+
+#[tokio::test]
+async fn applying_hands_a_member_cargo_recorded_over_to_the_commit_its_binary_reports() {
+    let machine = machine_with_stop_gate_installed();
+    hold_cargos_record_of(&machine, "stop-gate", &dotfiles_repository());
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert!(!machine.cargo_records_the_crate(&package("stop-gate")));
+    assert!(machine.holds_cargo_binary("stop-gate"));
+}
+
+#[tokio::test]
+async fn a_record_cargo_holds_whose_binary_is_already_gone_is_still_handed_over() {
+    let machine = machine_with_stop_gate_installed();
+    hold_cargos_record_of(&machine, "session-census", &dotfiles_repository());
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_converged(&outcome);
+    assert!(!machine.cargo_records_the_crate(&package("session-census")));
+}
+
+#[tokio::test]
+async fn a_record_cargo_refuses_to_give_up_leaves_the_machine_unconverged() {
+    let machine = machine_with_stop_gate_installed();
+    hold_cargos_record_of(&machine, "stop-gate", &dotfiles_repository());
+    machine.refuse_every_uninstall();
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert!(machine.cargo_records_the_crate(&package("stop-gate")));
+    assert!(machine.holds_cargo_binary("stop-gate"));
+    assert_eq!(outcome.convergence(), Convergence::Unconverged);
+}
+
+#[tokio::test]
+async fn a_binary_that_will_not_be_moved_aside_is_reported_as_held_rather_than_as_failed() {
+    let machine = machine_with_the_workspace_cloned(&["session-mining"]);
+    machine.execute_binary_that_cannot_be_displaced("session-mining");
+
+    let outcome = applied(&building_the_dotfiles_workspace(Vec::new()), &machine).await;
+
+    assert_held_alone(&outcome);
+}
+
+#[tokio::test]
+async fn applying_removes_the_binary_an_earlier_run_moved_aside() {
+    let machine = FakeMachine::default();
+    machine.leave_superseded_image("claude-session");
+
+    applied_declaring(Vec::new(), &machine).await;
+
+    assert_eq!(machine.superseded_image_count(), 0);
+}
+
+#[tokio::test]
+async fn applying_removes_an_image_an_earlier_run_left_in_the_tools_own_directory_too() {
+    let machine = FakeMachine::default();
+    machine.leave_a_superseded_image_of_the_configurator();
+
+    applied_declaring(Vec::new(), &machine).await;
+
+    assert_eq!(machine.superseded_image_count(), 0);
+}
+
+#[tokio::test]
+async fn a_binary_still_being_executed_survives_the_sweep_rather_than_failing_the_run() {
+    let machine = FakeMachine::default();
+    machine.execute_binary("tool-use-statistics");
+    machine.leave_superseded_image("tool-use-statistics");
+
+    let outcome = applied_declaring(Vec::new(), &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(machine.superseded_image_count(), 1);
+}
+
+#[tokio::test]
+async fn planning_reports_the_binary_an_earlier_run_moved_aside_and_removes_nothing() {
+    let machine = FakeMachine::default();
+    machine.leave_superseded_image("claude-session");
+
+    let change_set = planned(&declaring(Vec::new(), Vec::new()), &machine).await;
+
+    let [Notice::SupersededImage(image)] = change_set.notices.as_slice() else {
+        panic!("{:?}", change_set.notices);
+    };
+    assert!(
+        image
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("claude-session")),
+        "{}",
+        image.display()
+    );
+    assert_eq!(machine.superseded_image_count(), 1);
+}
+
+#[tokio::test]
+async fn a_command_without_a_presence_check_is_attempted_once_rather_than_on_every_pass() {
+    let machine = FakeMachine::default();
+    let refresh_completions = Resource::Command(Command {
+        shell: Shell::Bash,
+        args: vec!["refresh-completions".to_owned()],
+        presence_check: None,
+    });
+
+    let outcome = applied_declaring(vec![refresh_completions], &machine).await;
+
+    assert_converged(&outcome);
+    assert_eq!(
+        machine.times_the_declared_command_ran("refresh-completions"),
+        1
+    );
 }
 
 #[tokio::test]
