@@ -203,6 +203,87 @@ fn a_failed_clone_leaves_a_folder_that_was_there_with_its_files() {
     );
 }
 
+fn failing_after(made: impl FnOnce()) -> impl FnOnce() -> Result<(), CloneFailure> {
+    || {
+        made();
+        Err(CloneFailure::OriginUnwritten(ErrorKind::StorageFull.into()))
+    }
+}
+
+#[cfg(target_family = "windows")]
+#[test]
+fn a_failed_clone_names_each_path_it_could_not_remove_beside_its_failure() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let root = tempfile::tempdir().expect("a directory");
+    let clone_directory = root.path().join("made").join("notes");
+    let tracked = clone_directory.join("tracked.txt");
+    let mut held_open = None;
+
+    let failed = undone_where_it_fails(
+        &clone_directory,
+        failing_after(|| {
+            half_cloned_into(&clone_directory);
+            held_open = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&tracked)
+                .ok();
+        }),
+    )
+    .expect_err("the clone fails");
+
+    let refused = fs::remove_file(&tracked).expect_err("the file is held open");
+    drop(held_open.expect("the file is opened"));
+    assert!(
+        matches!(failed.failure, CloneFailure::OriginUnwritten(_)),
+        "{failed:?}"
+    );
+    let [file, folder] = failed.left_behind.as_slice() else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(
+        (&file.path, file.error.raw_os_error()),
+        (&tracked, refused.raw_os_error())
+    );
+    assert_eq!(
+        (&folder.path, folder.error.kind()),
+        (&clone_directory, ErrorKind::DirectoryNotEmpty)
+    );
+}
+
+#[test]
+fn a_folder_a_failed_clone_made_that_now_holds_something_else_stays_and_is_not_named() {
+    let root = tempfile::tempdir().expect("a directory");
+    let made = root.path().join("made");
+    let clone_directory = made.join("notes");
+
+    let failed = undone_where_it_fails(
+        &clone_directory,
+        failing_after(|| {
+            half_cloned_into(&clone_directory);
+            fs::write(made.join("alices.txt"), "as Alice has it\n").expect("a file");
+        }),
+    )
+    .expect_err("the clone fails");
+
+    assert!(failed.left_behind.is_empty(), "{failed:?}");
+    assert_eq!(entries_of(&made), ["alices.txt"]);
+}
+
+#[test]
+fn a_clone_that_fails_before_it_made_a_folder_names_nothing_left_behind() {
+    let root = tempfile::tempdir().expect("a directory");
+
+    let failed = undone_where_it_fails(
+        &root.path().join("made").join("notes"),
+        failing_after(|| {}),
+    )
+    .expect_err("the clone fails");
+
+    assert!(failed.left_behind.is_empty(), "{failed:?}");
+}
+
 fn a_server_answering(answers: &'static [&'static str]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("the port's address");

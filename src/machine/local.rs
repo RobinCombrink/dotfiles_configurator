@@ -1261,7 +1261,18 @@ impl WriteMachine for LocalMachine<'_> {
             Ok(()) => format!("cloned {repository}"),
             Err(_) => format!("did not clone {repository}"),
         });
-        cloned.with_context(|| format!("Could not clone {url} into {}", clone_directory.display()))
+        cloned
+            .map_err(|failed| {
+                for left in &failed.left_behind {
+                    self.report.note(&format!(
+                        "the failed clone of {repository} left {} behind: {}",
+                        left.path.display(),
+                        left.error
+                    ));
+                }
+                failed.failure
+            })
+            .with_context(|| format!("Could not clone {url} into {}", clone_directory.display()))
     }
 
     async fn deepen_clone(

@@ -38,6 +38,7 @@ fn cloned(
         &no_credential(),
         Discard,
     )
+    .map_err(|failed| failed.failure)
 }
 
 fn asked(directory: &Path, arguments: &[&str]) -> String {

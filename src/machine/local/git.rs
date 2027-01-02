@@ -24,7 +24,7 @@ use {
         },
     },
     std::{
-        fs,
+        fs::{self, DirEntry},
         io::{self, ErrorKind},
         path::{Path, PathBuf},
         sync::{
@@ -101,6 +101,31 @@ impl From<gix::Error> for CloneFailure {
     }
 }
 
+#[derive(Debug)]
+pub struct LeftBehind {
+    pub path: PathBuf,
+    pub error: io::Error,
+}
+
+impl LeftBehind {
+    fn unless_removed(path: &Path, removed: io::Result<()>) -> Option<Self> {
+        match removed {
+            Ok(()) => None,
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => Some(Self {
+                path: path.to_path_buf(),
+                error,
+            }),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct FailedClone {
+    pub failure: CloneFailure,
+    pub left_behind: Vec<LeftBehind>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct NewClone<'run> {
     pub url: &'run str,
@@ -113,14 +138,25 @@ pub fn clone<P>(
     configuration: &GitConfiguration,
     credential: &Credential,
     progress: P,
-) -> Result<(), CloneFailure>
+) -> Result<(), FailedClone>
 where
     P: NestedProgress,
     P::SubProgress: 'static,
 {
-    let before = Before::of(new.directory);
-    cloned_into(new, configuration, credential, progress)
-        .inspect_err(|_| before.restored(new.directory))
+    undone_where_it_fails(new.directory, || {
+        cloned_into(new, configuration, credential, progress)
+    })
+}
+
+fn undone_where_it_fails(
+    clone_directory: &Path,
+    cloning: impl FnOnce() -> Result<(), CloneFailure>,
+) -> Result<(), FailedClone> {
+    let before = Before::of(clone_directory);
+    cloning().map_err(|failure| FailedClone {
+        failure,
+        left_behind: before.restored(clone_directory),
+    })
 }
 
 fn waiting_however_long_it_takes() -> http::Options {
@@ -255,17 +291,21 @@ impl Before {
         }
     }
 
-    fn restored(&self, clone_directory: &Path) {
+    fn restored(&self, clone_directory: &Path) -> Vec<LeftBehind> {
         match self {
             Before::Absent { absent_above } => {
-                emptied(clone_directory);
-                let _ = fs::remove_dir(clone_directory);
-                for above in absent_above {
-                    let _ = fs::remove_dir(above);
-                }
+                let mut left_behind = emptied(clone_directory);
+                left_behind.extend(LeftBehind::unless_removed(
+                    clone_directory,
+                    fs::remove_dir(clone_directory),
+                ));
+                left_behind.extend(absent_above.iter().filter_map(|above| {
+                    LeftBehind::unless_removed(above, removed_unless_it_holds_something(above))
+                }));
+                left_behind
             }
             Before::Empty => emptied(clone_directory),
-            Before::Holding => {}
+            Before::Holding => Vec::new(),
         }
     }
 }
@@ -275,17 +315,37 @@ fn is_absent(path: &Path) -> bool {
         .is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
-fn emptied(directory: &Path) {
-    let Ok(held) = fs::read_dir(directory) else {
-        return;
-    };
-    for entry in held.flatten() {
-        let path = entry.path();
-        let _ = match entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            true => fs::remove_dir_all(path),
-            false => fs::remove_file(&path).or_else(|_| fs::remove_dir(&path)),
-        };
+fn removed_unless_it_holds_something(directory: &Path) -> io::Result<()> {
+    match fs::remove_dir(directory) {
+        Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
+        removed => removed,
     }
+}
+
+fn emptied(directory: &Path) -> Vec<LeftBehind> {
+    let unread = |error| LeftBehind::unless_removed(directory, Err(error));
+    let held = match fs::read_dir(directory) {
+        Ok(held) => held,
+        Err(error) => return Vec::from_iter(unread(error)),
+    };
+    held.filter_map(|entry| match entry {
+        Ok(entry) => LeftBehind::unless_removed(&entry.path(), removed_whole(&entry)),
+        Err(error) => unread(error),
+    })
+    .collect()
+}
+
+fn removed_whole(entry: &DirEntry) -> io::Result<()> {
+    let path = entry.path();
+    if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        return fs::remove_dir_all(path);
+    }
+    fs::remove_file(&path).or_else(|as_a_file| {
+        fs::remove_dir(&path).map_err(|as_a_folder| match as_a_folder.kind() {
+            ErrorKind::NotADirectory => as_a_file,
+            _ => as_a_folder,
+        })
+    })
 }
 
 #[derive(Debug, Clone)]

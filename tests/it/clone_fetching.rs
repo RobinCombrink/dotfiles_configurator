@@ -428,6 +428,7 @@ fn cloned_from(
         &no_credential(),
         Discard,
     )
+    .map_err(|failed| failed.failure)
 }
 
 #[test]
