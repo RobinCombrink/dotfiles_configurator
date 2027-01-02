@@ -184,7 +184,7 @@ impl<'report> LocalMachine<'report> {
         let mut body = response.bytes_stream();
         while let Some(chunk) = body.next().await {
             let chunk = chunk.with_context(|| format!("Could not finish downloading {url}"))?;
-            progress.inc(chunk.len() as u64);
+            progress.advance_by(chunk.len() as u64);
             file.write_all(&chunk).await?;
         }
         file.flush().await?;

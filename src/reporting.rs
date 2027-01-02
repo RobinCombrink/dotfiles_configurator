@@ -474,8 +474,8 @@ struct Measured {
 }
 
 impl Advancing {
-    pub fn inc(&self, delta: u64) {
-        self.measure(|measured| measured.position += delta);
+    pub fn advance_by(&self, amount: u64) {
+        self.measure(|measured| measured.position += amount);
     }
 
     pub fn set_length(&self, length: u64) {

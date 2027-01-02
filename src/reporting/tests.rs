@@ -310,7 +310,7 @@ async fn an_entry_whose_download_moves_on_is_not_named_as_silent() {
         .converging(&ripgrep(), async {
             let progress = report.advancing("downloading", "ripgrep.zip", Some(100));
             hear_nothing_for_longer_than_the_threshold(&report);
-            progress.inc(1);
+            progress.advance_by(1);
             named_as_silent(&report)
         })
         .await;
@@ -344,7 +344,7 @@ fn a_run_whose_own_download_moves_on_is_not_named_as_silent() {
     let progress = report.advancing("downloading", "gh.zip", Some(100));
     hear_nothing_for_longer_than_the_threshold(&report);
 
-    progress.inc(1);
+    progress.advance_by(1);
 
     assert_eq!(named_as_silent(&report), Vec::<String>::new());
 }
