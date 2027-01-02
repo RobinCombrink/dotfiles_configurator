@@ -871,11 +871,7 @@ fn sweep(superseded_images: &[Result<PathBuf, FileReadFailure>], report: &RunRep
 }
 
 fn read_text_file(path: &Path) -> Result<Option<String>, FileReadFailure> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(FileReadFailure::of(path, error)),
-    }
+    persisted_file::read_if_present(path).map_err(|error| FileReadFailure::of(path, error))
 }
 
 fn program_is_on_path(program: &str) -> bool {
