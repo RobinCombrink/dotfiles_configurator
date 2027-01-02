@@ -1,7 +1,3 @@
-// Each integration test file is its own crate and pulls this module in whole, so a helper only
-// one of them needs reads as dead in the others.
-#![allow(dead_code)]
-
 use {
     crate::fake_machine::{
         FakeMachine, dotfiles_repository_path, home_directory_path, repositories_root,

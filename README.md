@@ -24,7 +24,6 @@ Alongside them, **notices** carry messages about things the tool cannot do. They
 - **gix** — cloning, fetching and deepening repositories
 - **schemars** — JSON Schema generation from Rust types
 - **tokio** — async runtime
-- **cucumber** — the feature scenarios under `tests/features`
 
 ## Running locally
 

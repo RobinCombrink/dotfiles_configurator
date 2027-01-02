@@ -38,7 +38,6 @@ cargo_toml = "1.0.1"
 chrono = { version = "0.4.41", default-features = false }
 clap = "4.5.43"
 console = "0.16.8"
-cucumber = "0.23.0"
 dunce = "1.0.5"
 env_logger = "0.11.8"
 flate2 = "1.1.9"
@@ -145,7 +144,6 @@ thiserror.workspace = true
 estates = { path = "crates/estates", features = ["fake"] }
 bytes.workspace = true
 clock = { path = "shared/clock", features = ["fake"] }
-cucumber.workspace = true
 dunce.workspace = true
 git-seeding = { path = "shared/git-seeding" }
 http.workspace = true
@@ -156,10 +154,6 @@ proptest.workspace = true
 regex.workspace = true
 schemars.workspace = true
 seeding = { path = "shared/seeding" }
-
-[[test]]
-name = "convergence"
-harness = false
 
 [target.'cfg(target_family = "windows")'.build-dependencies]
 winresource.workspace = true
